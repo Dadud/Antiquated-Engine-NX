@@ -1,5 +1,6 @@
 
 #include <stdio.h>
+#include <limits.h>
 #include "StandardDef.h"
 
 #include "HTTP.h"
@@ -11,6 +12,19 @@
 // writes a 0 after them, so the buffer is allocated one byte bigger for that terminator (a body of exactly this size
 // used to write it one byte past the end)
 #define		HTTP_RESPONSE_BUFFER_SIZE		16384
+
+// SystemMalloc takes a signed int, so keep the terminator in range too.
+static BOOL HTTPStringFitsAllocation( const char* szValue )
+{
+	size_t nLength;
+
+	if ( szValue == NULL )
+	{
+		return( FALSE );
+	}
+	nLength = strlen( szValue );
+	return( nLength < (size_t)INT_MAX );
+}
 
 enum
 {
@@ -123,6 +137,10 @@ int			nRet;
 
 int		HTTPPostEx( const char *acFullURL, BYTE* pbBody, int nBodyLen, HTTPResponseHandler fnResponseHandler, void* vpParam, int nTimeoutSecs )
 {
+	if ( !HTTPStringFitsAllocation( acFullURL ) || nBodyLen < 0 || nBodyLen == INT_MAX || ( nBodyLen > 0 && pbBody == NULL ) )
+	{
+		return( 0 );
+	}
 	if ( mbHTTPInitialised )
 	{
 	HTTPDownloadDetails*	pxNewDetails;
@@ -146,7 +164,10 @@ int		HTTPPostEx( const char *acFullURL, BYTE* pbBody, int nBodyLen, HTTPResponse
 			pxNewDetails->nPostBodyLen = nBodyLen;
 
 			pxNewDetails->pcPostFields = (char*)( SystemMalloc( nBodyLen + 1 ) );
-			memcpy( pxNewDetails->pcPostFields, pbBody, nBodyLen );
+			if ( nBodyLen > 0 )
+			{
+				memcpy( pxNewDetails->pcPostFields, pbBody, nBodyLen );
+			}
 			pxNewDetails->pcPostFields[nBodyLen] = 0;
 		}
 		else
@@ -172,6 +193,10 @@ int		HTTPPost( const char *acFullURL, BYTE* pbBody, int nBodyLen, HTTPResponseHa
 
 int		HTTPFetchFile( const char *acFullURL, const char* szLocalFilename, HTTPResponseHandler fnResponseHandler, void* vpParam )
 {
+	if ( !HTTPStringFitsAllocation( acFullURL ) || szLocalFilename == NULL || strlen( szLocalFilename ) >= sizeof( maHTTPDownloadDetails[0].acLocalFilename ) )
+	{
+		return( 0 );
+	}
 	if ( mbHTTPInitialised )
 	{
 	HTTPDownloadDetails*	pxNewDetails;
@@ -212,6 +237,10 @@ int		HTTPFetchFile( const char *acFullURL, const char* szLocalFilename, HTTPResp
 
 int		HTTPGet( const char *acFullURL, HTTPResponseHandler fnResponseHandler, void* vpParam )
 {
+	if ( !HTTPStringFitsAllocation( acFullURL ) )
+	{
+		return( 0 );
+	}
 	if ( mbHTTPInitialised )
 	{
 	HTTPDownloadDetails*	pxNewDetails;
