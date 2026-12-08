@@ -29,11 +29,11 @@ Priority: **P0** blocks safe use; **P1** foundation; **P2** capability; **P3** o
 ## P1 — Reproducibility and compatibility
 
 ### M1-01: Make build/test entry points configurable
-- **Current:** MSBuild script hardcodes VS2022; per-user DXSDK/junction setup undocumented in scripts.
-- **Change:** discover or parameterize MSBuild, toolset, SDK; add clean bootstrap docs/script with explicit paths.
+- **Current:** `BuildAndTestWindows.ps1` discovers MSBuild through `vswhere`/`PATH`, accepts toolset and D3DX SDK overrides, and has passed all three solutions plus UIX, HTTP TLS and Python exporter tests on the configured host. A clean worker has not been tested; D3DX still requires a supported install or an explicit SDK path.
+- **Change:** keep the build/test entry point configurable and document the legacy SDK setup; finish clean-worker validation without embedding personal paths.
 - **Options:** Visual Studio projects and CMake are equal first-class builds; use parity gates so neither silently becomes the only supported path.
 - **Dependencies:** license review of NuGet SDK. **Estimate:** 1–2 weeks.
-- **Acceptance/tests:** one documented command builds libs/tools/samples/tests on a clean supported Windows worker; no user-specific absolute paths.
+- **Acceptance/tests:** one documented command builds libs/tools/samples/tests on a clean supported Windows worker; no user-specific absolute paths. Host validation passes; clean-worker acceptance remains open.
 
 ### M1-02: Add Windows CI baseline
 - **Change:** CI builds three solutions and runs UIX + Python exporter tests; archive logs/artifacts.

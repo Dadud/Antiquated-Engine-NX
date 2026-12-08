@@ -6,22 +6,19 @@ Windows 11 host; Git; Visual Studio Build Tools 2026 (MSBuild 18.10.1, MSVC 14.5
 
 Legacy D3DX headers were installed user-locally from NuGet package `Microsoft.DXSDK.D3DX` 9.29.952.8 at `%LOCALAPPDATA%\AntiquatedEngine\DXSDK-9.29.952.8\Include`; `DXSDK_DIR` was set as a user environment variable. Legacy includes also expect a sibling path named `Antiquated`; a junction was created outside the repository pointing to this checkout. Do not commit either environment change.
 
-## Build commands (PowerShell)
+## Build and test command (PowerShell)
 
 ```powershell
-$msbuild = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\MSBuild\Current\Bin\MSBuild.exe'
-$repo = (Get-Location).Path
-$env:DXSDK_DIR = "$env:LOCALAPPDATA\AntiquatedEngine\DXSDK-9.29.952.8\"
-& $msbuild Pub\Libraries.sln /m /p:Configuration=Debug /p:Platform=Win32 /p:PlatformToolset=v145
-& $msbuild Tools\Tools.sln /m /p:Configuration=Debug /p:Platform=Win32 /p:PlatformToolset=v145
-& $msbuild Samples\Samples.sln /m /p:Configuration='Debug DX9' /p:Platform=Win32 /p:PlatformToolset=v145 /p:DXSDK_DIR="$env:DXSDK_DIR"
+powershell -ExecutionPolicy Bypass -File .\BuildAndTestWindows.ps1 -PlatformToolset v145
 ```
 
-Each command exited 0 during baseline. If using VS2022/MSVC v143, omit the toolset override only after verifying all projects (notably `LinearMath`, which says `v120_xp`) in that environment. Samples have no plain Debug solution configuration: use `Debug DX9`. Set app working directory to `Exe`.
+The script discovers MSBuild from `PATH` or Visual Studio's `vswhere`, builds libraries, tools and the `Debug DX9` Win32 samples in dependency order, then runs UIX, HTTP TLS and MaxATM exporter tests. Pass `-MSBuildPath` when discovery is unavailable, `-PlatformToolset` when project defaults do not match the installed compiler, or `-DXSDKDir` to select the legacy D3DX SDK. It detects the documented per-user SDK directory when present. `-SkipSamples` permits library/tool/test work on hosts without D3DX; it does not count as a full sample build. `-BuildOnly` omits tests. Set the sample app working directory to `Exe` when launching manually.
+
+If using VS2022/MSVC v143, verify every project (notably `LinearMath`, which says `v120_xp`) in that environment before omitting the toolset override. Samples have no plain Debug solution configuration: the script uses `Debug DX9`.
 
 ## Tests / tools
 
-UIX suite: build `Tests\UIXTests\UIXTests.vcxproj` Debug Win32 with `/p:PlatformToolset=v145`, then run `Tests\UIXTests\Out\UIXTestsD.exe` with working directory `Exe`. Baseline was run from `Exe` and passed 42 tests / 163 checks / 66 images. `RunUIXTests.ps1` currently hard-codes a VS2022 Community MSBuild path and does not override toolset; adapt its parameters in a later build-infrastructure task rather than assuming it works on a new host.
+UIX suite can also run independently with `powershell -ExecutionPolicy Bypass -File Tests\UIXTests\RunUIXTests.ps1 -PlatformToolset v145`. The runner discovers MSBuild through `vswhere` or `PATH`; `-MSBuildPath` and `-PlatformToolset` override discovery and project defaults.
 
 MaxATM exporter: `python Tools\MaxATMExporter\test_atm_writer.py`; passed with Python 3.14.7 without 3ds Max. It emits temporary `.atm` files and `__pycache__` under the tool directory; remove these after the run.
 
@@ -29,4 +26,6 @@ HTTP fetch checks: `powershell -ExecutionPolicy Bypass -File Tests\HTTPTests\Run
 
 ## Known setup gaps
 
-There is no pinned dependency bootstrap, root CMake project, CI workflow, artifact packaging step, reproducible environment manifest, or automated clean-room test. Existing `.lib`/DLL dependencies and runtimes require provenance and license review. Do not distribute SDK files without checking their terms.
+The build script makes the current-host workflow repeatable, but there is still no pinned dependency bootstrap, root CMake project, CI workflow, artifact packaging step, or clean-room worker result. Existing `.lib`/DLL dependencies and runtimes require provenance and license review. Do not distribute SDK files without checking their terms.
+
+The end-to-end command was verified on the configured host with `-PlatformToolset v145`: all three solutions built and the UIX, HTTP TLS and MaxATM exporter tests passed. It auto-detected the installed D3DX SDK. Runtime sample behavior and a clean supported worker remain unverified.
