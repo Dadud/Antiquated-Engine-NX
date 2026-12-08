@@ -1,0 +1,111 @@
+# Actionable backlog
+
+Priority: **P0** blocks safe use; **P1** foundation; **P2** capability; **P3** optional. Estimates are person-weeks; measure after discovery. Every task needs a named owner before scheduling.
+
+## P0 — Security and safety
+
+### M0-01: Restore TLS peer verification
+- **Current:** The curl backend previously disabled peer verification. On `dev`, the implementation now enables peer and hostname verification, requests the native Windows CA store, and maps certificate verification failures to the existing `-3` callback result. The changed translation unit compiles; trusted/invalid-certificate integration tests are still pending.
+- **Change:** Enable peer and host verification, define CA configuration and remove release insecure switches.
+- **Why/options:** Required for authenticated HTTPS; platform trust adapters can be evaluated later.
+- **Dependencies:** identify exact curl TLS backend and Windows/Linux CA paths.
+- **Estimate:** 1–2 weeks. **Compatibility:** preserve callbacks; fail closed.
+- **Acceptance/tests:** trusted local CA works; expired, self-signed, wrong-host and MITM certs fail; legacy callers receive a documented failure callback.
+
+### M0-02: Bound HTTP queues, buffers and writes
+- **Current:** global fixed queues, 16 KB memory response, unchecked short writes, fixed filename copies.
+- **Change:** explicit bounded request/response objects, checked arithmetic/writes, cancellation and clear overflow errors.
+- **Options:** retain single worker first vs thread pool later.
+- **Dependencies:** M0-01, caller inventory. **Estimate:** 2–4 weeks. **P1** if compatibility tests show broad caller dependencies.
+- **Acceptance/tests:** boundary sizes, path lengths, disk-full/short-write, timeout, cancellation, shutdown and concurrent stress tests pass without races/leaks.
+
+### M0-03: Repair UIX lifetime and text safety
+- **Current:** dangling child/focus pointers, ambiguous texture ownership, destructor omission, unsafe fixed formatting/text buffers and zero-range scrollbar.
+- **Change:** explicit ownership contracts, erase references on destroy, bounded formatting, safe text API, zero-range handling.
+- **Options:** additive safe APIs plus legacy adapters; do not break existing handles.
+- **Dependencies:** UIX harness. **Estimate:** 3–5 weeks. **P0.**
+- **Acceptance/tests:** regression for every defect; ASan where available; existing 42/163/66 baseline remains green; Elemental build requested by root policy.
+
+## P1 — Reproducibility and compatibility
+
+### M1-01: Make build/test entry points configurable
+- **Current:** MSBuild script hardcodes VS2022; per-user DXSDK/junction setup undocumented in scripts.
+- **Change:** discover or parameterize MSBuild, toolset, SDK; add clean bootstrap docs/script with explicit paths.
+- **Options:** retain VS projects while a CMake build is developed.
+- **Dependencies:** license review of NuGet SDK. **Estimate:** 1–2 weeks.
+- **Acceptance/tests:** one documented command builds libs/tools/samples/tests on a clean supported Windows worker; no user-specific absolute paths.
+
+### M1-02: Add Windows CI baseline
+- **Change:** CI builds three solutions and runs UIX + Python exporter tests; archive logs/artifacts.
+- **Dependencies:** M1-01. **Estimate:** 1–2 weeks.
+- **Acceptance:** clean checkout pass; pinned runner/toolset; failures actionable; no generated files dirty.
+
+### M1-03: Capture ABI, ATM and renderer contracts
+- **Change:** public header layout fixtures, ATM golden corpus/hash/semantic checks, representative DX9 images.
+- **Options:** compile fixture for shipped consumers when available.
+- **Dependencies:** access to redistributable assets. **Estimate:** 2–4 weeks.
+- **Acceptance:** intentional format/API changes require reviewed fixture update; old build reads all known files.
+
+### M1-04: Build dependency SBOM and license inventory
+- **Current:** multiple vendored headers, binaries and SDKs; root MIT is not sufficient evidence for all.
+- **Change:** record source, version, hashes, license, patch delta, platform and redistribution constraints.
+- **Estimate:** 2–3 weeks. **Acceptance:** every shipped binary/header traced; blockers assigned before packaging.
+
+### M1-05: Parser hardening and fuzz harness
+- **Scope:** ATM, scene/map and archive loaders.
+- **Dependencies:** parser inventory; synthetic/masked assets. **Estimate:** 3–5 weeks.
+- **Acceptance:** malformed corpus fails boundedly; sanitizer fuzz smoke in CI; valid legacy corpus unchanged.
+
+## P2 — Portability and core architecture
+
+### M2-01: Add root CMake alternate build
+- **Change:** build portable libraries and tests first; legacy VS projects remain authoritative for old consumers.
+- **Research:** CMake toolchain files/presets: https://cmake.org/cmake/help/latest/manual/cmake-toolchains.7.html.
+- **Estimate:** 4–8 weeks. **Acceptance:** parity for selected portable targets; no hidden network fetch; configure is reproducible.
+
+### M2-02: Define platform service interfaces and SDL3 Windows pilot
+- **Scope:** window/events/input/timer/filesystem/audio boundaries.
+- **Options:** SDL3 broad host coverage; native Win32 kept as adapter for old renderer.
+- **Estimate:** 4–7 weeks. **Acceptance:** sample runs both old host and new host without public ABI break.
+
+### M2-03: Linux x64 headless and desktop build
+- **Dependencies:** M2-01/02, Linux CI. **Estimate:** 5–9 weeks.
+- **Acceptance:** core tests, headless server, desktop sample; documented distro/dependency matrix and real driver test.
+
+### M2-04: Introduce additive renderer seam and backend prototype
+- **Compare:** bgfx, Sokol, Diligent, Dawn/wgpu-native where WebGPU requirement exists.
+- **Dependencies:** M1-03 golden scenes. **Estimate:** 6–10 weeks.
+- **Acceptance:** measured feature mapping, frame/image comparison, build/dependency/license report; no replacement selection by assumption.
+
+### M2-05: Modern asset interchange prototype
+- **Scope:** glTF 2.0 importer, KTX2 texture path, meshoptimizer evaluation; ATM read retained.
+- **Dependencies:** asset corpus, M1-03/05. **Estimate:** 4–8 weeks.
+- **Acceptance:** representative content roundtrip/visual tests, load/memory/size comparison, unsupported extensions reported.
+
+### M2-06: Audio adapter and codec boundary
+- **Current:** BASS/Marmalade legacy plus Opus/Speex core; no portable full stack.
+- **Change:** separate device/mixer interface from codecs; compare SDL audio/native APIs.
+- **Dependencies:** license inventory, product latency/feature requirements. **Estimate:** 4–8 weeks.
+- **Acceptance:** Windows/Linux playback/capture tests, device loss/reconnect, voice codec quality/latency benchmarks.
+
+## P3 — Product-dependent
+
+### M3-01: Android arm64 then x86_64
+- **Dependencies:** portable core, NDK/CMake, renderer/mobile shell. **Estimate:** 8–14 weeks initial.
+- **Acceptance:** device lifecycle, touch, audio, package and performance gates per ABI.
+
+### M3-02: macOS universal and iOS
+- **Dependencies:** Apple hardware/Xcode, Metal-capable renderer, signing ownership. **Estimate:** 10–20 weeks per product scope.
+- **Acceptance:** arm64 and x86_64 slices tested where included; iOS lifecycle/input/audio and release signing verified.
+
+### M3-03: WebAssembly WebGPU and WebGL2 fallback
+- **Dependencies:** browser-safe architecture, Emscripten, renderer prototype. **Estimate:** 8–16 weeks initial.
+- **Acceptance:** named-browser matrix, async persistence/input/audio tests, bundle/load limits; capability fallback.
+
+### M3-04: Optional AI/MCP editor tools
+- **Dependencies:** tool/editor command model and security review. **Estimate:** 4–8 weeks prototype.
+- **Acceptance:** local/offline operation, scoped tools, approval for writes, fake-provider tests, credential redaction and SSRF protection.
+
+## Upstream issue links
+
+[Issues #1–8](https://github.com/OldAntelopes/Antiquated-Engine/issues) include normal mapping, OpenGL, scene management, optimization, cascades, DX11+, skeletal animation and vehicle behavior. [#10–13](https://github.com/OldAntelopes/Antiquated-Engine/issues) cover Milkdrop texture/FFT/NS-EEL/transitions. One merged PR: [#9](https://github.com/OldAntelopes/Antiquated-Engine/pull/9), VS2020 build fixes. Open issues are not assumed to match current code; verify each in runtime.

@@ -158,11 +158,10 @@ bool		bRetry = false;
 		curl_easy_setopt( pxCurl, CURLOPT_HTTPGET, 1);
 	}
 
- 	curl_easy_setopt(pxCurl, CURLOPT_SSL_VERIFYPEER , 0);
-	curl_easy_setopt(pxCurl, CURLOPT_SSL_VERIFYHOST , 1);
-		//   Provide CA Certs from http://curl.haxx.se/docs/caextract.html
-	//    curl_easy_setopt(pxCurl, CURLOPT_CAINFO, "cacert.pem");
-	// Switched to using the windows ones:
+	// Verify the certificate chain and the requested host. The native Windows
+	// certificate store is used by the bundled libcurl TLS backend.
+	curl_easy_setopt(pxCurl, CURLOPT_SSL_VERIFYPEER, 1L);
+	curl_easy_setopt(pxCurl, CURLOPT_SSL_VERIFYHOST, 2L);
     curl_easy_setopt(pxCurl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
 
 	do
@@ -175,7 +174,7 @@ bool		bRetry = false;
 		case CURLE_URL_MALFORMAT:
 			lRetCode = -1;
 			break;
-		case CURLE_SSL_CACERT:
+		case CURLE_PEER_FAILED_VERIFICATION:
 			lRetCode = -3;
 			break;
 		case CURLE_SEND_ERROR:

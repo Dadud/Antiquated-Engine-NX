@@ -14,7 +14,7 @@ Working rules for AI agents
 - **Scope.** First-party code is Pub (except vendored headers/libs), GameCommon, Samples and Tools.
   Don't edit 3rdParty, Exe or Milkdrop unless explicitly asked. Treat vendored code inside first-party folders
   as read-only too: Pub\Include\{Bullet*,LinearMath,DirectX,GL,curl,fbxsdk,jpg,png,steam,zlib,cJSON,opus,speex},
-  Pub\LibCode\Lua and lua-5.4.6, Pub\LibCode\Opus and SpeexDsp, Pub\LibCode\Interface\Common\Font\stb_truetype.h (v1.26), GameCommon\tcp4u, GameCommon\WebServer\Tcp4u, GameCommon\BulletFileLoader,
+  Pub\LibCode\Lua (Lua 5.5.0), Pub\LibCode\Opus and SpeexDsp, Pub\LibCode\Interface\Common\Font\stb_truetype.h (v1.26), GameCommon\tcp4u, GameCommon\WebServer\Tcp4u, GameCommon\BulletFileLoader,
   GameCommon\Physics\bt*Importer*, cJSON.c copies, Util\Blowfish, Engine\CollisionMaths\.
 - **Interfaces are sacred.** Public functions, types, enum values and struct layouts in Pub\Include and the
   GameCommon module headers are used by shipped games (The Universal, Elemental). Add, don't change. See
@@ -36,4 +36,4 @@ Working rules for AI agents
   Samples.sln has no plain `Debug` configuration: use `Debug DX9`. `Pub\Projects\LinearMath.vcxproj` still says
   `v120_xp`, so build Libraries.sln with `/p:PlatformToolset=v143`. Incremental builds are reliable: no project
   uses `/Gm` (minimal rebuild) any more, so don't turn `<MinimalRebuild>` back on.
-- **Docs.** Keep Architecture.md and CodingStandards.md current when you learn something that contradicts them.
+- **Docs.** Keep Architecture.md and CodingStandards.md current when you learn something that contradicts them. Modernization proposals and the Phase 0 source audit live in `docs\modernization\MASTER_PLAN.md`; treat them as evidence-backed plans, not authorization to change public interfaces or vendor code. Keep linked docs current as milestones establish new facts.

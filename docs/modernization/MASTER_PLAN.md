@@ -1,0 +1,43 @@
+# Antiquated Engine modernization: Phase 0
+
+**Status:** Research and baseline complete; implementation proposals only. **Audit date:** 2026-12-08.
+
+## Purpose and guardrails
+
+This plan maps a path from the existing Windows/Win32, DirectX 9 focused engine toward maintainable multiplatform builds without invalidating existing games. Preserve C ABI entry points, integer handles, enum values, serialized layouts, ATM v2 loading, and the working Win32 DX9 path. New APIs should be additive and versioned. No backend, dependency, license, or support matrix is approved merely by appearing here. Keep vendored code read-only; see root `AGENTS.md`.
+
+Phase 0 is a source map, focused implementation audit, current-host build/test baseline, research, and backlog. It is not a line-by-line audit of every vendored file, a performance study, a complete game audit, or a guarantee of platform support. Existing shipped game sources and services are unavailable here.
+
+## Current findings
+
+- The upstream `main` checkout was current at `5ba158bd5e392769e47a037730d1849f3ebbb50a` (2026-12-05). 12 open issues and one merged PR were found; see [backlog](BACKLOG.md).
+- The live renderer is Direct3D 9 on Win32. Other renderer paths/configurations are partial or experimental.
+- Builds passed for libraries, tools, and configured samples with MSVC v145; the UIX suite passed 42 tests / 163 checks / 66 images; MaxATM exporter Python tests passed. Runtime visual samples, performance, other OSes/architectures, and sanitizers were not exercised. See [baseline](BASELINE_REPORT.md).
+- HTTP downloads currently disable TLS peer verification. Fix that before using remote assets or AI services. See [security](SECURITY.md).
+- There is no first-party CMake build, CI workflow, renderer abstraction, cross-platform application shell, or automated platform matrix in the checkout.
+- The public API is widely C-style and legacy consumers are stated to include The Universal and Elemental. Their complete source and release validation are unavailable.
+
+## Decisions proposed for validation
+
+1. Keep DX9 Win32 as the compatibility backend while establishing API/behavior tests and golden image/asset fixtures.
+2. Split build/toolchain portability from runtime porting: inventory and build dependencies, then make a CMake-based core build, then SDL3 host/input/audio/window adapters.
+3. Prototype a renderer seam with one representative scene and benchmark. Evaluate bgfx first for BYO-engine backend coverage; compare Sokol for a minimal scope and Diligent for a feature-rich abstraction. Do not select based on platform matrix alone. Require a DX9 interop/parallel migration strategy and compare shader/resource mapping costs. See [rendering](RENDERING.md).
+4. Keep ATM v2 read-compatible. Add format identification/versioning, validation, and converter-driven migration; prototype glTF 2.0 as an interchange format, KTX2 for textures, and optional meshoptimizer compression. No in-place conversion of shipped content.
+5. Extract platform-neutral networking contracts from existing callbacks, preserve protocol compatibility, and offer optional ENet/WebRTC/Steam adapters only after requirements and licenses are confirmed.
+6. AI integrations are optional, user-configured adapters. Use a bounded local tool broker, explicit confirmation for writes/network actions, local-first data policy, and no implicit model dependency. See [AI integration](AI_INTEGRATION.md).
+
+## Deliverables
+
+- [Source audit](SOURCE_AUDIT.md), [build guide](BUILD_GUIDE.md), [baseline](BASELINE_REPORT.md)
+- [Architecture](ARCHITECTURE.md), [platform matrix](PLATFORM_SUPPORT.md), [rendering comparison](RENDERING.md)
+- [Asset pipeline](ASSET_PIPELINE.md), [networking](NETWORKING.md), [AI integration](AI_INTEGRATION.md)
+- [Legacy compatibility](LEGACY_COMPATIBILITY.md), [dependencies](DEPENDENCIES.md), [security](SECURITY.md)
+- [Roadmap](ROADMAP.md), [backlog](BACKLOG.md), [risks](RISKS.md), [design philosophy](DESIGN_PHILOSOPHY.md)
+
+## Immediate next actions
+
+Run the top-priority backlog in order: TLS verification and download hardening; deterministic build/test entry point and CI; legacy API/serialized-format fixtures; platform-independent core seams; then a narrowly scoped renderer prototype. Each phase ends with review of shipped game compatibility before advancing.
+
+## Research references
+
+See the linked technical docs for primary source references. Platform claims are capability evidence, not a guarantee that this engine or every backend works there. Recheck upstream platform status, browser APIs, toolchain requirements, and license terms when each milestone is approved.
