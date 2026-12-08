@@ -162,6 +162,27 @@ int				nFont;
 	UIX_CHECK( strcmp( UIXTestTextString( pDynamic ), "Dynamic text" ) == 0, "Text: dynamic text function replaces the text when drawn" );
 }
 
+UIX_TEST( Text_LiteralAndLongText )
+{
+UIXObject*		pPage = UIX::AddPage( UIXRECT( 10, 10, 400, 120 ), "Literal text" );
+UIXText*		pPercentText = UIX::AddTextLiteral( pPage, UIXRECT( 10, 10, 360, 20 ), 0xFFFFFFFF, 3, NONE, "100% complete: %s stays literal" );
+UIXText*		pAlignedText = UIX::AddTextLiteral( pPage, UIXRECT( 10, 70, 360, 20 ), 0xFFFFFFFF, 3, ALIGN_RIGHT, "Right aligned %s stays literal" );
+UIXText*		pLongText;
+UIXText*		pNullText = UIX::AddTextLiteral( pPage, UIXRECT( 10, 50, 360, 20 ), 0xFFFFFFFF, 3, NONE, NULL );
+char			acLongText[4097];
+int			nLoop;
+
+	for ( nLoop = 0; nLoop < (int)sizeof( acLongText ) - 1; nLoop++ ) acLongText[nLoop] = 'L';
+	acLongText[sizeof( acLongText ) - 1] = 0;
+	pLongText = UIX::AddTextLiteral( pPage, UIXRECT( 10, 30, 360, 20 ), 0xFFFFFFFF, 3, NONE, acLongText );
+	UIXTestFrame( 2 );
+	UIX_CHECK( strcmp( UIXTestTextString( pPercentText ), "100% complete: %s stays literal" ) == 0, "Literal text: percent characters are not treated as format specifiers" );
+	UIX_CHECK( strcmp( UIXTestTextString( pAlignedText ), "Right aligned %s stays literal" ) == 0, "Literal text: aligned rendering also treats percent characters as data" );
+	UIX_CHECK( strlen( UIXTestTextString( pLongText ) ) == 2047, "Literal text: long text is capped to the downstream formatter's safe buffer size" );
+	UIX_CHECK( strcmp( UIXTestTextString( pNullText ), "" ) == 0, "Literal text: null input becomes empty text" );
+	UIX::DeleteObject( pPage );
+}
+
 //------------------------------------------------------------------------------------------------
 // Shapes
 //------------------------------------------------------------------------------------------------

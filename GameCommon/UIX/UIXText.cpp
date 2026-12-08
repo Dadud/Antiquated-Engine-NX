@@ -12,6 +12,19 @@ void	UIXText::Initialise( const char* szTitle, uint32 ulCol, int font, UIX_TEXT_
 	mFont = font;
 	mFontFlags = fontFlags;
 }
+
+void	UIXText::InitialiseLiteral( const char* szTitle, uint32 ulCol, int font, UIX_TEXT_FLAGS fontFlags )
+{
+	mText = szTitle ? szTitle : "";
+	if ( mText.length() > 2047 )
+	{
+		mText.resize( 2047 );
+	}
+	mulCol = ulCol;
+	mFont = font;
+	mFontFlags = fontFlags;
+	mbTextIsLiteral = true;
+}
 	
 
 UIXRECT		UIXText::OnRender( InterfaceInstance* pInterface, UIXRECT displayRect )
@@ -36,13 +49,16 @@ int			drawY = drawRect.y + (((drawRect.h - pInterface->GetStringHeight(mText.c_s
 	switch( mFontFlags )
 	{
 	case ALIGN_RIGHT:
-		pInterface->TextRight( 1, drawRect.x + drawRect.w, drawY, mulCol, mFont, mText.c_str() );
+		if ( mbTextIsLiteral ) pInterface->TextRight( 1, drawRect.x + drawRect.w, drawY, mulCol, mFont, "%s", mText.c_str() );
+		else pInterface->TextRight( 1, drawRect.x + drawRect.w, drawY, mulCol, mFont, mText.c_str() );
 		break;
 	case ALIGN_CENTRE:
-		pInterface->TextCentre( 1, drawRect.x + ((drawRect.w/2)-1), drawY, mulCol, mFont, mText.c_str() );
+		if ( mbTextIsLiteral ) pInterface->TextCentre( 1, drawRect.x + ((drawRect.w/2)-1), drawY, mulCol, mFont, "%s", mText.c_str() );
+		else pInterface->TextCentre( 1, drawRect.x + ((drawRect.w/2)-1), drawY, mulCol, mFont, mText.c_str() );
 		break;
 	default:
-		pInterface->TextLimitWidth( 1, drawRect.x, drawY, drawRect.w, mulCol, mFont, mText.c_str() );
+		if ( mbTextIsLiteral ) pInterface->TextLimitWidth( 1, drawRect.x, drawY, drawRect.w, mulCol, mFont, "%s", mText.c_str() );
+		else pInterface->TextLimitWidth( 1, drawRect.x, drawY, drawRect.w, mulCol, mFont, mText.c_str() );
 		break;
 	}
 

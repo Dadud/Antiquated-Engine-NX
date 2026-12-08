@@ -1026,6 +1026,16 @@ uint32*		pArgs;
 	return( pNewText );
 }
 
+UIXText*		UIX::AddTextLiteral( UIXObject* pxContainer, UIXRECT rect, uint32 ulCol, int font, UIX_TEXT_FLAGS fontFlags, const char* szText )
+{
+UIXText*		pNewText = new UIXText( pxContainer, msulNextObjectID++, rect );
+
+	if ( ulCol == 0 ) ulCol = 0xd0d0d0d0;
+	pNewText->InitialiseLiteral( szText, ulCol, font, fontFlags );
+	pxContainer->mContainsList.push_back( pNewText );
+	return( pNewText );
+}
+
 UIXScrollableSection*		UIX::AddScrollableSection( UIXObject* pxContainer, UIXRECT rect )
 {
 UIXScrollableSection*		pNewScrollableSection = new UIXScrollableSection( pxContainer, msulNextObjectID++, rect );

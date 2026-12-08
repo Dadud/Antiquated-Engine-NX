@@ -361,6 +361,8 @@ public:
 	static UIXDial*						AddDial( UIXObject* pxContainer, UIXRECT rect, uint32 ulUserParam = 0, float fInitial = 0.0f );
 	static UIXDropdown*					AddDropdown( UIXObject* pxContainer, UIXRECT rect );
 	static UIXText*						AddText( UIXObject* pxContainer, UIXRECT rect, uint32 ulCol = 0xc0c0c0c0, int font = 0, UIX_TEXT_FLAGS fontFlags = NONE,  const char* szTitle = NULL, ... );
+	// Literal, non-format text; stored text is capped at 2047 bytes before drawing.
+	static UIXText*						AddTextLiteral( UIXObject* pxContainer, UIXRECT rect, uint32 ulCol = 0xc0c0c0c0, int font = 0, UIX_TEXT_FLAGS fontFlags = NONE, const char* szText = NULL );
 	static UIXShape*					AddShape( UIXObject* pxContainer, UIXRECT rect, eUIXSHAPE_MODE mode = UIXSHAPE_SHADEDRECT, BOOL bBlocks = FALSE, uint32 ulCol1 = 0xC0C0C0C0, uint32 ulCol2 = 0xC0C0C0C0, uint32 ulButtonID = 0, uint32 ulButtonParam = 0 );
 	static UIXCustomRender*				AddCustomRender( UIXObject* pxContainer, UIXRECT rect, fnCustomRenderCallback renderFunc, uint32 ulUserParam = 0, fnCustomDragHoldHandlerCallback dragFunc = NULL);
 	static UIXHorizScrollbar*			AddHorizScrollbar( UIXObject* pxContainer, UIXRECT rect, fnControlCallback controlCallback, int nVal = 0, int nViewRange = 10, int nMaxRange = 100);

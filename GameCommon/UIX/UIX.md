@@ -67,7 +67,7 @@ regenerate the references there with `-UpdateRefs` before relying on them.
 | Area | Tests |
 |---|---|
 | Pages | stacking layout, negative x/w, overlapping pages and click order, delete, mouse wheel handler, clipping, `IsWithinPage` |
-| Text | every flag, fonts 0-4, colour 0, formatting, width limit, dynamic text |
+| Text | every flag, fonts 0-4, colour 0, formatting, width limit, dynamic text, literal percent signs and long literal strings |
 | Shapes | all modes, blocking, pressable shape, both animations over time |
 | Buttons | every mode, hover, click edges, press-inside-release-outside, right press ID and right-click callback, label edit (accept and reject), image and dynamic image, image path (found and missing), glow |
 | Checkboxes | every mode, toggling, callbacks, icons, text and background setters |
@@ -139,9 +139,11 @@ or needs the developer's approval, as above.
 
 **Buffers and formats**
 - `UIXTextBox::OnRender` copies the text (or the keyboard string, up to 511 characters) into a 256-byte stack buffer:
-  a text box with more than 255 characters overflows it.
+  a text box with more than 255 characters overflows it. The new `UIX::AddTextLiteral` API addresses static text only.
 - `UIX::AddText`, `UIXTextBox::SetText` and `UIXPopupMenu::AddHeaderMenuItem` treat their text as a printf format
-  into fixed buffers (1024 / 2048 bytes): a `%` in app text, or text that's too long, misbehaves.
+  into fixed buffers (1024 / 2048 bytes): a `%` in app text, or text that's too long, misbehaves. Use
+  `UIX::AddTextLiteral` for unformatted text; it passes text as data and caps stored text at 2047 bytes to fit the
+  downstream interface formatter's 2048-byte buffer.
 - `UIXHorizScrollbar::HoldHandler` divides by `max - view`, which is 0 when the bar fills the track.
 
 **Behaviour that may surprise**
