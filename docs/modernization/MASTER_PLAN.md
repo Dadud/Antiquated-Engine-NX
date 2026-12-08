@@ -1,6 +1,6 @@
 # Antiquated Engine modernization: Phase 0
 
-**Status:** Research and baseline complete; implementation proposals only. **Audit date:** 2026-12-08.
+**Status:** Phase 0 complete; implementation underway on the fork's `dev` branch. **Audit date:** 2026-12-08.
 
 ## Purpose and guardrails
 
@@ -12,19 +12,23 @@ Phase 0 is a source map, focused implementation audit, current-host build/test b
 
 - The upstream `main` checkout was current at `5ba158bd5e392769e47a037730d1849f3ebbb50a` (2026-12-05). 12 open issues and one merged PR were found; see [backlog](BACKLOG.md).
 - The live renderer is Direct3D 9 on Win32. Other renderer paths/configurations are partial or experimental.
-- Builds passed for libraries, tools, and configured samples with MSVC v145; the UIX suite passed 42 tests / 163 checks / 66 images; MaxATM exporter Python tests passed. Runtime visual samples, performance, other OSes/architectures, and sanitizers were not exercised. See [baseline](BASELINE_REPORT.md).
-- HTTP downloads currently disable TLS peer verification. Fix that before using remote assets or AI services. See [security](SECURITY.md).
+- The original Phase 0 baseline built libraries, tools and samples with MSVC v145; the UIX suite passed 42 tests / 163 checks / 66 images; MaxATM exporter Python tests passed. Since then, HTTP TLS and input/buffer hardening have landed. The current full Samples solution still has a Milkdrop dependency on unavailable legacy D3DX headers; several core DX9 samples build. Runtime visual samples, performance, other OSes/architectures, and sanitizers have not been exercised. See [baseline](BASELINE_REPORT.md).
+- HTTP TLS peer and hostname verification are enabled and covered by a local integration test. Download callback bounds/writes and request input checks have been hardened; queue-full behavior, cancellation and concurrency remain open. See [security](SECURITY.md) and [backlog](BACKLOG.md).
 - There is no first-party CMake build, CI workflow, renderer abstraction, cross-platform application shell, or automated platform matrix in the checkout.
 - The public API is widely C-style and legacy consumers are stated to include The Universal and Elemental. Their complete source and release validation are unavailable.
 
 ## Decisions proposed for validation
 
 1. Keep DX9 Win32 as the compatibility backend while establishing API/behavior tests and golden image/asset fixtures.
-2. Split build/toolchain portability from runtime porting: inventory and build dependencies, then make a CMake-based core build, then SDL3 host/input/audio/window adapters.
+2. Maintain Visual Studio project files and CMake as equal first-class build systems. Bring them to parity through an explicit target matrix; build portable core and dependencies before runtime ports, then add SDL3 host/input/audio/window adapters.
 3. Prototype a renderer seam with one representative scene and benchmark. Evaluate bgfx first for BYO-engine backend coverage; compare Sokol for a minimal scope and Diligent for a feature-rich abstraction. Do not select based on platform matrix alone. Require a DX9 interop/parallel migration strategy and compare shader/resource mapping costs. See [rendering](RENDERING.md).
 4. Keep ATM v2 read-compatible. Add format identification/versioning, validation, and converter-driven migration; prototype glTF 2.0 as an interchange format, KTX2 for textures, and optional meshoptimizer compression. No in-place conversion of shipped content.
 5. Extract platform-neutral networking contracts from existing callbacks, preserve protocol compatibility, and offer optional ENet/WebRTC/Steam adapters only after requirements and licenses are confirmed.
 6. AI integrations are optional, user-configured adapters. Use a bounded local tool broker, explicit confirmation for writes/network actions, local-first data policy, and no implicit model dependency. See [AI integration](AI_INTEGRATION.md).
+7. Use a new small 3D game as the end-to-end showcase: create from a template, build a scene, add assets and input, package and run across targets. Treat it as an acceptance app, not a compatibility replacement for existing games.
+8. Use a hybrid renderer strategy: share a renderer layer wherever it meets required features, and add native backends where it does not. Preserve the DX9 path while prototyping and validating the new layer.
+9. Keep ATM v2 readable and stable. Add project/scene manifests separately; do not make ATM v3 a prerequisite for modernization.
+10. Validate the broad target matrix as a coordinated release. Each platform still needs its own build, package, automated smoke, hardware/browser and compatibility gates before the coordinated ship decision.
 
 ## Deliverables
 

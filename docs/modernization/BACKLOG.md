@@ -13,7 +13,7 @@ Priority: **P0** blocks safe use; **P1** foundation; **P2** capability; **P3** o
 - **Acceptance/tests:** trusted local CA works; expired, self-signed, wrong-host and MITM certs fail; legacy callers receive a documented failure callback.
 
 ### M0-02: Bound HTTP queues, buffers and writes
-- **Current:** The curl write callback now checks `size * count` overflow, response capacity, null buffers, short disk writes, and output-close errors; the local HTTP probe covers capacity and multiplication-overflow boundaries. The 16 KB cap remains, and queue-full behavior, path copying, cancellation, and concurrency still need work.
+- **Current:** The curl write callback checks `size * count` overflow, response capacity, null buffers, short disk writes, and output-close errors; the local HTTP probe covers capacity and multiplication-overflow boundaries. Public GET/POST/file-fetch entry points reject null URLs, invalid POST body lengths/pointers, and filenames that exceed the fixed path field. The 16 KB cap remains; queue-full behavior, cancellation, allocation-failure handling, and concurrency still need work.
 - **Change:** explicit bounded request/response objects, checked arithmetic/writes, cancellation and clear overflow errors.
 - **Options:** retain single worker first vs thread pool later.
 - **Dependencies:** M0-01, caller inventory. **Estimate:** 2–4 weeks. **P1** if compatibility tests show broad caller dependencies.
@@ -31,7 +31,7 @@ Priority: **P0** blocks safe use; **P1** foundation; **P2** capability; **P3** o
 ### M1-01: Make build/test entry points configurable
 - **Current:** MSBuild script hardcodes VS2022; per-user DXSDK/junction setup undocumented in scripts.
 - **Change:** discover or parameterize MSBuild, toolset, SDK; add clean bootstrap docs/script with explicit paths.
-- **Options:** retain VS projects while a CMake build is developed.
+- **Options:** Visual Studio projects and CMake are equal first-class builds; use parity gates so neither silently becomes the only supported path.
 - **Dependencies:** license review of NuGet SDK. **Estimate:** 1–2 weeks.
 - **Acceptance/tests:** one documented command builds libs/tools/samples/tests on a clean supported Windows worker; no user-specific absolute paths.
 

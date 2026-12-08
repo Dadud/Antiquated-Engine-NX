@@ -21,3 +21,16 @@ No sample GUI was launched or visually inspected in this phase. No performance, 
 ## Interpretation
 
 The codebase is recoverable on this Windows host with local legacy SDK setup and a newer toolset override. Test coverage is narrow. The current UIX and Python tests are useful anchors for a future CI pipeline, but format compatibility and renderer behavior need independent regression fixtures.
+
+## Modernization branch follow-up
+
+The following checks were run on `dev` after the Phase 0 baseline. The HTTP translation unit is not part of the checked-in sample solution projects, so it was compiled directly.
+
+| Check | Result | Limits |
+|---|---|---|
+| `Tests/HTTPTests/RunTlsVerificationTests.ps1` | Pass: trusted local CA, hostname mismatch and untrusted CA cases; response capacity and multiplication-overflow checks pass | Windows/MSVC local harness; does not cover queueing, file system failure, cancellation or concurrency. |
+| `GameCommon/HTTP/HTTP.cpp` direct compile, MSVC v145 Win32 | Pass | Compile only; no linked application currently exercises these public HTTP request entry points in this checkout. |
+| `Pub/Libraries.sln`, Debug Win32, v145 | Pass, exit 0 | Build outputs cleaned after verification. |
+| `Samples/Samples.sln`, Debug DX9 Win32, v145 | Partial: HelloWorld, BasicInterface, BasicEngine and SkeletalAnim binaries linked; solution exit 1 | Milkdrop target cannot compile because `d3dx9.h`/`d3dx9math.h` are unavailable. Legacy runtime binaries were removed after build; samples were not launched. |
+
+The branch at this report update is `dev` on the user's fork. HTTP TLS, response bounds and request-input hardening are committed there. This follow-up supersedes any earlier implication that all sample targets currently build in this environment.
