@@ -745,6 +745,15 @@ void		UIX::Reset()
 	msPagesList.clear();
 }
 
+void		UIX::ResetSafely()
+{
+	SetTextEditFocus( NULL );
+	while ( !msPagesList.empty() )
+	{
+		DeleteObject( msPagesList.back() );
+	}
+}
+
 
 BOOL		UIX::IsMouseHover( int x, int y, int w, int h, BOOL bSetCursor )
 {

@@ -344,6 +344,8 @@ public:
 	static void		Render( InterfaceInstance* pInterface );
 	static void		Shutdown();
 	static void		Reset();
+	// Opt-in reset that safely deletes every page and clears active text input.
+	static void		ResetSafely();
 	static void		OnMouseWheel( float fOffset );
 	static void		OnKeyUp( int keyCode );
 	static void		CloseAllMenus();

@@ -78,7 +78,7 @@ regenerate the references there with `-UpdateRefs` before relying on them.
 | Sections | collapsable (modes, toggle, nested, not-collapsable, right click, state data), scrollable (overflow, wheel, scrollbar drag, store and restore, fits without a bar), sub-pages |
 | Menus | menu bar (open, choose, switch, escape, `CloseAllMenus`), popup menu (header, divider, checkbox item, submenu on hover, right click), modal popup |
 | Custom render | callback drawing, `CheckForPress` / `CheckForRightButtonPress` from the callback, post-render |
-| Across objects | drag and drop (buttons, section headers, list entries), tooltips, object selection mode and handler, `SetSelectedUIXObjectID`, IDs and user params, `GetCurrentPressObjectID`, escape and `CloseAllDropdowns`, deleting focused objects, deleting a child, `Reset`, icon sheets |
+| Across objects | drag and drop (buttons, section headers, list entries), tooltips, object selection mode and handler, `SetSelectedUIXObjectID`, IDs and user params, `GetCurrentPressObjectID`, escape and `CloseAllDropdowns`, deleting focused objects, deleting a child, `Reset` and `ResetSafely` with three pages, icon sheets |
 | Pad focus hook (GameCommon UI) | `UISetControllerSelectableHook`: off by default, a UIX button reports itself when on, activating presses it, slider and dropdown steps and their ends (`ControllerHook_ReportsActivatesAndSteps`) |
 
 **Not covered yet:** UIX drawn into a second `InterfaceInstance` (Elemental's control panel window), a device reset,
@@ -130,7 +130,8 @@ or needs the developer's approval, as above.
   platform keyboard handler pointing at the deleted object; the next Enter or Tab calls into freed memory
   (`System_DeleteFocusedObjects`).
 - `UIX::Reset` erases from the page list while looping over it. With two pages it works by reading the stale slot past
-  the end; with three or more it reaches a page it has already deleted.
+  the end; with three or more it reaches a page it has already deleted. Use the additive `UIX::ResetSafely` to delete
+  all pages in a stable loop and clear active keyboard input; legacy `Reset` remains unchanged.
 - A user object set with `SetUserObject( p, true )` is deleted through a `void*`, so its destructor never runs.
 - A `UIXBUTTON_IMAGE` button releases the texture handle it was given (its icon number) when deleted, so it takes
   ownership of the app's texture; with the default icon number 0 (e.g. a dynamic image button) it releases texture 0.

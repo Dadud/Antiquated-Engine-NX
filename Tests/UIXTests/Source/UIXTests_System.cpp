@@ -349,6 +349,30 @@ UIXObject*		pLeftOver;
 	UIXTestFrame( 1 );
 }
 
+UIX_TEST( System_ResetSafelyWithThreePages )
+{
+UIXObject*		pFirst = UIX::AddPage( UIXRECT( 10, 10, 100, 100 ), "First" );
+UIXObject*		pSecond = UIX::AddPage( UIXRECT( 150, 10, 100, 100 ), "Second" );
+UIXObject*		pThird = UIX::AddPage( UIXRECT( 290, 10, 100, 100 ), "Third" );
+UIXButton*		pFirstButton = UIX::AddButton( pFirst, UIXRECT( 0, 0, 80, 20 ), UIXBUTTON_NORMAL, "A", UIXTestRegisterIDHandler(), 1 );
+UIXButton*		pSecondButton = UIX::AddButton( pSecond, UIXRECT( 0, 0, 80, 20 ), UIXBUTTON_NORMAL, "B", UIXTestRegisterIDHandler(), 2 );
+UIXTextBox*		pThirdText = UIX::AddTextBox( pThird, UIXRECT( 0, 0, 80, 20 ), 0, "edit" );
+UIXRECT			xThirdTextRect;
+uint32			ulFirstID = pFirstButton->GetID();
+uint32			ulSecondID = pSecondButton->GetID();
+uint32			ulThirdID = pThirdText->GetID();
+
+	UIXTestFrame( 1 );
+	xThirdTextRect = UIXTestRectOf( pThirdText );
+	UIXTestClick( xThirdTextRect.x + 10, xThirdTextRect.y + 8 );
+	UIX_CHECK( UIX::GetTextEditFocus() == pThirdText && UIX::IsTextInputActive(), "Before reset: third page text box owns edit focus" );
+	UIX::ResetSafely();
+	UIX_CHECK( UIXTestPages().empty(), "Safe reset: delete all pages" );
+	UIX_CHECK( UIX::FindUIXObjectByID( ulFirstID ) == NULL && UIX::FindUIXObjectByID( ulSecondID ) == NULL && UIX::FindUIXObjectByID( ulThirdID ) == NULL, "Safe reset: unregister every page object" );
+	UIX_CHECK( UIX::GetTextEditFocus() == NULL && UIX::IsTextInputActive() == FALSE, "Safe reset: clear active text input" );
+	UIXTestFrame( 1 );
+}
+
 //------------------------------------------------------------------------------------------------
 // Icon sheets: icons 0-35 come from sheet 0 (6x6 cells of 19 pixels); icon 36 and up draw a whole
 // sheet (36 = sheet 1), as Elemental's folder icon does

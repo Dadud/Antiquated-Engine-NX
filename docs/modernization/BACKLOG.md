@@ -20,7 +20,7 @@ Priority: **P0** blocks safe use; **P1** foundation; **P2** capability; **P3** o
 - **Acceptance/tests:** boundary sizes, path lengths, disk-full/short-write, timeout, cancellation, shutdown and concurrent stress tests pass without races/leaks.
 
 ### M0-03: Repair UIX lifetime and text safety
-- **Current:** dangling child/focus pointers, ambiguous texture ownership, destructor omission, unsafe fixed formatting/text buffers and zero-range scrollbar. Additive `UIX::DeleteChildObject` offers opt-in detach-before-delete and active edit-handler cleanup; `UIX::AddTextLiteral` and `UIXTextBox::SetTextLiteral` render literal percent signs and cap long text to the downstream formatter's buffer. The UIX harness checks both. Legacy `DeleteObject`/formatted text behavior is unchanged, and other lifetime/text defects remain open.
+- **Current:** dangling child/focus pointers, ambiguous texture ownership, destructor omission, unsafe fixed formatting/text buffers and zero-range scrollbar. Additive `UIX::DeleteChildObject` offers opt-in detach-before-delete and active edit-handler cleanup; `UIX::ResetSafely` clears pages and keyboard focus in a stable loop; `UIX::AddTextLiteral` and `UIXTextBox::SetTextLiteral` safely render literal percent signs and cap long text to the downstream formatter's buffer. The UIX harness covers these APIs. Legacy behavior remains unchanged, and other lifetime/text defects remain open.
 - **Change:** explicit ownership contracts, erase references on destroy, bounded formatting, safe text API, zero-range handling.
 - **Options:** additive safe APIs plus legacy adapters; do not break existing handles.
 - **Dependencies:** UIX harness. **Estimate:** 3–5 weeks. **P0.**
