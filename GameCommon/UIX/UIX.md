@@ -74,7 +74,7 @@ regenerate the references there with `-UpdateRefs` before relying on them.
 | Dropdowns | open, choose, greyed entries, escape, click elsewhere, setters, update handler, only one open, arrow keys when focused, long lists with scrollbar and wheel, drop-up near the bottom, drop list width |
 | Text boxes | focus, select-all then type, backspace, Enter, Tab, switching boxes, clicking away, long text, safe literal text |
 | Sliders | every mode drawn; drag, clamp, vertical, angle; range handles; typing into value and range boxes with and without range expand; `ModifySliderRange` |
-| List boxes, tab bars, dials, horizontal scrollbars | layout, selection and callbacks, update handlers, dragging |
+| List boxes, tab bars, dials, horizontal scrollbars | layout, selection and callbacks, update handlers, dragging, opt-in zero-range safe handling |
 | Sections | collapsable (modes, toggle, nested, not-collapsable, right click, state data), scrollable (overflow, wheel, scrollbar drag, store and restore, fits without a bar), sub-pages |
 | Menus | menu bar (open, choose, switch, escape, `CloseAllMenus`), popup menu (header, divider, checkbox item, submenu on hover, right click), modal popup |
 | Custom render | callback drawing, `CheckForPress` / `CheckForRightButtonPress` from the callback, post-render |
@@ -146,7 +146,9 @@ or needs the developer's approval, as above.
   into fixed buffers (1024 / 2048 bytes): a `%` in app text, or text that's too long, misbehaves. Use
   `UIX::AddTextLiteral` or `UIXTextBox::SetTextLiteral` for unformatted text; they pass text as data and cap stored
   text at 2047 bytes to fit the downstream interface formatter's 2048-byte buffer.
-- `UIXHorizScrollbar::HoldHandler` divides by `max - view`, which is 0 when the bar fills the track.
+- `UIXHorizScrollbar::HoldHandler` divides by `max - view`, which is 0 when the bar fills the track. Call the new
+  `SetZeroRangeSafe()` opt-in on a scrollbar to disable dragging when no range exists and keep its position at 0;
+  the default preserves legacy behavior.
 
 **Behaviour that may surprise**
 - The mouse wheel target is never cleared, so after hovering a scrollable object the wheel keeps going to it when the

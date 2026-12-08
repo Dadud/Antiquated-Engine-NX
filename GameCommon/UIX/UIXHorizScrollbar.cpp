@@ -46,7 +46,8 @@ float	fBarScale;
 	nBarH = nScrollbarBoxH - 5;
 	nMaxBarW = nScrollbarBoxW - 4;
 
-	fBarScale = (float)( mnViewRange ) / (float)( mnMaxRange );
+	if ( mbZeroRangeSafe && mnMaxRange <= 0 ) fBarScale = 1.0f;
+	else fBarScale = (float)( mnViewRange ) / (float)( mnMaxRange );
 
 	if ( fBarScale > 1.0f ) fBarScale = 1.0f;
 	nBarW = (int)( nMaxBarW * fBarScale );
@@ -94,10 +95,23 @@ void		UIXHorizScrollbar::OnUpdate( float fDelta )
 	{
 		mnScrollPosition = mfnControlCallback( this, FALSE, mnScrollPosition, &mnMaxRange, &mnViewRange );
 	}
+	if ( mbZeroRangeSafe )
+	{
+		int nScrollRange = mnMaxRange - mnViewRange;
+		if ( nScrollRange <= 0 ) mnScrollPosition = 0;
+		else if ( mnScrollPosition < 0 ) mnScrollPosition = 0;
+		else if ( mnScrollPosition > nScrollRange ) mnScrollPosition = nScrollRange;
+	}
 }
 
 BOOL		UIXHorizScrollbar::HoldHandler( uint32 ulElementIndex, BOOL bIsHeld, BOOL bFirstPress )
 {
+	if ( mbZeroRangeSafe && mnMaxRange <= mnViewRange )
+	{
+		mbDidGrabScrollbar = ( bIsHeld != FALSE );
+		return( FALSE );
+	}
+
 	int		nMouseX, nMouseY;
 	UIGetCurrentCursorPosition( &nMouseX, &nMouseY );
 

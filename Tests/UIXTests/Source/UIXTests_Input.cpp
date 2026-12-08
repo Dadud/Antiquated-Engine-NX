@@ -575,9 +575,11 @@ UIX_TEST( HorizScrollbar_DragAndCallback )
 {
 UIXObject*		pPage = UIX::AddPage( UIXRECT( 10, 10, 400, 300 ), "HScroll" );
 UIXHorizScrollbar*	pBar = UIX::AddHorizScrollbar( pPage, UIXRECT( 10, 10, 300, 16 ), TestHScrollControl, 0, 25, 100 );
+UIXHorizScrollbar*	pZeroBar = UIX::AddHorizScrollbar( pPage, UIXRECT( 10, 40, 300, 16 ), NULL, 0, 100, 100 );
 UIXRECT			xRect;
+	UIXRECT			xZeroRect;
 
-	UIX::AddHorizScrollbar( pPage, UIXRECT( 10, 40, 300, 16 ), NULL, 0, 100, 100 );
+	pZeroBar->SetZeroRangeSafe();
 	msnHScrollLastLogged = -12345;
 	UIXTestFrame( 2 );
 	UIXTestLogLayout( NULL, "hscroll" );
@@ -591,6 +593,9 @@ UIXRECT			xRect;
 	UIXTestDrag( xRect.x + 120, xRect.y + 8, xRect.x + 600, xRect.y + 8 );
 	UIXTestLog( "position %d", UIXTestHorizScrollPosition( pBar ) );
 	UIX_CHECK( UIXTestHorizScrollPosition( pBar ) == 75, "HorizScrollbar: dragging past the end stops at max - view" );
+	xZeroRect = UIXTestRectOf( pZeroBar );
+	UIXTestDrag( xZeroRect.x + 20, xZeroRect.y + 8, xZeroRect.x + 120, xZeroRect.y + 8 );
+	UIX_CHECK( UIXTestHorizScrollPosition( pZeroBar ) == 0, "HorizScrollbar: safe zero-range drag remains at zero" );
 	UIXTestSnapshot( "end", 0, 0, 340, 70 );
 }
 

@@ -7,7 +7,11 @@ class UIXHorizScrollbar : public UIXObject
 {
 friend class UIX;
 public:
-
+	void	SetZeroRangeSafe( BOOL bEnable = TRUE )
+	{
+		mbZeroRangeSafe = ( bEnable != FALSE );
+		if ( mbZeroRangeSafe && mnMaxRange <= mnViewRange ) mnScrollPosition = 0;
+	}
 
 protected:
 	virtual ~UIXHorizScrollbar();
@@ -35,6 +39,7 @@ private:
 	int			mnViewRange = 10;
 	int			mnMaxRange = 10;
 	int			mnScrollPosition = 0;
+	bool			mbZeroRangeSafe = false;
 
 	UIXRECT		mScrollbarLastRender;
 	int			mnHoverOffsetX = 0;
