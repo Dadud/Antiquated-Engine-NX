@@ -29,17 +29,17 @@ Priority: **P0** blocks safe use; **P1** foundation; **P2** capability; **P3** o
 ## P1 — Reproducibility and compatibility
 
 ### M1-01: Make build/test entry points configurable
-- **Current:** `BuildAndTestWindows.ps1` discovers MSBuild through `vswhere`/`PATH`, accepts toolset and D3DX SDK overrides, and has passed all three solutions plus UIX, HTTP TLS and Python exporter tests on the configured host. A clean worker has not been tested; D3DX still requires a supported install or an explicit SDK path.
+- **Current:** `BuildAndTestWindows.ps1` discovers MSBuild through `vswhere`/`PATH`, accepts toolset and D3DX SDK overrides, and has passed all three solutions plus UIX, HTTP TLS and Python exporter tests on the configured host. The first clean CI run built all three solutions but the UIX executable could not start because the D3DX runtime directory was missing from `PATH`; the script now adds the package's x86 debug/release runtime directories when present. A green clean-worker run is still pending.
 - **Change:** keep the build/test entry point configurable and document the legacy SDK setup; finish clean-worker validation without embedding personal paths.
 - **Options:** Visual Studio projects and CMake are equal first-class builds; use parity gates so neither silently becomes the only supported path.
 - **Dependencies:** license review of NuGet SDK. **Estimate:** 1–2 weeks.
 - **Acceptance/tests:** one documented command builds libs/tools/samples/tests on a clean supported Windows worker; no user-specific absolute paths. Host validation passes; clean-worker acceptance remains open.
 
 ### M1-02: Add Windows CI baseline
-- **Current:** `.github/workflows/windows-build.yml` runs on `dev` pushes, pull requests and manual dispatch with a Windows 2022 runner, pinned MSVC v143, Python 3.14 and the SHA-256-pinned Microsoft D3DX NuGet package; it builds all three solutions, runs UIX/HTTP TLS/Python tests, checks that generated outputs can be cleaned, and archives the transcript. The first hosted run has not yet been observed.
+- **Current:** `.github/workflows/windows-build.yml` runs on `dev` pushes, pull requests and manual dispatch with a Windows 2022 runner, pinned MSVC v143, Python 3.14 and the SHA-256-pinned Microsoft D3DX NuGet package; it builds all three solutions, runs UIX/HTTP TLS/Python tests, checks that generated outputs can be cleaned, and archives the transcript. The first hosted run built all solutions, then exposed the missing D3DX runtime search path during UIX startup. The runner script now adds the package's x86 runtime directories; a green rerun is pending.
 - **Change:** retain an actionable, reproducible hosted Windows build/test gate and keep its dependency installation within the package's Windows development/test license.
 - **Dependencies:** M1-01. **Estimate:** 1–2 weeks.
-- **Acceptance:** clean checkout pass; pinned runner/toolset; failures actionable; no generated files dirty. Workflow is committed locally; hosted acceptance awaits first run.
+- **Acceptance:** clean checkout pass; pinned runner/toolset; failures actionable; no generated files dirty. The first run's output cleanup passed, but the complete hosted test gate remains open until a green rerun.
 
 ### M1-03: Capture ABI, ATM and renderer contracts
 - **Change:** public header layout fixtures, ATM golden corpus/hash/semantic checks, representative DX9 images.

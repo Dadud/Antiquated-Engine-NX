@@ -57,6 +57,14 @@ if (-not $SkipSamples) {
 }
 
 if (-not $BuildOnly) {
+	if (-not [string]::IsNullOrWhiteSpace($DXSDKDir)) {
+		$d3dxRuntimeDirs = @(
+			(Join-Path $DXSDKDir "debug\bin\x86"),
+			(Join-Path $DXSDKDir "release\bin\x86")
+		) | Where-Object { Test-Path $_ }
+		if ($d3dxRuntimeDirs.Count -gt 0) { $env:PATH = (@($d3dxRuntimeDirs) + @($env:PATH -split ';')) -join ';' }
+	}
+
 	$uixRunner = Join-Path $repo "Tests\UIXTests\RunUIXTests.ps1"
 	$uixParameters = @{ MSBuildPath = $MSBuildPath }
 	if (-not [string]::IsNullOrWhiteSpace($PlatformToolset)) { $uixParameters.PlatformToolset = $PlatformToolset }
