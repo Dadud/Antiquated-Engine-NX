@@ -123,8 +123,9 @@ or needs the developer's approval, as above.
 **Memory and lifetime**
 - `UIX::DeleteObject` on a child doesn't remove it from its parent's child list, so the next render uses freed memory
   (`System_DeleteChildObject`). Use the additive `UIX::DeleteChildObject` for opt-in detach-before-delete behavior
-  (`System_DeleteChildObjectAndDetach`). Deleting a page is fine. Deleting an actively edited object still needs the
-  separate keyboard-handler lifetime fix below.
+  (`System_DeleteChildObjectAndDetach`); it also unregisters the platform keyboard handler when the child owns edit
+  focus (`System_DeleteFocusedChildObjectSafely`). Deleting a page is fine. The legacy `DeleteObject` path retains
+  both known child-list and keyboard-handler lifetime bugs for compatibility.
 - Deleting a `UIXTextBox` (or `UIXButton` label edit) while it's being edited clears `UIX`'s edit focus but leaves the
   platform keyboard handler pointing at the deleted object; the next Enter or Tab calls into freed memory
   (`System_DeleteFocusedObjects`).

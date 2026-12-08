@@ -1,0 +1,1 @@
+before safe delete: edit focus set 1, input active 1

@@ -35,4 +35,4 @@ The following checks were run on `dev` after the Phase 0 baseline. The HTTP tran
 
 The branch at this report update is `dev` on the user's fork. HTTP TLS, response bounds and request-input hardening are committed there. This follow-up supersedes any earlier implication that all sample targets currently build in this environment.
 
-The UIX test runner now discovers MSBuild through `vswhere` or `PATH`, and accepts explicit MSBuild/toolset overrides. The UIX harness passes 43 tests / 165 checks / 66 images after adding coverage for the opt-in child-delete helper; existing reference images and traces remain unchanged. The separate Elemental project is not available in this workspace, so its compatibility build remains unverified.
+The UIX test runner now discovers MSBuild through `vswhere` or `PATH`, and accepts explicit MSBuild/toolset overrides. The UIX harness passes 44 tests / 169 checks / 66 images after adding coverage for opt-in child deletion and active edit-focus cleanup; existing reference images remain unchanged. The separate Elemental project is not available in this workspace, so its compatibility build remains unverified.

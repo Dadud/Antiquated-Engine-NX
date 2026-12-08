@@ -304,6 +304,24 @@ UIXObject*		pDeletedPointer = pDelete;
 	(void)pKeep;
 }
 
+UIX_TEST( System_DeleteFocusedChildObjectSafely )
+{
+UIXObject*		pPage = UIX::AddPage( UIXRECT( 10, 10, 300, 200 ), "Focused child" );
+UIXTextBox*		pText = UIX::AddTextBox( pPage, UIXRECT( 10, 10, 140, 24 ), 0, "edit me" );
+UIXRECT			xTextRect;
+
+	UIXTestFrame( 2 );
+	xTextRect = UIXTestRectOf( pText );
+	UIXTestClick( xTextRect.x + 10, xTextRect.y + 10 );
+	UIXTestLog( "before safe delete: edit focus set %d, input active %d", UIX::GetTextEditFocus() == pText, UIX::IsTextInputActive() );
+	UIX_CHECK( UIX::GetTextEditFocus() == pText && UIX::IsTextInputActive(), "Click: focus text box and activate input" );
+	UIX::DeleteChildObject( pText );
+	UIX_CHECK( UIX::GetTextEditFocus() == NULL, "Delete focused child: clear UIX edit focus" );
+	UIX_CHECK( UIX::IsTextInputActive() == FALSE, "Delete focused child: unregister platform keyboard handler" );
+	UIXTestFrame( 1 );
+	UIX::DeleteObject( pPage );
+}
+
 UIX_TEST( System_ResetWithTwoPages )
 {
 UIXObject*		pFirst = UIX::AddPage( UIXRECT( 10, 10, 100, 100 ), "First" );

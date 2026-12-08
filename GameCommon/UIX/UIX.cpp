@@ -906,6 +906,11 @@ void		UIX::DeleteChildObject( UIXObject* pObject )
 		return;
 	}
 
+	if ( GetTextEditFocus() == pObject )
+	{
+		SetTextEditFocus( NULL );
+	}
+
 	UIXObject* pParent = pObject->GetParent();
 	if ( pParent )
 	{
