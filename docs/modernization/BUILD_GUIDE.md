@@ -26,6 +26,8 @@ HTTP fetch checks: `powershell -ExecutionPolicy Bypass -File Tests\HTTPTests\Run
 
 ## Known setup gaps
 
-The build script makes the current-host workflow repeatable, but there is still no pinned dependency bootstrap, root CMake project, CI workflow, artifact packaging step, or clean-room worker result. Existing `.lib`/DLL dependencies and runtimes require provenance and license review. Do not distribute SDK files without checking their terms.
+The GitHub Actions Windows baseline is `.github/workflows/windows-build.yml`. It checks the repository out under a directory named `Antiquated` to satisfy legacy relative includes, installs the pinned D3DX NuGet package only on the Windows development/test runner, verifies its SHA-256, then runs the same root build/test command. The package license permits installation and use to develop and test applications solely for Windows; it places separate conditions on redistributable code. The workflow does not publish the SDK package or its binaries. See the [package license](https://www.nuget.org/packages/Microsoft.DXSDK.D3DX/9.29.952.8/License) and [package details](https://www.nuget.org/packages/Microsoft.DXSDK.D3DX/9.29.952.8). The first hosted run and clean-worker acceptance remain open.
+
+There is still no root CMake project or artifact packaging step. Other existing `.lib`/DLL dependencies and runtimes require provenance and license review. Do not distribute SDK files without checking their terms.
 
 The end-to-end command was verified on the configured host with `-PlatformToolset v145`: all three solutions built and the UIX, HTTP TLS and MaxATM exporter tests passed. It auto-detected the installed D3DX SDK. Runtime sample behavior and a clean supported worker remain unverified.

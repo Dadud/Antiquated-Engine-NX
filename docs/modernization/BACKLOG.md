@@ -36,9 +36,10 @@ Priority: **P0** blocks safe use; **P1** foundation; **P2** capability; **P3** o
 - **Acceptance/tests:** one documented command builds libs/tools/samples/tests on a clean supported Windows worker; no user-specific absolute paths. Host validation passes; clean-worker acceptance remains open.
 
 ### M1-02: Add Windows CI baseline
-- **Change:** CI builds three solutions and runs UIX + Python exporter tests; archive logs/artifacts.
+- **Current:** `.github/workflows/windows-build.yml` runs on `dev` pushes, pull requests and manual dispatch with a Windows 2022 runner, pinned MSVC v143, Python 3.14 and the SHA-256-pinned Microsoft D3DX NuGet package; it builds all three solutions, runs UIX/HTTP TLS/Python tests, checks that generated outputs can be cleaned, and archives the transcript. The first hosted run has not yet been observed.
+- **Change:** retain an actionable, reproducible hosted Windows build/test gate and keep its dependency installation within the package's Windows development/test license.
 - **Dependencies:** M1-01. **Estimate:** 1–2 weeks.
-- **Acceptance:** clean checkout pass; pinned runner/toolset; failures actionable; no generated files dirty.
+- **Acceptance:** clean checkout pass; pinned runner/toolset; failures actionable; no generated files dirty. Workflow is committed locally; hosted acceptance awaits first run.
 
 ### M1-03: Capture ABI, ATM and renderer contracts
 - **Change:** public header layout fixtures, ATM golden corpus/hash/semantic checks, representative DX9 images.

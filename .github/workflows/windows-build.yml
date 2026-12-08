@@ -1,0 +1,75 @@
+name: Windows legacy build
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: Antiquated
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          path: Antiquated
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14'
+
+      - name: Install the pinned D3DX build headers
+        shell: pwsh
+        run: |
+          $packagePath = Join-Path $env:RUNNER_TEMP 'Microsoft.DXSDK.D3DX.9.29.952.8.nupkg'
+          $packageDirectory = Join-Path $env:RUNNER_TEMP 'Microsoft.DXSDK.D3DX.9.29.952.8'
+          Invoke-WebRequest -Uri 'https://api.nuget.org/v3-flatcontainer/microsoft.dxsdk.d3dx/9.29.952.8/microsoft.dxsdk.d3dx.9.29.952.8.nupkg' -OutFile $packagePath
+          $expectedHash = 'EAD0906AE8A26C18A7525DA7490127A2110F7C58F18293738283E30E97C6EA4B'
+          $actualHash = (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash
+          if ($actualHash -ne $expectedHash) { throw "D3DX package SHA-256 mismatch: $actualHash" }
+          Expand-Archive -LiteralPath $packagePath -DestinationPath $packageDirectory
+          $sdkRoot = Join-Path $packageDirectory 'build\native'
+          if (-not (Test-Path (Join-Path $sdkRoot 'include\d3dx9.h'))) { throw 'D3DX headers were not found after package extraction.' }
+          "DXSDK_DIR=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build solutions and run tests
+        shell: pwsh
+        run: |
+          $logPath = Join-Path $env:RUNNER_TEMP 'windows-build-test.log'
+          Start-Transcript -Path $logPath
+          try {
+            & .\BuildAndTestWindows.ps1 -PlatformToolset v143 -DXSDKDir $env:DXSDK_DIR
+            if ($LASTEXITCODE -ne 0) { throw "Build/test workflow failed with exit code $LASTEXITCODE." }
+          }
+          finally {
+            Stop-Transcript
+          }
+
+      - name: Remove generated build outputs and verify checkout
+        if: always()
+        shell: pwsh
+        run: |
+          git status --short
+          git reset --hard HEAD
+          git clean -fdx
+          $status = git status --porcelain
+          if ($status) { throw "Checkout is still dirty after generated-output cleanup:`n$status" }
+
+      - name: Upload build and test log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-build-test-log
+          path: ${{ runner.temp }}/windows-build-test.log
+          if-no-files-found: warn
+          retention-days: 14
