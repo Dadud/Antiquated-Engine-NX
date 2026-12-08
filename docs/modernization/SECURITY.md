@@ -2,7 +2,7 @@
 
 ## TLS verification status
 
-`GameCommon/HTTP/HTTPFetchCurl.cpp` previously disabled `CURLOPT_SSL_VERIFYPEER`. The `dev` implementation now enables peer verification, verifies the hostname with `CURLOPT_SSL_VERIFYHOST=2`, and requests the native Windows CA store. Certificate verification failures preserve the existing `-3` callback result. Integration checks for trusted and invalid certificates remain required before this item is complete. curl documents that disabling peer verification permits impersonation and MITM: https://curl.se/libcurl/c/CURLOPT_SSL_VERIFYPEER.html.
+`GameCommon/HTTP/HTTPFetchCurl.cpp` previously disabled `CURLOPT_SSL_VERIFYPEER`. The `dev` implementation now enables peer verification, verifies the hostname with `CURLOPT_SSL_VERIFYHOST=2`, and requests the native Windows CA store. Deployments may provide an additional PEM CA bundle with `ANTIQUE_HTTP_CA_BUNDLE`; verification remains enabled. Certificate verification failures preserve the existing `-3` callback result. A local TLS integration test exercises trusted CA, untrusted CA, and hostname mismatch cases. curl documents that disabling peer verification permits impersonation and MITM: https://curl.se/libcurl/c/CURLOPT_SSL_VERIFYPEER.html.
 
 ## Review targets
 

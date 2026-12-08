@@ -163,6 +163,13 @@ bool		bRetry = false;
 	curl_easy_setopt(pxCurl, CURLOPT_SSL_VERIFYPEER, 1L);
 	curl_easy_setopt(pxCurl, CURLOPT_SSL_VERIFYHOST, 2L);
     curl_easy_setopt(pxCurl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
+	// Allow deployments and tests to provide an additional PEM CA bundle without
+	// disabling verification or changing the machine's trusted-root store.
+	const char* szCABundle = getenv( "ANTIQUE_HTTP_CA_BUNDLE" );
+	if ( szCABundle && szCABundle[0] )
+	{
+		curl_easy_setopt( pxCurl, CURLOPT_CAINFO, szCABundle );
+	}
 
 	do
 	{

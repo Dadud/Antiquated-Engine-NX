@@ -5,7 +5,7 @@ Priority: **P0** blocks safe use; **P1** foundation; **P2** capability; **P3** o
 ## P0 — Security and safety
 
 ### M0-01: Restore TLS peer verification
-- **Current:** The curl backend previously disabled peer verification. On `dev`, the implementation now enables peer and hostname verification, requests the native Windows CA store, and maps certificate verification failures to the existing `-3` callback result. The changed translation unit compiles; trusted/invalid-certificate integration tests are still pending.
+- **Current:** The curl backend previously disabled peer verification. On `dev`, the implementation now enables peer and hostname verification, requests the native Windows CA store, accepts an optional PEM trust bundle through `ANTIQUE_HTTP_CA_BUNDLE`, and maps certificate verification failures to the existing `-3` callback result.
 - **Change:** Enable peer and host verification, define CA configuration and remove release insecure switches.
 - **Why/options:** Required for authenticated HTTPS; platform trust adapters can be evaluated later.
 - **Dependencies:** identify exact curl TLS backend and Windows/Linux CA paths.
