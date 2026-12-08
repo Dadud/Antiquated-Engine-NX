@@ -13,7 +13,7 @@ Priority: **P0** blocks safe use; **P1** foundation; **P2** capability; **P3** o
 - **Acceptance/tests:** trusted local CA works; expired, self-signed, wrong-host and MITM certs fail; legacy callers receive a documented failure callback.
 
 ### M0-02: Bound HTTP queues, buffers and writes
-- **Current:** global fixed queues, 16 KB memory response, unchecked short writes, fixed filename copies.
+- **Current:** The curl write callback now checks `size * count` overflow, response capacity, null buffers, short disk writes, and output-close errors; the local HTTP probe covers capacity and multiplication-overflow boundaries. The 16 KB cap remains, and queue-full behavior, path copying, cancellation, and concurrency still need work.
 - **Change:** explicit bounded request/response objects, checked arithmetic/writes, cancellation and clear overflow errors.
 - **Options:** retain single worker first vs thread pool later.
 - **Dependencies:** M0-01, caller inventory. **Estimate:** 2–4 weeks. **P1** if compatibility tests show broad caller dependencies.

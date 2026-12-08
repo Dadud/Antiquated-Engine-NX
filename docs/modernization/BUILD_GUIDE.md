@@ -25,7 +25,7 @@ UIX suite: build `Tests\UIXTests\UIXTests.vcxproj` Debug Win32 with `/p:Platform
 
 MaxATM exporter: `python Tools\MaxATMExporter\test_atm_writer.py`; passed with Python 3.14.7 without 3ds Max. It emits temporary `.atm` files and `__pycache__` under the tool directory; remove these after the run.
 
-HTTP TLS verification: `powershell -ExecutionPolicy Bypass -File Tests\HTTPTests\RunTlsVerificationTests.ps1`. It compiles the production curl fetch source into a small probe and checks a trusted test CA, hostname mismatch, and an untrusted CA against loopback HTTPS servers. Test certificates are created in the current user's Personal store and removed in `finally`; the trust test uses a temporary PEM bundle and does not add a root to the Windows trust store. Pass `-VcVarsPath` when Visual Studio discovery is unavailable.
+HTTP fetch checks: `powershell -ExecutionPolicy Bypass -File Tests\HTTPTests\RunTlsVerificationTests.ps1`. It compiles the production curl fetch source into a small probe and checks response-buffer bounds, a trusted test CA, hostname mismatch, and an untrusted CA against loopback HTTPS servers. Test certificates are created in the current user's Personal store and removed in `finally`; the trust test uses a temporary PEM bundle and does not add a root to the Windows trust store. Pass `-VcVarsPath` when Visual Studio discovery is unavailable.
 
 ## Known setup gaps
 

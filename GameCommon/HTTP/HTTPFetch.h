@@ -23,8 +23,11 @@ public:
 		nPartialDownloadEnd = 0;
 		bIgnoreCache = FALSE;
 		nResponseCode = 0;
+		pbResponseBuffer = NULL;
+		nResponseBufferSize = 0;
 		nPostBodyLen = 0;
 		nCustomTimeout = 0;
+		pLocalFile = NULL;
 	}
 
 	HTTPResponseHandler				fnResponseCallback;

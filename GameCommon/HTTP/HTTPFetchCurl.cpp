@@ -15,33 +15,52 @@ void		HTTPSetVerboseLoggingFunction( HTTPLoggingFunction fnLogOutputFunction )
 }
 
 
-int		HTTPDataReceive( const void* pMem, size_t size, size_t num, void* pData )
+size_t	HTTPDataReceive( const void* pMem, size_t size, size_t num, void* pData )
 {
 HTTPDownloadDetails*	pxDetails = (HTTPDownloadDetails*)( pData );
 BYTE*		pbDataOut;
+size_t		nBytes;
+
+	if ( pxDetails == NULL || ( size != 0 && num > ((size_t)-1) / size ) )
+	{
+		return( 0 );
+	}
+	nBytes = size * num;
+	if ( nBytes > 0 && pMem == NULL )
+	{
+		return( 0 );
+	}
 
 	if ( pxDetails->pLocalFile )
 	{
-		fwrite( pMem, size, num, (FILE*)pxDetails->pLocalFile );
+		if ( fwrite( pMem, 1, nBytes, (FILE*)pxDetails->pLocalFile ) != nBytes )
+		{
+			return( 0 );
+		}
 	}
 	else
 	{
-		// todo - check for buffer overrun...
-		if ( pxDetails->nBytesReceived + (int)(size * num) > pxDetails->nResponseBufferSize )
+		if ( pxDetails->pbResponseBuffer == NULL ||
+		     pxDetails->nBytesReceived < 0 ||
+		     pxDetails->nResponseBufferSize < 0 ||
+		     pxDetails->nBytesReceived > pxDetails->nResponseBufferSize ||
+		     nBytes > (size_t)( pxDetails->nResponseBufferSize - pxDetails->nBytesReceived ) )
 		{
-			// PANIC!??!?!?!
 			return( 0 );
 		}
 
 		pbDataOut = pxDetails->pbResponseBuffer + pxDetails->nBytesReceived;
-		memcpy( pbDataOut, pMem, size * num );
-		pxDetails->nBytesReceived += size * num;
+		if ( nBytes > 0 )
+		{
+			memcpy( pbDataOut, pMem, nBytes );
+		}
+		pxDetails->nBytesReceived += (int)nBytes;
 	
 		pbDataOut = pxDetails->pbResponseBuffer + pxDetails->nBytesReceived;
 		*pbDataOut = 0;
 	}
 
-	return( size * num );
+	return( nBytes );
 }
 
 
@@ -218,7 +237,12 @@ bool		bRetry = false;
 
 	if ( pxDetails->pLocalFile )
 	{
-		fclose( (FILE*)pxDetails->pLocalFile );
+		int nCloseResult = fclose( (FILE*)pxDetails->pLocalFile );
+		pxDetails->pLocalFile = NULL;
+		if ( nRes == CURLE_OK && nCloseResult != 0 )
+		{
+			lRetCode = CURLE_WRITE_ERROR;
+		}
 	}
 	return( lRetCode );
 
