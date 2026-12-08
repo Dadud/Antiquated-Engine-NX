@@ -13,10 +13,10 @@ Priority: **P0** blocks safe use; **P1** foundation; **P2** capability; **P3** o
 - **Acceptance/tests:** trusted local CA works; expired, self-signed, wrong-host and MITM certs fail; legacy callers receive a documented failure callback.
 
 ### M0-02: Bound HTTP queues, buffers and writes
-- **Current:** The curl write callback checks `size * count` overflow, response capacity, null buffers, short disk writes, and output-close errors; the local HTTP probe covers capacity and multiplication-overflow boundaries. Public GET/POST/file-fetch entry points reject null URLs, invalid POST body lengths/pointers, and filenames that exceed the fixed path field. The 16 KB cap remains; queue-full behavior, cancellation, allocation-failure handling, and concurrency still need work.
+- **Current:** The curl write callback checks `size * count` overflow, response capacity, null buffers, short disk writes, and output-close errors; the local HTTP probe covers capacity and multiplication-overflow boundaries. Public GET/POST/file-fetch entry points reject null URLs, invalid POST body lengths/pointers, and filenames that exceed the fixed path field. The 16 KB cap remains. Queue state and the pending-job pointer are shared between the worker and `HTTPUpdate` without synchronization; shutdown uses a fixed sleep instead of joining the worker, and reinitialization does not clear the shutdown flag. Queue-full reporting, cancellation, allocation-failure handling, and concurrency still need work.
 - **Change:** explicit bounded request/response objects, checked arithmetic/writes, cancellation and clear overflow errors.
 - **Options:** retain single worker first vs thread pool later.
-- **Dependencies:** M0-01, caller inventory. **Estimate:** 2–4 weeks. **P1** if compatibility tests show broad caller dependencies.
+- **Dependencies:** M0-01, caller inventory, and a portable worker join/wait primitive (none is declared in `Pub/Include/System.h` today). **Estimate:** 2–4 weeks. **P1** if compatibility tests show broad caller dependencies.
 - **Acceptance/tests:** boundary sizes, path lengths, disk-full/short-write, timeout, cancellation, shutdown and concurrent stress tests pass without races/leaks.
 
 ### M0-03: Repair UIX lifetime and text safety
