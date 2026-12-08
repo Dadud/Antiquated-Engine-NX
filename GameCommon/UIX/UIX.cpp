@@ -899,6 +899,23 @@ void		UIX::DeleteObject( UIXObject* pObject )
 	delete pObject;
 }
 
+void		UIX::DeleteChildObject( UIXObject* pObject )
+{
+	if ( pObject == NULL )
+	{
+		return;
+	}
+
+	UIXObject* pParent = pObject->GetParent();
+	if ( pParent )
+	{
+		std::vector<UIXObject*>& children = pParent->GetChildObjectList();
+		children.erase( std::remove( children.begin(), children.end(), pObject ), children.end() );
+	}
+
+	DeleteObject( pObject );
+}
+
 UIXObject*		UIX::FindUIXObjectByID( uint32 ulObjectID )
 {
 	auto it = msComponentIDMap.find( ulObjectID );

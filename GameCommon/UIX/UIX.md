@@ -34,6 +34,8 @@ and links the Pub libraries, as an app does. It doesn't use or link anything fro
     ... -Only <text>    run the tests whose names contain <text>
     ... -BuildLibs      build Pub\Libraries.sln first
     ... -NoBuild        run what's built (Out\UIXTestsD.exe takes --update-refs, --only, --list, --verbose)
+    ... -MSBuildPath <path> select MSBuild; otherwise discover it with vswhere or PATH
+    ... -PlatformToolset v145 override the toolset when the installed compiler differs from the project default
 
 It prints `UIXTests: ALL PASSED (N tests, ...)` or `UIXTests: FAILED (...)` and exits 0 only if everything passed.
 
@@ -120,7 +122,9 @@ or needs the developer's approval, as above.
 
 **Memory and lifetime**
 - `UIX::DeleteObject` on a child doesn't remove it from its parent's child list, so the next render uses freed memory
-  (`System_DeleteChildObject`). Deleting a page is fine.
+  (`System_DeleteChildObject`). Use the additive `UIX::DeleteChildObject` for opt-in detach-before-delete behavior
+  (`System_DeleteChildObjectAndDetach`). Deleting a page is fine. Deleting an actively edited object still needs the
+  separate keyboard-handler lifetime fix below.
 - Deleting a `UIXTextBox` (or `UIXButton` label edit) while it's being edited clears `UIX`'s edit focus but leaves the
   platform keyboard handler pointing at the deleted object; the next Enter or Tab calls into freed memory
   (`System_DeleteFocusedObjects`).

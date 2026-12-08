@@ -287,6 +287,23 @@ BOOL			bStillListed;
 	(void)pKeep;
 }
 
+UIX_TEST( System_DeleteChildObjectAndDetach )
+{
+UIXObject*		pPage = UIX::AddPage( UIXRECT( 10, 10, 300, 200 ), "Parent" );
+UIXButton*		pKeep = UIX::AddButton( pPage, UIXRECT( 10, 10, 120, 22 ), UIXBUTTON_NORMAL, "Kept", UIXTestRegisterIDHandler(), 1 );
+UIXButton*		pDelete = UIX::AddButton( pPage, UIXRECT( 10, 10, 120, 22 ), UIXBUTTON_NORMAL, "Deleted", UIXTestRegisterIDHandler(), 2 );
+uint32			ulDeletedID = pDelete->GetID();
+std::vector<UIXObject*>&	children = UIXTestChildren( pPage );
+UIXObject*		pDeletedPointer = pDelete;
+	UIXTestFrame( 2 );
+	UIX::DeleteChildObject( pDelete );
+	UIX_CHECK( UIX::FindUIXObjectByID( ulDeletedID ) == NULL, "Delete child: remove its ID registration" );
+	UIX_CHECK( std::find( children.begin(), children.end(), pDeletedPointer ) == children.end(), "Delete child: detach from parent before freeing" );
+	UIXTestFrame( 1 );
+	UIX::DeleteObject( pPage );
+	(void)pKeep;
+}
+
 UIX_TEST( System_ResetWithTwoPages )
 {
 UIXObject*		pFirst = UIX::AddPage( UIXRECT( 10, 10, 100, 100 ), "First" );

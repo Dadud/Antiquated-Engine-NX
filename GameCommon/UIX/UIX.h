@@ -372,6 +372,8 @@ public:
 	static UIXPopupMenu*				AddPopupMenu( UIXObject* pxContainer, UIXRECT rect );
 	
 	static void							DeleteObject( UIXObject* pObject );
+	// Opt-in safe deletion for a child: detach it from its parent before destroying it.
+	static void							DeleteChildObject( UIXObject* pObject );
 	static UIXObject*					FindUIXObjectByID( uint32 ulObjectID );
 
 	static void							SetDragItemType( int type, UIXObject* pxFromObject, uint32 param ) { msDragItemType = type; mspDragSource = pxFromObject; msDragSourceParam = param; }

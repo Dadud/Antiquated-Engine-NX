@@ -9,6 +9,8 @@
 #   ... -BuildLibs         build Pub\Libraries.sln (Debug) first, so the harness links the current Pub code
 #   ... -NoBuild           run what's already built
 #   ... -Verbose           list every check
+#   ... -MSBuildPath <path> select MSBuild; otherwise discover it with vswhere or PATH
+#   ... -PlatformToolset v145 override the toolset for both builds when needed
 #
 # Failed snapshots leave the frame and a diff image (red = differing pixels) in Out\Results.
 # See GameCommon\UIX\UIX.md.
@@ -18,28 +20,48 @@ param(
 	[string]$Only = "",
 	[switch]$BuildLibs,
 	[switch]$NoBuild,
-	[switch]$Verbose
+	[switch]$Verbose,
+	[string]$MSBuildPath = "",
+	[string]$PlatformToolset = ""
 )
 
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Resolve-Path (Join-Path $here "..\..")
-$msbuild = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
+$msbuild = $MSBuildPath
 $exe = Join-Path $here "Out\UIXTestsD.exe"
 
+if ([string]::IsNullOrWhiteSpace($msbuild)) {
+	$msbuildCommand = Get-Command msbuild.exe -ErrorAction SilentlyContinue
+	if ($msbuildCommand) {
+		$msbuild = $msbuildCommand.Source
+	}
+}
+if ([string]::IsNullOrWhiteSpace($msbuild)) {
+	$vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+	if (Test-Path $vswhere) {
+		$foundMSBuild = & $vswhere -latest -products "*" -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
+		if ($foundMSBuild) { $msbuild = $foundMSBuild }
+	}
+}
+
 if (-not $NoBuild) {
-	if (-not (Test-Path $msbuild)) {
-		Write-Output "UIXTests: FAILED (MSBuild not found at $msbuild)"
+	if ([string]::IsNullOrWhiteSpace($msbuild) -or -not (Test-Path $msbuild)) {
+		Write-Output "UIXTests: FAILED (MSBuild not found; install Visual Studio Build Tools, add msbuild.exe to PATH, or pass -MSBuildPath)"
 		exit 2
 	}
+	$commonMSBuildArgs = @("-p:Configuration=Debug", "-p:Platform=Win32", "-m", "-v:minimal", "-clp:ErrorsOnly", "-nologo")
+	if (-not [string]::IsNullOrWhiteSpace($PlatformToolset)) {
+		$commonMSBuildArgs += "-p:PlatformToolset=$PlatformToolset"
+	}
 	if ($BuildLibs) {
-		& $msbuild (Join-Path $root "Pub\Libraries.sln") -p:Configuration=Debug -p:Platform=Win32 -p:PlatformToolset=v143 -m -v:minimal -clp:ErrorsOnly -nologo
+		& $msbuild (Join-Path $root "Pub\Libraries.sln") @commonMSBuildArgs
 		if ($LASTEXITCODE -ne 0) {
 			Write-Output "UIXTests: FAILED (Pub\Libraries.sln didn't build)"
 			exit 2
 		}
 	}
-	& $msbuild (Join-Path $here "UIXTests.vcxproj") -p:Configuration=Debug -p:Platform=Win32 -m -v:minimal -clp:ErrorsOnly -nologo
+	& $msbuild (Join-Path $here "UIXTests.vcxproj") @commonMSBuildArgs
 	if ($LASTEXITCODE -ne 0) {
 		Write-Output "UIXTests: FAILED (the harness didn't build)"
 		exit 2

@@ -20,7 +20,7 @@ Priority: **P0** blocks safe use; **P1** foundation; **P2** capability; **P3** o
 - **Acceptance/tests:** boundary sizes, path lengths, disk-full/short-write, timeout, cancellation, shutdown and concurrent stress tests pass without races/leaks.
 
 ### M0-03: Repair UIX lifetime and text safety
-- **Current:** dangling child/focus pointers, ambiguous texture ownership, destructor omission, unsafe fixed formatting/text buffers and zero-range scrollbar.
+- **Current:** dangling child/focus pointers, ambiguous texture ownership, destructor omission, unsafe fixed formatting/text buffers and zero-range scrollbar. An additive `UIX::DeleteChildObject` now offers opt-in detach-before-delete behavior for child objects, and the UIX harness checks it; legacy `DeleteObject` behavior is unchanged. The focused-object keyboard handler and remaining lifetime/text defects are open.
 - **Change:** explicit ownership contracts, erase references on destroy, bounded formatting, safe text API, zero-range handling.
 - **Options:** additive safe APIs plus legacy adapters; do not break existing handles.
 - **Dependencies:** UIX harness. **Estimate:** 3–5 weeks. **P0.**
