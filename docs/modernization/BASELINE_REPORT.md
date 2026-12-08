@@ -28,7 +28,7 @@ The following checks were run on `dev` after the Phase 0 baseline. The HTTP tran
 
 | Check | Result | Limits |
 |---|---|---|
-| `Tests/HTTPTests/RunTlsVerificationTests.ps1` | Pass: trusted local CA, hostname mismatch and untrusted CA cases; response capacity and multiplication-overflow checks pass | Windows/MSVC local harness; does not cover queueing, file system failure, cancellation or concurrency. |
+| `Tests/HTTPTests/RunTlsVerificationTests.ps1` | Pass: trusted local CA, hostname mismatch and untrusted CA cases; response capacity, multiplication-overflow and public request input validation checks pass | Windows/MSVC local harness; does not cover queueing, file system failure, cancellation or concurrency. |
 | `GameCommon/HTTP/HTTP.cpp` direct compile, MSVC v145 Win32 | Pass | Compile only; no linked application currently exercises these public HTTP request entry points in this checkout. |
 | `Pub/Libraries.sln`, Debug Win32, v145 | Pass, exit 0 | Build outputs cleaned after verification. |
 | `Samples/Samples.sln`, Debug DX9 Win32, v145 | Partial: HelloWorld, BasicInterface, BasicEngine and SkeletalAnim binaries linked; solution exit 1 | Milkdrop target cannot compile because `d3dx9.h`/`d3dx9math.h` are unavailable. Legacy runtime binaries were removed after build; samples were not launched. |

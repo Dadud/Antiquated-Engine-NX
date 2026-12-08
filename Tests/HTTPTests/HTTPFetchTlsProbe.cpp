@@ -4,8 +4,39 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 extern size_t HTTPDataReceive( const void* pMem, size_t size, size_t num, void* pData );
+
+void* SystemMalloc( int nMemsize )
+{
+	return( malloc( nMemsize ) );
+}
+
+void SystemFree( void* pMem )
+{
+	free( pMem );
+}
+
+void SysUserPrint( int mode, const char* szFormat, ... )
+{
+	(void)mode;
+	(void)szFormat;
+}
+
+unsigned int SysCreateThread( fnThreadFunction pfnThreadFunction, void* pThreadPointerParam, uint32 ulThreadParam, int nPriority )
+{
+	(void)pfnThreadFunction;
+	(void)pThreadPointerParam;
+	(void)ulThreadParam;
+	(void)nPriority;
+	return( NOTFOUND );
+}
+
+void SysExitThread( int nRetVal )
+{
+	(void)nRetVal;
+}
 
 void SysSleep( int nMilliseconds )
 {
@@ -28,6 +59,24 @@ size_t		nResult;
 	return( TRUE );
 }
 
+static BOOL TestRequestInputValidation( void )
+{
+BYTE abBody[1] = { 0 };
+char acLongFilename[257];
+
+	if ( HTTPGet( NULL, NULL, NULL ) != 0 ) return( FALSE );
+	if ( HTTPPost( NULL, abBody, 1, NULL, NULL ) != 0 ) return( FALSE );
+	if ( HTTPPostEx( "https://localhost/", abBody, -1, NULL, NULL, 0 ) != 0 ) return( FALSE );
+	if ( HTTPPostEx( "https://localhost/", NULL, 1, NULL, NULL, 0 ) != 0 ) return( FALSE );
+	if ( HTTPFetchFile( NULL, "file.bin", NULL, NULL ) != 0 ) return( FALSE );
+	if ( HTTPFetchFile( "https://localhost/", NULL, NULL, NULL ) != 0 ) return( FALSE );
+
+	memset( acLongFilename, 'x', sizeof( acLongFilename ) - 1 );
+	acLongFilename[sizeof( acLongFilename ) - 1] = 0;
+	if ( HTTPFetchFile( "https://localhost/", acLongFilename, NULL, NULL ) != 0 ) return( FALSE );
+	return( TRUE );
+}
+
 int main( int nArgc, char** ppszArgv )
 {
 	if ( nArgc != 3 )
@@ -41,6 +90,12 @@ int main( int nArgc, char** ppszArgv )
 		return( 3 );
 	}
 	printf( "HTTP response bounds test passed.\n" );
+	if ( TestRequestInputValidation() == FALSE )
+	{
+		fprintf( stderr, "HTTP request input validation test failed.\n" );
+		return( 4 );
+	}
+	printf( "HTTP request input validation test passed.\n" );
 
 	HTTPFetchGlobalInit();
 	HTTPFetchSystemInit();
