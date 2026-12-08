@@ -12,6 +12,7 @@ friend class UIX;
 friend class UIXSlider;
 public:
 	void	SetText( const char* szText, ... );
+	void	SetTextLiteral( const char* szText );
 	const std::string&		GetText() const { return mText; }
 
 	void	SetEndEditCallback( fnTextBoxEndEditCallback func ) { mfnEndEditCallback = func; }
@@ -36,6 +37,7 @@ private:
 	std::string			mPreEditText;
 	int					mMode;
 	fnTextBoxEndEditCallback		mfnEndEditCallback = NULL;
+	bool					mbTextIsLiteral = false;
 };
 
 

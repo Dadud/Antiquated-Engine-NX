@@ -33,6 +33,16 @@ uint32*		pArgs;
 
 }
 
+void		UIXTextBox::SetTextLiteral( const char* szText )
+{
+	mText = szText ? szText : "";
+	if ( mText.length() > 2047 )
+	{
+		mText.resize( 2047 );
+	}
+	mbTextIsLiteral = true;
+}
+
 void	UIXTextBox::EndEdit()
 {
 	mText = PlatformKeyboardGetInputString(FALSE);
@@ -106,6 +116,8 @@ UIXRECT		drawRect = GetActualRenderRect( displayRect );
 uint32		ulOutlineBoxCol = 0x40404040;
 uint32		ulTextCol = 0xd0d0d0d0;
 char		acBuff[256];
+std::string	literalBuff;
+const char*	pcDisplayText;
 
 	SetDraggableRenderRect(drawRect);
 
@@ -126,7 +138,8 @@ char		acBuff[256];
 		xNewRect.x += xGrabOffset.x;
 		xNewRect.y += xGrabOffset.y;
 		pInterface->Rect( 2, xNewRect.x, xNewRect.y, xNewRect.w, xNewRect.h, 0x40303030 );
-		pInterface->Text( 2, xNewRect.x + 5, xNewRect.y + 2, 0x80a0a0a0, 0, mText.c_str() );	
+		if ( mbTextIsLiteral ) pInterface->Text( 2, xNewRect.x + 5, xNewRect.y + 2, 0x80a0a0a0, 0, "%s", mText.c_str() );
+		else pInterface->Text( 2, xNewRect.x + 5, xNewRect.y + 2, 0x80a0a0a0, 0, mText.c_str() );
 	}
 
 
@@ -135,7 +148,8 @@ char		acBuff[256];
 	// TODO - Use mFontFlags if set
 	// TODO - Make this TextLimitWidth
 
-	strcpy( acBuff, mText.c_str() );
+	if ( mbTextIsLiteral ) literalBuff = mText;
+	else strcpy( acBuff, mText.c_str() );
 	if ( UIX::GetTextEditFocus() == this )
 	{
 		mText = PlatformKeyboardGetInputString( FALSE );
@@ -146,15 +160,17 @@ char		acBuff[256];
 			pInterface->Rect( 0, drawRect.x + 2, drawRect.y + 2, drawRect.w - 4, drawRect.h - 4, 0x804040d0 );		
 		}
 		ulTextCol = 0xe0e0e0e0;
-		strcpy( acBuff, PlatformKeyboardGetInputString(TRUE));
+		if ( mbTextIsLiteral ) literalBuff = PlatformKeyboardGetInputString(TRUE);
+		else strcpy( acBuff, PlatformKeyboardGetInputString(TRUE));
 	}
+	pcDisplayText = mbTextIsLiteral ? literalBuff.c_str() : acBuff;
 	
 	int		maxTextWidth = drawRect.w - 4;
-	int stringWidth = pInterface->GetStringWidth(acBuff, 3);
+	int stringWidth = pInterface->GetStringWidth(pcDisplayText, 3);
 	if (stringWidth >= maxTextWidth )
 	{
-		char* pcRunner = acBuff;
-		int	   stringLen = strlen(acBuff);
+		const char* pcRunner = pcDisplayText;
+		int	   stringLen = strlen(pcDisplayText);
 
 		pInterface->Text(1, drawRect.x + 4, drawRect.y + (drawRect.h - 10) / 2, ulTextCol, 3, "..");
 
@@ -166,11 +182,13 @@ char		acBuff[256];
 			stringLen -= 3;
 			stringWidth = pInterface->GetStringWidth(pcRunner, 3);
 		}
-		pInterface->Text(1, drawRect.x + 12, drawRect.y + (drawRect.h - 10) / 2, ulTextCol, 3, pcRunner);
+		if ( mbTextIsLiteral ) pInterface->Text(1, drawRect.x + 12, drawRect.y + (drawRect.h - 10) / 2, ulTextCol, 3, "%s", pcRunner);
+		else pInterface->Text(1, drawRect.x + 12, drawRect.y + (drawRect.h - 10) / 2, ulTextCol, 3, pcRunner);
 	}
 	else
 	{
-		pInterface->Text(1, drawRect.x + 4, drawRect.y + (drawRect.h - 10) / 2, ulTextCol, 3, acBuff);
+		if ( mbTextIsLiteral ) pInterface->Text(1, drawRect.x + 4, drawRect.y + (drawRect.h - 10) / 2, ulTextCol, 3, "%s", pcDisplayText);
+		else pInterface->Text(1, drawRect.x + 4, drawRect.y + (drawRect.h - 10) / 2, ulTextCol, 3, pcDisplayText);
 	}
 
 	displayRect.h = 0;//

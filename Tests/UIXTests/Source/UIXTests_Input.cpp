@@ -285,6 +285,23 @@ UIXRECT			xSecond;
 	UIXTestSnapshot( "end", 0, 0, 260, 120 );
 }
 
+UIX_TEST( TextBox_SetTextLiteral )
+{
+UIXObject*		pPage = UIX::AddPage( UIXRECT( 10, 10, 400, 160 ), "Literal text boxes" );
+UIXTextBox*		pLong = UIX::AddTextBox( pPage, UIXRECT( 20, 20, 300, 24 ), 0, "" );
+UIXTextBox*		pPercent = UIX::AddTextBox( pPage, UIXRECT( 20, 60, 300, 24 ), 0, "" );
+char			acLongText[4097];
+int			nLoop;
+
+	for ( nLoop = 0; nLoop < (int)sizeof( acLongText ) - 1; nLoop++ ) acLongText[nLoop] = 'L';
+	acLongText[sizeof( acLongText ) - 1] = 0;
+	pLong->SetTextLiteral( acLongText );
+	pPercent->SetTextLiteral( "100% complete: %s stays literal" );
+	UIXTestFrame( 2 );
+	UIX_CHECK( pLong->GetText().length() == 2047, "TextBox literal: long text is capped for the renderer buffer" );
+	UIX_CHECK( pPercent->GetText() == "100% complete: %s stays literal", "TextBox literal: percent characters are stored as data" );
+}
+
 //------------------------------------------------------------------------------------------------
 // Sliders
 //------------------------------------------------------------------------------------------------

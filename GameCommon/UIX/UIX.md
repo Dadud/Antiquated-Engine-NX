@@ -72,7 +72,7 @@ regenerate the references there with `-UpdateRefs` before relying on them.
 | Buttons | every mode, hover, click edges, press-inside-release-outside, right press ID and right-click callback, label edit (accept and reject), image and dynamic image, image path (found and missing), glow |
 | Checkboxes | every mode, toggling, callbacks, icons, text and background setters |
 | Dropdowns | open, choose, greyed entries, escape, click elsewhere, setters, update handler, only one open, arrow keys when focused, long lists with scrollbar and wheel, drop-up near the bottom, drop list width |
-| Text boxes | focus, select-all then type, backspace, Enter, Tab, switching boxes, clicking away, long text |
+| Text boxes | focus, select-all then type, backspace, Enter, Tab, switching boxes, clicking away, long text, safe literal text |
 | Sliders | every mode drawn; drag, clamp, vertical, angle; range handles; typing into value and range boxes with and without range expand; `ModifySliderRange` |
 | List boxes, tab bars, dials, horizontal scrollbars | layout, selection and callbacks, update handlers, dragging |
 | Sections | collapsable (modes, toggle, nested, not-collapsable, right click, state data), scrollable (overflow, wheel, scrollbar drag, store and restore, fits without a bar), sub-pages |
@@ -139,11 +139,12 @@ or needs the developer's approval, as above.
 
 **Buffers and formats**
 - `UIXTextBox::OnRender` copies the text (or the keyboard string, up to 511 characters) into a 256-byte stack buffer:
-  a text box with more than 255 characters overflows it. The new `UIX::AddTextLiteral` API addresses static text only.
+  a text box with more than 255 characters overflows it. Use `UIXTextBox::SetTextLiteral` for the opt-in dynamic-string
+  path; it avoids that copy and caps stored literal text to 2047 bytes. Legacy text boxes retain the old path.
 - `UIX::AddText`, `UIXTextBox::SetText` and `UIXPopupMenu::AddHeaderMenuItem` treat their text as a printf format
   into fixed buffers (1024 / 2048 bytes): a `%` in app text, or text that's too long, misbehaves. Use
-  `UIX::AddTextLiteral` for unformatted text; it passes text as data and caps stored text at 2047 bytes to fit the
-  downstream interface formatter's 2048-byte buffer.
+  `UIX::AddTextLiteral` or `UIXTextBox::SetTextLiteral` for unformatted text; they pass text as data and cap stored
+  text at 2047 bytes to fit the downstream interface formatter's 2048-byte buffer.
 - `UIXHorizScrollbar::HoldHandler` divides by `max - view`, which is 0 when the bar fills the track.
 
 **Behaviour that may surprise**
