@@ -91,7 +91,9 @@ float4 PSMain(VertexOutput input) : SV_Target0
 	float4 detailColor = detailTexture.Sample(detailSampler, input.uv);
 	float mask = maskTexture.Sample(maskSampler, input.uv).r;
 	float4 glowColor = glowTexture.Sample(glowSampler, input.uv);
-	float2 shadowUV = RendererShadowCoordinate(input.shadowPosition);
+	const float2 shadowAtlasOffset = float2(0.0, 0.0);
+	const float2 shadowAtlasScale = float2(1.0, 1.0);
+	float2 shadowUV = RendererShadowCoordinate(input.shadowPosition, shadowAtlasOffset, shadowAtlasScale);
 	uint shadowWidth;
 	uint shadowHeight;
 	depthTexture.GetDimensions(shadowWidth, shadowHeight);
@@ -104,7 +106,9 @@ float4 PSMain(VertexOutput input) : SV_Target0
 		[unroll]
 		for (int x = -1; x <= 1; ++x)
 		{
-			float2 sampleUv = shadowUV + float2((float)x, (float)y) * shadowTexel;
+			float2 sampleUv = RendererShadowClampAtlasTap(
+				shadowUV + float2((float)x, (float)y) * shadowTexel,
+				shadowAtlasOffset, shadowAtlasScale, shadowTexel);
 			float colorShadowDepth = colorShadowTexture.Sample(colorShadowSampler, sampleUv);
 			float depthShadowDepth = depthTexture.Sample(depthSampler, sampleUv);
 			float shadowDepth = min(colorShadowDepth, depthShadowDepth);
