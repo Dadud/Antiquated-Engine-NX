@@ -1,0 +1,74 @@
+#include "../DirectX/EngineDX.h"
+
+#include "EngineRendererModel.h"
+
+#include <limits>
+
+bool EngineRendererDX9TextureSource::ReadRGBA8(TEXTURE_HANDLE hEngineTexture, uint32_t* pulWidth,
+	uint32_t* pulHeight, std::vector<unsigned char>* pPixels)
+{
+#ifdef TUD9
+	if (hEngineTexture <= 0 || pulWidth == NULL || pulHeight == NULL || pPixels == NULL ||
+		mpEngineDevice == NULL || !EngineTextureIsFullyLoaded(hEngineTexture)) return false;
+	LPDIRECT3DTEXTURE9 pTexture = EngineGetTextureDirectDX(hEngineTexture);
+	if (pTexture == NULL) return false;
+	D3DSURFACE_DESC description;
+	if (FAILED(pTexture->GetLevelDesc(0, &description)) || description.Width == 0 || description.Height == 0 ||
+		static_cast<uint64_t>(description.Width) > (std::numeric_limits<uint64_t>::max)() / description.Height / 4)
+		return false;
+	const uint64_t byteCount = static_cast<uint64_t>(description.Width) * description.Height * 4;
+	if (byteCount > (std::numeric_limits<size_t>::max)()) return false;
+	std::vector<unsigned char> rgba(static_cast<size_t>(byteCount));
+	IDirect3DSurface9* pSourceSurface = NULL;
+	IDirect3DSurface9* pSystemSurface = NULL;
+	if (FAILED(pTexture->GetSurfaceLevel(0, &pSourceSurface))) return false;
+	HRESULT hr = mpEngineDevice->CreateOffscreenPlainSurface(description.Width, description.Height,
+		D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &pSystemSurface, NULL);
+	if (FAILED(hr) || pSystemSurface == NULL)
+	{
+		pSourceSurface->Release();
+		return false;
+	}
+	hr = D3DXLoadSurfaceFromSurface(pSystemSurface, NULL, NULL, pSourceSurface, NULL, NULL,
+		D3DX_FILTER_NONE, 0);
+	pSourceSurface->Release();
+	if (FAILED(hr))
+	{
+		pSystemSurface->Release();
+		return false;
+	}
+	D3DLOCKED_RECT lockedRect;
+	hr = pSystemSurface->LockRect(&lockedRect, NULL, D3DLOCK_READONLY);
+	if (FAILED(hr) || lockedRect.pBits == NULL || lockedRect.Pitch < static_cast<int>(description.Width * 4))
+	{
+		if (SUCCEEDED(hr)) pSystemSurface->UnlockRect();
+		pSystemSurface->Release();
+		return false;
+	}
+	for (uint32_t y = 0; y < description.Height; ++y)
+	{
+		const unsigned char* pSource = static_cast<const unsigned char*>(lockedRect.pBits) +
+			static_cast<size_t>(y) * lockedRect.Pitch;
+		unsigned char* pDestination = &rgba[static_cast<size_t>(y) * description.Width * 4];
+		for (uint32_t x = 0; x < description.Width; ++x)
+		{
+			pDestination[x * 4] = pSource[x * 4 + 2];
+			pDestination[x * 4 + 1] = pSource[x * 4 + 1];
+			pDestination[x * 4 + 2] = pSource[x * 4];
+			pDestination[x * 4 + 3] = pSource[x * 4 + 3];
+		}
+	}
+	pSystemSurface->UnlockRect();
+	pSystemSurface->Release();
+	*pulWidth = description.Width;
+	*pulHeight = description.Height;
+	pPixels->swap(rgba);
+	return true;
+#else
+	(void)hEngineTexture;
+	(void)pulWidth;
+	(void)pulHeight;
+	(void)pPixels;
+	return false;
+#endif
+}

@@ -1211,6 +1211,7 @@
     <ClCompile Include="..\LibCode\Engine\EngineMesh.cpp" />
     <ClCompile Include="..\LibCode\Engine\Renderer\EngineRendererMesh.cpp" />
     <ClCompile Include="..\LibCode\Engine\Renderer\EngineRendererModel.cpp" />
+    <ClCompile Include="..\LibCode\Engine\Renderer\EngineRendererModelDX9.cpp" />
     <None Include="..\LibCode\Engine\Renderer\EngineModelBasic.hlsl" />
     <ClCompile Include="..\LibCode\Engine\Maths.cpp" />
     <ClCompile Include="..\LibCode\Engine\ModelArchive.cpp" />

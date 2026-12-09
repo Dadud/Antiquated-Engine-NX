@@ -244,7 +244,8 @@ an injected resolver; it skips unsupported shadow materials and rejects unsuppor
 sample exercises the base shader with synthetic vertices that match the Engine mesh layout on Vulkan and DX12, but no
 actual `EngineMesh` has been submitted through it yet. `EngineRendererTextureCache` caches resolver-supplied RGBA8
 copies by Engine texture handle; the platform-specific source/decoder and texture-lifetime invalidation remain caller
-responsibilities.
+responsibilities. A transitional `EngineRendererDX9TextureSource` extracts loaded D3D9 textures into RGBA8, but
+requires a live D3D9 device and does not solve SDL3/non-Windows asset loading.
 
 
 Known quirks / gotchas

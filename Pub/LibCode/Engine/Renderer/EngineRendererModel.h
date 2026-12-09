@@ -45,6 +45,14 @@ public:
 		std::vector<unsigned char>* pPixels) = 0;
 };
 
+// Transitional Windows source that converts an already-loaded Engine D3D9 texture into tightly packed RGBA8.
+class EngineRendererDX9TextureSource : public EngineRendererTextureSource
+{
+public:
+	bool ReadRGBA8(TEXTURE_HANDLE hEngineTexture, uint32_t* pulWidth, uint32_t* pulHeight,
+		std::vector<unsigned char>* pPixels);
+};
+
 // Caches renderer-owned RGBA8 copies. Invalidate before an Engine handle is released, reused, or its pixels change.
 class EngineRendererTextureCache : public EngineRendererTextureResolver
 {

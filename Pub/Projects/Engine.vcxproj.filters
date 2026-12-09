@@ -731,6 +731,9 @@
     <ClCompile Include="..\LibCode\Engine\Renderer\EngineRendererModel.cpp">
       <Filter>Renderer</Filter>
     </ClCompile>
+    <ClCompile Include="..\LibCode\Engine\Renderer\EngineRendererModelDX9.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
     <None Include="..\LibCode\Engine\Renderer\EngineModelBasic.hlsl">
       <Filter>Renderer</Filter>
     </None>
