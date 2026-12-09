@@ -96,6 +96,7 @@ private:
 		uint32_t ulVertexStrideBytes;
 		uint32_t ulPushConstantSizeBytes;
 		uint32_t ulGeneration;
+		RendererRenderTargetFormat eRenderTargetFormat;
 		bool bDepthOnly;
 	};
 
@@ -107,6 +108,7 @@ private:
 		uint32_t ulHeight;
 		uint32_t ulMipLevels;
 		uint32_t ulGeneration;
+		RendererRenderTargetFormat eColorFormat;
 		D3D12_RESOURCE_STATES eState;
 		D3D12_RESOURCE_STATES eDepthState;
 		bool bRenderTarget;

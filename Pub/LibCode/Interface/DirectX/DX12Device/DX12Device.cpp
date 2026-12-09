@@ -7,6 +7,17 @@
 #include <cstring>
 #include <limits>
 
+static bool DX12SupportsSampledRenderTarget(ID3D12Device* pDevice, DXGI_FORMAT format)
+{
+	if (pDevice == NULL) return false;
+	D3D12_FEATURE_DATA_FORMAT_SUPPORT support = {};
+	support.Format = format;
+	const D3D12_FORMAT_SUPPORT1 required = static_cast<D3D12_FORMAT_SUPPORT1>(
+		D3D12_FORMAT_SUPPORT1_RENDER_TARGET | D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE);
+	return SUCCEEDED(pDevice->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) &&
+		(support.Support1 & required) == required;
+}
+
 DX12Device::DX12Device()
 	: m_hWindow(NULL)
 	, m_width(0)
@@ -72,6 +83,8 @@ RendererCapabilities DX12Device::GetCapabilities() const
 		capabilities.ulFeatureFlags = RENDERER_CAPABILITY_TEXTURES | RENDERER_CAPABILITY_SHADERS |
 			RENDERER_CAPABILITY_DEPTH_STENCIL | RENDERER_CAPABILITY_RENDER_TARGETS |
 			RENDERER_CAPABILITY_SAMPLEABLE_DEPTH;
+		if (DX12SupportsSampledRenderTarget(m_device.Get(), DXGI_FORMAT_R32_FLOAT))
+			capabilities.ulFeatureFlags |= RENDERER_CAPABILITY_R32_FLOAT_TARGET;
 	}
 	return capabilities;
 }
@@ -274,11 +287,16 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 		static_cast<uint32_t>(createInfo.eCullMode) > RENDERER_CULL_FRONT ||
 		static_cast<uint32_t>(createInfo.eBlendMode) > RENDERER_BLEND_ADDITIVE ||
 		static_cast<uint32_t>(createInfo.eDepthCompare) > RENDERER_DEPTH_ALWAYS ||
+		static_cast<uint32_t>(createInfo.eRenderTargetFormat) > RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ||
+		(createInfo.eRenderTargetFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT &&
+		createInfo.eBlendMode != RENDERER_BLEND_OPAQUE) ||
 		(createInfo.bDepthOnly && (createInfo.ulDepthFlags & (RENDERER_DEPTH_TEST | RENDERER_DEPTH_WRITE)) !=
 		(RENDERER_DEPTH_TEST | RENDERER_DEPTH_WRITE)))
 	{
 		return false;
 	}
+	if (!createInfo.bDepthOnly && createInfo.eRenderTargetFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT &&
+		!DX12SupportsSampledRenderTarget(m_device.Get(), DXGI_FORMAT_R32_FLOAT)) return false;
 
 	std::vector<D3D12_INPUT_ELEMENT_DESC> inputElements;
 	inputElements.reserve(createInfo.ulVertexAttributeCount);
@@ -436,13 +454,15 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 	default: return false;
 	}
 	pipelineDesc.NumRenderTargets = createInfo.bDepthOnly ? 0 : 1;
-	if (!createInfo.bDepthOnly) pipelineDesc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+	if (!createInfo.bDepthOnly) pipelineDesc.RTVFormats[0] = createInfo.eRenderTargetFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ?
+		DXGI_FORMAT_R32_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
 	pipelineDesc.SampleDesc.Count = 1;
 	hr = m_device->CreateGraphicsPipelineState(&pipelineDesc, IID_PPV_ARGS(&resource.pPipelineState));
 	if (FAILED(hr)) return false;
 	resource.topologyType = pipelineDesc.PrimitiveTopologyType;
 	resource.ulVertexStrideBytes = createInfo.ulVertexStrideBytes;
 	resource.ulPushConstantSizeBytes = createInfo.ulPushConstantSizeBytes;
+	resource.eRenderTargetFormat = createInfo.eRenderTargetFormat;
 	resource.bDepthOnly = createInfo.bDepthOnly != 0;
 	if (m_pipelines.size() >= std::numeric_limits<uint32_t>::max()) return false;
 	uint32_t index = 0;
@@ -494,6 +514,8 @@ bool DX12Device::SetGraphicsPipeline(RendererPipelineHandle handle)
 	const int index = FindPipeline(handle);
 	if (!m_frameOpen || index < 0) return false;
 	PipelineResource& pipeline = m_pipelines[index];
+	if (m_activeRenderTarget >= 0 && !m_textures[m_activeRenderTarget].bDepthOnly && !pipeline.bDepthOnly &&
+		pipeline.eRenderTargetFormat != m_textures[m_activeRenderTarget].eColorFormat) return false;
 	m_commandList->SetGraphicsRootSignature(pipeline.pRootSignature.Get());
 	m_commandList->SetPipelineState(pipeline.pPipelineState.Get());
 	ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get(), m_samplerHeap.Get() };
@@ -581,6 +603,8 @@ bool DX12Device::Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex)
 {
 	if (!m_frameOpen || m_boundPipeline < 0 || !m_vertexBufferBound || ulVertexCount == 0 ||
 		m_pipelines[m_boundPipeline].bDepthOnly != (m_activeRenderTarget >= 0 && m_textures[m_activeRenderTarget].bDepthOnly) ||
+		(!m_pipelines[m_boundPipeline].bDepthOnly && m_pipelines[m_boundPipeline].eRenderTargetFormat !=
+		(m_activeRenderTarget >= 0 ? m_textures[m_activeRenderTarget].eColorFormat : RENDERER_RENDER_TARGET_FORMAT_SURFACE)) ||
 		ulFirstVertex > m_boundVertexCount || ulVertexCount > m_boundVertexCount - ulFirstVertex) return false;
 	m_commandList->DrawInstanced(ulVertexCount, 1, ulFirstVertex, 0);
 	return true;
@@ -590,6 +614,8 @@ bool DX12Device::DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32
 {
 	if (!m_frameOpen || m_boundPipeline < 0 || !m_vertexBufferBound || !m_indexBufferBound || ulIndexCount == 0 ||
 		m_pipelines[m_boundPipeline].bDepthOnly != (m_activeRenderTarget >= 0 && m_textures[m_activeRenderTarget].bDepthOnly) ||
+		(!m_pipelines[m_boundPipeline].bDepthOnly && m_pipelines[m_boundPipeline].eRenderTargetFormat !=
+		(m_activeRenderTarget >= 0 ? m_textures[m_activeRenderTarget].eColorFormat : RENDERER_RENDER_TARGET_FORMAT_SURFACE)) ||
 		ulFirstIndex > m_boundIndexCount || ulIndexCount > m_boundIndexCount - ulFirstIndex) return false;
 	m_commandList->DrawIndexedInstanced(ulIndexCount, 1, ulFirstIndex, lBaseVertex, 0);
 	return true;
@@ -731,6 +757,7 @@ bool DX12Device::CreateTexture(const RendererTextureCreateInfo& createInfo, Rend
 	slot.ulWidth = createInfo.ulWidth;
 	slot.ulHeight = createInfo.ulHeight;
 	slot.ulMipLevels = mipLevels;
+	slot.eColorFormat = RENDERER_RENDER_TARGET_FORMAT_SURFACE;
 	slot.eState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 	slot.bRenderTarget = false;
 	slot.bInitialized = true;
@@ -755,9 +782,13 @@ bool DX12Device::CreateRenderTarget(const RendererRenderTargetCreateInfo& create
 	pHandle->ulIndex = static_cast<uint32_t>(-1);
 	pHandle->ulGeneration = 0;
 	pHandle->eBackend = RENDERER_BACKEND_NONE;
-	if (!m_device || m_frameOpen || createInfo.bDepthOnly > 1 || createInfo.ulWidth == 0 || createInfo.ulHeight == 0 ||
+	if (!m_device || m_frameOpen || createInfo.bDepthOnly > 1 ||
+		static_cast<uint32_t>(createInfo.eColorFormat) > RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ||
+		createInfo.ulWidth == 0 || createInfo.ulHeight == 0 ||
 		createInfo.ulWidth > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
 		createInfo.ulHeight > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION) return false;
+	if (!createInfo.bDepthOnly && createInfo.eColorFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT &&
+		!DX12SupportsSampledRenderTarget(m_device.Get(), DXGI_FORMAT_R32_FLOAT)) return false;
 	uint32_t index = 0;
 	for (; index < kTextureCount; ++index)
 	{
@@ -775,12 +806,13 @@ bool DX12Device::CreateRenderTarget(const RendererRenderTargetCreateInfo& create
 	colorDesc.Height = createInfo.ulHeight;
 	colorDesc.DepthOrArraySize = 1;
 	colorDesc.MipLevels = 1;
-	colorDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	colorDesc.Format = createInfo.eColorFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ?
+		DXGI_FORMAT_R32_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
 	colorDesc.SampleDesc.Count = 1;
 	colorDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 	colorDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 	D3D12_CLEAR_VALUE colorClear = {};
-	colorClear.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	colorClear.Format = colorDesc.Format;
 	Microsoft::WRL::ComPtr<ID3D12Resource> color;
 	HRESULT hr = S_OK;
 	if (!createInfo.bDepthOnly)
@@ -806,6 +838,7 @@ bool DX12Device::CreateRenderTarget(const RendererRenderTargetCreateInfo& create
 	texture.ulWidth = createInfo.ulWidth;
 	texture.ulHeight = createInfo.ulHeight;
 	texture.ulMipLevels = 1;
+	texture.eColorFormat = createInfo.eColorFormat;
 	texture.eState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 	texture.bRenderTarget = true;
 	texture.bInitialized = false;
@@ -813,7 +846,7 @@ bool DX12Device::CreateRenderTarget(const RendererRenderTargetCreateInfo& create
 	texture.eDepthState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
 	D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
 	srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	srv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	srv.Format = colorDesc.Format;
 	srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
 	srv.Texture2D.MipLevels = 1;
 	D3D12_CPU_DESCRIPTOR_HANDLE descriptor = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -1102,6 +1135,7 @@ void DX12Device::DestroyTexture(RendererTextureHandle handle)
 	texture.ulWidth = 0;
 	texture.ulHeight = 0;
 	texture.ulMipLevels = 0;
+	texture.eColorFormat = RENDERER_RENDER_TARGET_FORMAT_SURFACE;
 	texture.bRenderTarget = false;
 	texture.bInitialized = false;
 	texture.bDepthOnly = false;
@@ -1541,6 +1575,7 @@ void DX12Device::ReleaseTextures()
 		m_textures[i].ulWidth = 0;
 		m_textures[i].ulHeight = 0;
 		m_textures[i].ulMipLevels = 0;
+		m_textures[i].eColorFormat = RENDERER_RENDER_TARGET_FORMAT_SURFACE;
 		m_textures[i].bRenderTarget = false;
 		m_textures[i].bInitialized = false;
 		m_textures[i].bDepthOnly = false;

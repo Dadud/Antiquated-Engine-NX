@@ -92,18 +92,18 @@ The sample uses a first draw with a depth-only pipeline and target to write an o
 
 Next renderer additions, before claiming Engine shadow parity:
 
-1. Add render-target format selection, including a sampleable R32F color target for the Engine spot-shadow linear-depth shader.
+1. Verify surface-compatible and R32F target creation, pipeline compatibility rejection and scalar sampling on DX12 and Vulkan. The sample now renders a scalar light depth into an R32F target and samples it alongside the depth attachment.
 2. Extend the shadow helpers from clip-to-UV and depth comparison to reusable light-space transforms, bias, PCF filtering and atlas coordinate mapping. Keep D3D and Vulkan clip conventions explicit, then validate the same shader path on both backends.
 3. Build the internal Engine adapter only after the replacement mesh/material draw path can submit Engine casters. Keep the shipped `Engine.h` interface and layouts unchanged.
 4. Build and run the renderer sample on both backends before promoting this prototype to a supported renderer path.
 
-Target-region clear is now part of the internal seam. While the matching target is active, both backends clip the requested rectangle to the target and clear its color (if present) and depth attachments without leaving the render pass. The sample exercises this operation on its depth-only shadow target. This supports preserving other atlas tiles, but remains pending backend build/runtime verification.
+Target-region clear is now part of the internal seam. While the matching target is active, both backends clip the requested rectangle to the target and clear its color (if present) and depth attachments without leaving the render pass. The sample exercises this operation on its depth-only shadow target. Surface-compatible and R32F color targets are now selectable, with matching pipeline formats and scalar sampling; backend build/runtime verification remains pending.
 
 #### Legacy shadow behavior the adapter must preserve
 
 `Pub/LibCode/Engine/DirectX/ShadowMapDX.cpp` is the authoritative DX9 implementation. The scene path uses an orthographic light view, configurable near/far planes and view scale, optional texel snapping, and an opt-in two-view atlas. Cascaded rendering changes the caster transform and atlas placement, sends cascade metadata to receiver materials, and runs the caster path with existing mesh/material shaders (including alpha-tested diffuse textures). Its public calls bracket the pass, select a cascade, expose the light view-projection for culling, and return shadow strength separately. Engine matrices use row-vector multiplication (`world * matrix`); the current sample shaders use column-vector multiplication (`matrix * position`), so the adapter must transpose/convert matrices and separately account for backend clip depth and viewport orientation.
 
-The spot path is separate: up to four perspective light views occupy horizontal tiles, each begin clears only its tile, and the caster material writes linear depth into a `D3DFMT_R32F` color target. It changes the Engine camera for culling and restores camera, shaders, render target and shadow-pass state at the end. The current seam can allocate RGBA8 color/depth targets and clip draws, but it has no rectangular clear operation, no format selection for a dedicated linear-depth color map, no Engine mesh/material submission path, and no pass-state adapter. Therefore the existing `EngineSceneShadows*` and `EngineSpotShadows*` calls cannot be backed by the sample seam yet.
+The spot path is separate: up to four perspective light views occupy horizontal tiles, each begin clears only its tile, and the caster material writes linear depth into a `D3DFMT_R32F` color target. It changes the Engine camera for culling and restores camera, shaders, render target and shadow-pass state at the end. The seam now has region clears and selectable surface-compatible/R32F color targets, but has no Engine mesh/material submission path or pass-state adapter. The R32F target capability is reported when the device supports sampled color output in that format. Therefore the existing `EngineSceneShadows*` and `EngineSpotShadows*` calls cannot be backed by the sample seam yet.
 
 ### After the seam: SDL3 application and legacy rendering
 

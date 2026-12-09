@@ -133,10 +133,13 @@ int main(int argc, char** argv)
 	const char* shaderBackend = backendType == RENDERER_BACKEND_DX12 ? "dxil" : "spirv";
 	char vertexShaderPath[1024];
 	char pixelShaderPath[1024];
+	char shadowPixelShaderPath[1024];
 	std::snprintf(vertexShaderPath, sizeof(vertexShaderPath), "%s/%s_VS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
 	std::snprintf(pixelShaderPath, sizeof(pixelShaderPath), "%s/%s_PS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
+	std::snprintf(shadowPixelShaderPath, sizeof(shadowPixelShaderPath), "%s/%s_SHADOW_PS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
 	std::vector<unsigned char> vertexShader;
 	std::vector<unsigned char> pixelShader;
+	std::vector<unsigned char> shadowPixelShader;
 	const SampleVertex vertices[] = {
 		{ { 0.0f, 0.65f, 0.6f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.5f, 0.0f } },
 		{ { 0.65f, -0.55f, 0.6f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f } },
@@ -160,9 +163,12 @@ int main(int argc, char** argv)
 	RendererBufferHandle uniformBuffer = {};
 	RendererTextureHandle textures[RENDERER_TEXTURE_SLOT_COUNT] = {};
 	RendererTextureHandle renderTarget = {};
+	RendererTextureHandle linearDepthTarget = {};
 	RendererPipelineHandle pipeline = {};
 	RendererPipelineHandle shadowPipeline = {};
-	bool resourcesReady = LoadFile(vertexShaderPath, &vertexShader) && LoadFile(pixelShaderPath, &pixelShader);
+	RendererPipelineHandle linearDepthPipeline = {};
+	bool resourcesReady = LoadFile(vertexShaderPath, &vertexShader) && LoadFile(pixelShaderPath, &pixelShader) &&
+		LoadFile(shadowPixelShaderPath, &shadowPixelShader);
 	RendererBufferCreateInfo bufferInfo = {};
 	bufferInfo.ullSizeBytes = sizeof(vertices);
 	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_VERTEX | RENDERER_BUFFER_USAGE_DYNAMIC;
@@ -199,6 +205,10 @@ int main(int argc, char** argv)
 	renderTargetInfo.ulHeight = 256;
 	renderTargetInfo.bDepthOnly = 1;
 	resourcesReady = resourcesReady && renderer->CreateRenderTarget(renderTargetInfo, &renderTarget);
+	RendererRenderTargetCreateInfo linearDepthTargetInfo = renderTargetInfo;
+	linearDepthTargetInfo.bDepthOnly = 0;
+	linearDepthTargetInfo.eColorFormat = RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT;
+	resourcesReady = resourcesReady && renderer->CreateRenderTarget(linearDepthTargetInfo, &linearDepthTarget);
 	const unsigned char updatedReliefPixels[16] = {
 		150, 160, 170, 255, 170, 180, 190, 255,
 		190, 200, 210, 255, 210, 220, 230, 255
@@ -227,6 +237,11 @@ int main(int argc, char** argv)
 	shadowPipelineInfo.ullPixelShaderSizeBytes = 0;
 	shadowPipelineInfo.bDepthOnly = 1;
 	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(shadowPipelineInfo, &shadowPipeline);
+	RendererGraphicsPipelineCreateInfo linearDepthPipelineInfo = pipelineInfo;
+	linearDepthPipelineInfo.pPixelShader = shadowPixelShader.empty() ? NULL : &shadowPixelShader[0];
+	linearDepthPipelineInfo.ullPixelShaderSizeBytes = shadowPixelShader.size();
+	linearDepthPipelineInfo.eRenderTargetFormat = RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT;
+	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(linearDepthPipelineInfo, &linearDepthPipeline);
 	const float transform[16] = {
 		1.0f, 0.0f, 0.0f, 0.0f,
 		0.0f, 1.0f, 0.0f, 0.0f,
@@ -238,7 +253,9 @@ int main(int argc, char** argv)
 		std::fprintf(stderr, "Renderer sample resource setup failed.\n");
 		renderer->DestroyGraphicsPipeline(pipeline);
 		renderer->DestroyGraphicsPipeline(shadowPipeline);
+		renderer->DestroyGraphicsPipeline(linearDepthPipeline);
 		renderer->DestroyTexture(renderTarget);
+		renderer->DestroyTexture(linearDepthTarget);
 		for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) renderer->DestroyTexture(textures[i]);
 		renderer->DestroyBuffer(uniformBuffer);
 		renderer->DestroyBuffer(indexBuffer);
@@ -289,6 +306,14 @@ int main(int argc, char** argv)
 				!renderer->SetUniformBuffer(uniformBuffer) ||
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
+				!renderer->SetRenderTarget(linearDepthTarget, 1.0f, 1.0f, 1.0f, 1.0f) ||
+				!renderer->SetGraphicsPipeline(linearDepthPipeline) ||
+				!renderer->SetScissorRect(targetScissor) ||
+				!renderer->SetVertexBuffer(vertexBuffer, 0) ||
+				!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
+				!renderer->SetUniformBuffer(uniformBuffer) ||
+				!renderer->SetPushConstants(transform, sizeof(transform)) ||
+				!renderer->DrawIndexed(3, 3, 0) ||
 				!renderer->SetDefaultRenderTarget() ||
 				!renderer->SetScissorRect(surfaceScissor) ||
 				!renderer->SetGraphicsPipeline(pipeline) ||
@@ -302,14 +327,16 @@ int main(int argc, char** argv)
 			}
 			for (uint32_t i = 0; running && i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
 			{
-				if (i == 4) continue;
+				if (i == 4 || i == 5) continue;
 				const RendererTextureHandle texture = i == 1 ? textures[0] : textures[i];
 				const RendererTextureFilter filter = i == 0 ? RENDERER_TEXTURE_FILTER_POINT : RENDERER_TEXTURE_FILTER_LINEAR;
 				const RendererTextureAddressMode address = i == 0 ? RENDERER_TEXTURE_ADDRESS_CLAMP : RENDERER_TEXTURE_ADDRESS_WRAP;
 				if (!renderer->SetTexture(texture, i, filter, address)) running = false;
 			}
 			if (!running ||
-				!renderer->SetRenderTargetDepthTexture(renderTarget, 4, RENDERER_TEXTURE_FILTER_POINT,
+				!renderer->SetTexture(linearDepthTarget, 4, RENDERER_TEXTURE_FILTER_POINT,
+					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
+				!renderer->SetRenderTargetDepthTexture(renderTarget, 5, RENDERER_TEXTURE_FILTER_POINT,
 					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 				!renderer->DrawIndexed(3, 0, 0) || !renderer->EndRenderFrame())
 			{
@@ -322,7 +349,9 @@ int main(int argc, char** argv)
 
 	renderer->DestroyGraphicsPipeline(pipeline);
 	renderer->DestroyGraphicsPipeline(shadowPipeline);
+	renderer->DestroyGraphicsPipeline(linearDepthPipeline);
 	renderer->DestroyTexture(renderTarget);
+	renderer->DestroyTexture(linearDepthTarget);
 	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) renderer->DestroyTexture(textures[i]);
 	renderer->DestroyBuffer(uniformBuffer);
 	renderer->DestroyBuffer(indexBuffer);

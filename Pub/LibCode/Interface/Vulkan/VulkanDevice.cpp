@@ -40,6 +40,7 @@ VulkanDevice::VulkanDevice()
 	, m_renderPass(VK_NULL_HANDLE)
 	, m_loadRenderPass(VK_NULL_HANDLE)
 	, m_targetRenderPass(VK_NULL_HANDLE)
+	, m_floatTargetRenderPass(VK_NULL_HANDLE)
 	, m_depthTargetRenderPass(VK_NULL_HANDLE)
 	, m_commandPool(VK_NULL_HANDLE)
 	, m_resourceSetLayout(VK_NULL_HANDLE)
@@ -399,6 +400,8 @@ RendererCapabilities VulkanDevice::GetCapabilities() const
 		capabilities.ulFeatureFlags = RENDERER_CAPABILITY_TEXTURES | RENDERER_CAPABILITY_SHADERS |
 			RENDERER_CAPABILITY_DEPTH_STENCIL | (m_targetRenderPass != VK_NULL_HANDLE ?
 			(RENDERER_CAPABILITY_RENDER_TARGETS | RENDERER_CAPABILITY_SAMPLEABLE_DEPTH) : 0);
+		if (m_floatTargetRenderPass != VK_NULL_HANDLE)
+			capabilities.ulFeatureFlags |= RENDERER_CAPABILITY_R32_FLOAT_TARGET;
 	}
 	return capabilities;
 }
@@ -669,9 +672,13 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 		static_cast<uint32_t>(createInfo.eCullMode) > RENDERER_CULL_FRONT ||
 		static_cast<uint32_t>(createInfo.eBlendMode) > RENDERER_BLEND_ADDITIVE ||
 		static_cast<uint32_t>(createInfo.eDepthCompare) > RENDERER_DEPTH_ALWAYS ||
+		static_cast<uint32_t>(createInfo.eRenderTargetFormat) > RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ||
+		(createInfo.eRenderTargetFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT &&
+		createInfo.eBlendMode != RENDERER_BLEND_OPAQUE) ||
 		(createInfo.bDepthOnly && (createInfo.ulDepthFlags & (RENDERER_DEPTH_TEST | RENDERER_DEPTH_WRITE)) !=
 		(RENDERER_DEPTH_TEST | RENDERER_DEPTH_WRITE)) ||
-		(!createInfo.bDepthOnly && m_renderPass == VK_NULL_HANDLE) ||
+		(!createInfo.bDepthOnly && (createInfo.eRenderTargetFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ?
+		m_floatTargetRenderPass == VK_NULL_HANDLE : m_renderPass == VK_NULL_HANDLE)) ||
 		(createInfo.bDepthOnly && m_depthTargetRenderPass == VK_NULL_HANDLE))
 	{
 		return false;
@@ -802,7 +809,8 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	colorBlendAttachment.dstAlphaBlendFactor = createInfo.eBlendMode == RENDERER_BLEND_ALPHA ?
 		VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
 	colorBlendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
-	colorBlendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+	colorBlendAttachment.colorWriteMask = createInfo.eRenderTargetFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ?
+		VK_COLOR_COMPONENT_R_BIT : VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
 		VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
 	VkPipelineColorBlendStateCreateInfo colorBlend = {};
 	colorBlend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
@@ -849,7 +857,8 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 		pipelineInfo.pColorBlendState = &colorBlend;
 		pipelineInfo.pDynamicState = &dynamicState;
 		pipelineInfo.layout = resource.layout;
-		pipelineInfo.renderPass = createInfo.bDepthOnly ? m_depthTargetRenderPass : m_renderPass;
+		pipelineInfo.renderPass = createInfo.bDepthOnly ? m_depthTargetRenderPass :
+			(createInfo.eRenderTargetFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ? m_floatTargetRenderPass : m_renderPass);
 		pipelineInfo.subpass = 0;
 		pipelineInfo.basePipelineIndex = -1;
 		result = vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &pipelineInfo, NULL, &resource.pipeline);
@@ -865,6 +874,8 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	resource.topology = topology;
 	resource.vertexStride = createInfo.ulVertexStrideBytes;
 	resource.pushConstantSize = createInfo.ulPushConstantSizeBytes;
+	resource.colorFormat = createInfo.eRenderTargetFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ?
+		VK_FORMAT_R32_SFLOAT : m_swapChainFormat;
 	resource.depthOnly = createInfo.bDepthOnly != 0;
 	if (m_pipelines.size() >= std::numeric_limits<uint32_t>::max())
 	{
@@ -921,6 +932,8 @@ bool VulkanDevice::SetGraphicsPipeline(RendererPipelineHandle handle)
 {
 	const int index = FindPipeline(handle);
 	if (!m_frameOpen || index < 0) return false;
+	if (m_activeRenderTarget >= 0 && !m_textures[m_activeRenderTarget].depthOnly && !m_pipelines[index].depthOnly &&
+		m_pipelines[index].colorFormat != m_textures[m_activeRenderTarget].colorFormat) return false;
 	vkCmdBindPipeline(m_commandBuffers[m_frameIndex], VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelines[index].pipeline);
 	m_boundPipeline = index;
 	m_vertexBufferBound = false;
@@ -1088,6 +1101,8 @@ bool VulkanDevice::Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex)
 {
 	if (!m_frameOpen || m_boundPipeline < 0 || !m_vertexBufferBound || ulVertexCount == 0 ||
 		m_pipelines[m_boundPipeline].depthOnly != (m_activeRenderTarget >= 0 && m_textures[m_activeRenderTarget].depthOnly) ||
+		(!m_pipelines[m_boundPipeline].depthOnly && m_pipelines[m_boundPipeline].colorFormat !=
+		(m_activeRenderTarget >= 0 ? m_textures[m_activeRenderTarget].colorFormat : m_swapChainFormat)) ||
 		ulFirstVertex > m_boundVertexCount || ulVertexCount > m_boundVertexCount - ulFirstVertex ||
 		!BindDrawResources()) return false;
 	vkCmdDraw(m_commandBuffers[m_frameIndex], ulVertexCount, 1, ulFirstVertex, 0);
@@ -1098,6 +1113,8 @@ bool VulkanDevice::DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int
 {
 	if (!m_frameOpen || m_boundPipeline < 0 || !m_vertexBufferBound || !m_indexBufferBound || ulIndexCount == 0 ||
 		m_pipelines[m_boundPipeline].depthOnly != (m_activeRenderTarget >= 0 && m_textures[m_activeRenderTarget].depthOnly) ||
+		(!m_pipelines[m_boundPipeline].depthOnly && m_pipelines[m_boundPipeline].colorFormat !=
+		(m_activeRenderTarget >= 0 ? m_textures[m_activeRenderTarget].colorFormat : m_swapChainFormat)) ||
 		ulFirstIndex > m_boundIndexCount || ulIndexCount > m_boundIndexCount - ulFirstIndex ||
 		!BindDrawResources()) return false;
 	vkCmdDrawIndexed(m_commandBuffers[m_frameIndex], ulIndexCount, 1, ulFirstIndex, lBaseVertex, 0);
@@ -1363,6 +1380,7 @@ bool VulkanDevice::CreateTexture(const RendererTextureCreateInfo& createInfo, Re
 	slot.height = createInfo.ulHeight;
 	slot.mipLevels = mipLevels;
 	slot.format = VK_FORMAT_R8G8B8A8_UNORM;
+	slot.colorFormat = VK_FORMAT_R8G8B8A8_UNORM;
 	slot.renderTarget = false;
 	slot.initialized = true;
 	slot.depthOnly = false;
@@ -1383,8 +1401,11 @@ bool VulkanDevice::CreateRenderTarget(const RendererRenderTargetCreateInfo& crea
 	pHandle->ulGeneration = 0;
 	pHandle->eBackend = RENDERER_BACKEND_NONE;
 	if (m_device == VK_NULL_HANDLE || m_frameOpen ||
-		(createInfo.bDepthOnly ? m_depthTargetRenderPass == VK_NULL_HANDLE : m_targetRenderPass == VK_NULL_HANDLE) ||
+		(createInfo.bDepthOnly ? m_depthTargetRenderPass == VK_NULL_HANDLE :
+		(createInfo.eColorFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ?
+		m_floatTargetRenderPass == VK_NULL_HANDLE : m_targetRenderPass == VK_NULL_HANDLE)) ||
 		createInfo.bDepthOnly > 1 ||
+		static_cast<uint32_t>(createInfo.eColorFormat) > RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ||
 		createInfo.ulWidth == 0 || createInfo.ulHeight == 0 ||
 		createInfo.ulWidth > m_physicalDeviceProperties.limits.maxImageDimension2D ||
 		createInfo.ulHeight > m_physicalDeviceProperties.limits.maxImageDimension2D ||
@@ -1399,8 +1420,10 @@ bool VulkanDevice::CreateRenderTarget(const RendererRenderTargetCreateInfo& crea
 	if (index >= m_textures.size()) m_textures.resize(index + 1);
 	if (!createInfo.bDepthOnly)
 	{
+		const VkFormat colorFormat = createInfo.eColorFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ?
+			VK_FORMAT_R32_SFLOAT : m_swapChainFormat;
 		VkFormatProperties colorProperties = {};
-		vkGetPhysicalDeviceFormatProperties(m_physicalDevice, m_swapChainFormat, &colorProperties);
+		vkGetPhysicalDeviceFormatProperties(m_physicalDevice, colorFormat, &colorProperties);
 		const VkFormatFeatureFlags colorFeatures = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
 			VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
 		if ((colorProperties.optimalTilingFeatures & colorFeatures) != colorFeatures) return false;
@@ -1454,8 +1477,10 @@ bool VulkanDevice::CreateRenderTarget(const RendererRenderTargetCreateInfo& crea
 		return vkAllocateMemory(m_device, &allocation, NULL, pMemory) == VK_SUCCESS &&
 			vkBindImageMemory(m_device, *pImage, *pMemory, 0) == VK_SUCCESS;
 	};
+	const VkFormat targetColorFormat = createInfo.eColorFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ?
+		VK_FORMAT_R32_SFLOAT : m_swapChainFormat;
 	if (!createInfo.bDepthOnly &&
-		!createImage(m_swapChainFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, &image, &memory))
+		!createImage(targetColorFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, &image, &memory))
 	{
 		cleanup();
 		return false;
@@ -1472,7 +1497,7 @@ bool VulkanDevice::CreateRenderTarget(const RendererRenderTargetCreateInfo& crea
 	VkImageViewCreateInfo viewInfo = {};
 	viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
 	viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
-	viewInfo.format = m_swapChainFormat;
+	viewInfo.format = targetColorFormat;
 	viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 	viewInfo.subresourceRange.levelCount = 1;
 	viewInfo.subresourceRange.layerCount = 1;
@@ -1504,7 +1529,8 @@ bool VulkanDevice::CreateRenderTarget(const RendererRenderTargetCreateInfo& crea
 	}
 	VkFramebufferCreateInfo framebufferInfo = {};
 	framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-	framebufferInfo.renderPass = createInfo.bDepthOnly ? m_depthTargetRenderPass : m_targetRenderPass;
+	framebufferInfo.renderPass = createInfo.bDepthOnly ? m_depthTargetRenderPass :
+		(createInfo.eColorFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ? m_floatTargetRenderPass : m_targetRenderPass);
 	VkImageView attachments[] = { view, depthView };
 	framebufferInfo.attachmentCount = createInfo.bDepthOnly ? 1 : 2;
 	framebufferInfo.pAttachments = createInfo.bDepthOnly ? &depthView : attachments;
@@ -1530,6 +1556,7 @@ bool VulkanDevice::CreateRenderTarget(const RendererRenderTargetCreateInfo& crea
 	texture.height = createInfo.ulHeight;
 	texture.mipLevels = 1;
 	texture.format = m_swapChainFormat;
+	texture.colorFormat = targetColorFormat;
 	texture.renderTarget = true;
 	texture.depthOnly = createInfo.bDepthOnly != 0;
 	texture.initialized = false;
@@ -1585,7 +1612,8 @@ bool VulkanDevice::BeginTargetRenderPass(int textureIndex, float red, float gree
 	depthClear.depthStencil.depth = 1.0f;
 	VkRenderPassBeginInfo passInfo = {};
 	passInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-	passInfo.renderPass = texture.depthOnly ? m_depthTargetRenderPass : m_targetRenderPass;
+	passInfo.renderPass = texture.depthOnly ? m_depthTargetRenderPass :
+		(texture.colorFormat == VK_FORMAT_R32_SFLOAT ? m_floatTargetRenderPass : m_targetRenderPass);
 	passInfo.framebuffer = texture.framebuffer;
 	passInfo.renderArea.extent.width = texture.width;
 	passInfo.renderArea.extent.height = texture.height;
@@ -1865,6 +1893,7 @@ void VulkanDevice::DestroyTexture(RendererTextureHandle handle)
 	texture.width = 0;
 	texture.height = 0;
 	texture.mipLevels = 0;
+	texture.colorFormat = VK_FORMAT_UNDEFINED;
 	texture.format = VK_FORMAT_UNDEFINED;
 	++texture.generation;
 	if (texture.generation == 0) texture.generation = 1;
@@ -2373,6 +2402,16 @@ bool VulkanDevice::CreateSwapChain()
 	targetPassInfo.dependencyCount = 2;
 	targetPassInfo.pDependencies = targetDependencies;
 	if (vkCreateRenderPass(m_device, &targetPassInfo, NULL, &m_targetRenderPass) != VK_SUCCESS) return false;
+	VkAttachmentDescription floatTargetAttachments[2] = { targetAttachments[0], targetAttachments[1] };
+	floatTargetAttachments[0].format = VK_FORMAT_R32_SFLOAT;
+	VkRenderPassCreateInfo floatTargetPassInfo = targetPassInfo;
+	floatTargetPassInfo.pAttachments = floatTargetAttachments;
+	VkFormatProperties floatTargetProperties = {};
+	vkGetPhysicalDeviceFormatProperties(m_physicalDevice, VK_FORMAT_R32_SFLOAT, &floatTargetProperties);
+	const VkFormatFeatureFlags floatTargetFeatures = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
+		VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+	if ((floatTargetProperties.optimalTilingFeatures & floatTargetFeatures) == floatTargetFeatures &&
+		vkCreateRenderPass(m_device, &floatTargetPassInfo, NULL, &m_floatTargetRenderPass) != VK_SUCCESS) return false;
 	VkAttachmentDescription depthTargetAttachment = targetAttachments[1];
 	VkAttachmentReference depthTargetReference = {};
 	depthTargetReference.attachment = 0;
@@ -2420,10 +2459,11 @@ bool VulkanDevice::CreateSwapChain()
 	{
 		TextureResource& texture = m_textures[i];
 		if (!texture.renderTarget || texture.depthImage == VK_NULL_HANDLE) continue;
-		if (!texture.depthOnly && texture.format != m_swapChainFormat) return false;
+		if (!texture.depthOnly && texture.colorFormat != VK_FORMAT_R32_SFLOAT && texture.colorFormat != m_swapChainFormat) return false;
 		VkFramebufferCreateInfo framebufferInfo = {};
 		framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-		framebufferInfo.renderPass = texture.depthOnly ? m_depthTargetRenderPass : m_targetRenderPass;
+		framebufferInfo.renderPass = texture.depthOnly ? m_depthTargetRenderPass :
+			(texture.colorFormat == VK_FORMAT_R32_SFLOAT ? m_floatTargetRenderPass : m_targetRenderPass);
 		VkImageView framebufferAttachments[] = { texture.view, texture.depthView };
 		framebufferInfo.attachmentCount = texture.depthOnly ? 1 : 2;
 		framebufferInfo.pAttachments = texture.depthOnly ? &texture.depthView : framebufferAttachments;
@@ -2496,6 +2536,11 @@ void VulkanDevice::DestroySwapChain()
 	{
 		vkDestroyRenderPass(m_device, m_targetRenderPass, NULL);
 		m_targetRenderPass = VK_NULL_HANDLE;
+	}
+	if (m_floatTargetRenderPass != VK_NULL_HANDLE)
+	{
+		vkDestroyRenderPass(m_device, m_floatTargetRenderPass, NULL);
+		m_floatTargetRenderPass = VK_NULL_HANDLE;
 	}
 	if (m_depthTargetRenderPass != VK_NULL_HANDLE)
 	{
@@ -2602,6 +2647,7 @@ void VulkanDevice::DestroyTextures()
 		texture.width = 0;
 		texture.height = 0;
 		texture.mipLevels = 0;
+		texture.colorFormat = VK_FORMAT_UNDEFINED;
 		texture.format = VK_FORMAT_UNDEFINED;
 		++texture.generation;
 		if (texture.generation == 0) texture.generation = 1;

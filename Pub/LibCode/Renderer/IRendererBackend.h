@@ -18,6 +18,7 @@ enum RendererCapabilityFlag
 	RENDERER_CAPABILITY_DEPTH_STENCIL = 1 << 3,
 	RENDERER_CAPABILITY_COMPUTE = 1 << 4,
 	RENDERER_CAPABILITY_SAMPLEABLE_DEPTH = 1 << 5,
+	RENDERER_CAPABILITY_R32_FLOAT_TARGET = 1 << 6,
 };
 
 enum RendererNativeWindowType
@@ -92,6 +93,12 @@ enum RendererBlendMode
 	RENDERER_BLEND_ADDITIVE = 2,
 };
 
+enum RendererRenderTargetFormat
+{
+	RENDERER_RENDER_TARGET_FORMAT_SURFACE = 0,
+	RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT = 1,
+};
+
 enum RendererDepthCompare
 {
 	RENDERER_DEPTH_LESS = 0,
@@ -126,6 +133,8 @@ struct RendererGraphicsPipelineCreateInfo
 	RendererCullMode eCullMode;
 	RendererBlendMode eBlendMode;
 	RendererDepthCompare eDepthCompare;
+	// Must match the active color target. Ignored for depth-only pipelines.
+	RendererRenderTargetFormat eRenderTargetFormat;
 };
 
 struct RendererPipelineHandle
@@ -185,13 +194,15 @@ struct RendererTextureCreateInfo
 	uint32_t ulMipLevels;
 };
 
-// Render targets use a surface-compatible color format and a backend-owned depth attachment by default.
-// Set bDepthOnly to create a depth-only target with no color image. Target selection clears depth to 1.0.
+// Render targets use the surface-compatible color format and a backend-owned depth attachment by default.
+// R32_FLOAT can be requested for scalar color output when supported. Set bDepthOnly to create a depth-only target with no color image.
+// Target selection clears color and depth (depth to 1.0).
 struct RendererRenderTargetCreateInfo
 {
 	uint32_t ulWidth;
 	uint32_t ulHeight;
 	uint32_t bDepthOnly;
+	RendererRenderTargetFormat eColorFormat;
 };
 
 // Initial data is copied before CreateBuffer returns. Handles are backend-owned and become stale on destroy or shutdown.

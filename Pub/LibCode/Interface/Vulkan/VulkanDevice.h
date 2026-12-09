@@ -108,6 +108,7 @@ private:
 		uint32_t vertexStride;
 		uint32_t pushConstantSize;
 		uint32_t generation;
+		VkFormat colorFormat;
 		bool depthOnly;
 	};
 
@@ -126,6 +127,7 @@ private:
 		uint32_t height;
 		uint32_t mipLevels;
 		uint32_t generation;
+		VkFormat colorFormat;
 		bool renderTarget;
 		bool initialized;
 		bool depthOnly;
@@ -162,6 +164,7 @@ private:
 	VkRenderPass m_renderPass;
 	VkRenderPass m_loadRenderPass;
 	VkRenderPass m_targetRenderPass;
+	VkRenderPass m_floatTargetRenderPass;
 	VkRenderPass m_depthTargetRenderPass;
 	VkCommandPool m_commandPool;
 	VkDescriptorSetLayout m_resourceSetLayout;

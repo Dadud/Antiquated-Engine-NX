@@ -29,8 +29,10 @@ struct SampleConstants
 [[vk::combinedImageSampler]][[vk::binding(2, 0)]] SamplerState maskSampler : register(s2);
 [[vk::combinedImageSampler]][[vk::binding(3, 0)]] Texture2D<float4> glowTexture : register(t3);
 [[vk::combinedImageSampler]][[vk::binding(3, 0)]] SamplerState glowSampler : register(s3);
-[[vk::combinedImageSampler]][[vk::binding(4, 0)]] Texture2D<float> depthTexture : register(t4);
-[[vk::combinedImageSampler]][[vk::binding(4, 0)]] SamplerState depthSampler : register(s4);
+[[vk::combinedImageSampler]][[vk::binding(4, 0)]] Texture2D<float> colorShadowTexture : register(t4);
+[[vk::combinedImageSampler]][[vk::binding(4, 0)]] SamplerState colorShadowSampler : register(s4);
+[[vk::combinedImageSampler]][[vk::binding(5, 0)]] Texture2D<float> depthTexture : register(t5);
+[[vk::combinedImageSampler]][[vk::binding(5, 0)]] SamplerState depthSampler : register(s5);
 [[vk::combinedImageSampler]][[vk::binding(6, 0)]] Texture2D<float4> reliefTexture : register(t6);
 [[vk::combinedImageSampler]][[vk::binding(6, 0)]] SamplerState reliefSampler : register(s6);
 struct SampleMaterial
@@ -52,8 +54,10 @@ Texture2D<float4> maskTexture : register(t2);
 SamplerState maskSampler : register(s2);
 Texture2D<float4> glowTexture : register(t3);
 SamplerState glowSampler : register(s3);
-Texture2D<float> depthTexture : register(t4);
-SamplerState depthSampler : register(s4);
+Texture2D<float> colorShadowTexture : register(t4);
+SamplerState colorShadowSampler : register(s4);
+Texture2D<float> depthTexture : register(t5);
+SamplerState depthSampler : register(s5);
 Texture2D<float4> reliefTexture : register(t6);
 SamplerState reliefSampler : register(s6);
 cbuffer SampleMaterial : register(b1)
@@ -100,7 +104,10 @@ float4 PSMain(VertexOutput input) : SV_Target0
 		[unroll]
 		for (int x = -1; x <= 1; ++x)
 		{
-			float shadowDepth = depthTexture.Sample(depthSampler, shadowUV + float2((float)x, (float)y) * shadowTexel);
+			float2 sampleUv = shadowUV + float2((float)x, (float)y) * shadowTexel;
+			float colorShadowDepth = colorShadowTexture.Sample(colorShadowSampler, sampleUv);
+			float depthShadowDepth = depthTexture.Sample(depthSampler, sampleUv);
+			float shadowDepth = min(colorShadowDepth, depthShadowDepth);
 			visibility += RendererShadowCompare(receiverDepth, shadowDepth, 0.005, 0.35);
 		}
 	}
@@ -111,4 +118,9 @@ float4 PSMain(VertexOutput input) : SV_Target0
 #else
 	return (input.color * lerp(baseColor, detailColor, mask) * tint + glowColor * 0.1 + relief * 0.02) * lit;
 #endif
+}
+
+float ShadowDepthPS(VertexOutput input) : SV_Target0
+{
+	return input.shadowPosition.z / input.shadowPosition.w;
 }
