@@ -4,6 +4,44 @@
 
 #include <limits>
 
+static MODEL_RENDER_DATA* EngineRendererGetLoadedModelData(int nModelHandle)
+{
+	if (nModelHandle <= 0 || nModelHandle >= MAX_MODELS_LOADED) return NULL;
+	MODEL_RENDER_DATA* pModelData = &maxModelRenderData[nModelHandle];
+	return pModelData->pxBaseMesh != NULL ? pModelData : NULL;
+}
+
+bool EngineRendererATMAssetBridge::RegisterModel(int nModelHandle)
+{
+	return RegisterModel(EngineRendererGetLoadedModelData(nModelHandle));
+}
+
+void EngineRendererATMAssetBridge::UnregisterModel(int nModelHandle)
+{
+	UnregisterModel(EngineRendererGetLoadedModelData(nModelHandle));
+}
+
+void EngineRendererATMAssetBridge::InvalidateModel(int nModelHandle)
+{
+	InvalidateModel(EngineRendererGetLoadedModelData(nModelHandle));
+}
+
+bool EngineRendererSceneAdapter::RegisterModel(int nModelHandle)
+{
+	return RegisterModel(EngineRendererGetLoadedModelData(nModelHandle));
+}
+
+void EngineRendererSceneAdapter::UnregisterModel(int nModelHandle)
+{
+	UnregisterModel(EngineRendererGetLoadedModelData(nModelHandle));
+}
+
+bool EngineRendererSceneAdapter::DrawModel(int nModelHandle, void* pDrawContext,
+	bool bShadowPass, bool bRefreshVertices)
+{
+	return DrawModel(EngineRendererGetLoadedModelData(nModelHandle), pDrawContext, bShadowPass, bRefreshVertices);
+}
+
 bool EngineRendererDX9TextureSource::ReadRGBA8(TEXTURE_HANDLE hEngineTexture, uint32_t* pulWidth,
 	uint32_t* pulHeight, std::vector<unsigned char>* pPixels)
 {

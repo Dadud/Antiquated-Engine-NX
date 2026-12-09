@@ -130,8 +130,12 @@ public:
 	void Shutdown();
 	// Registers the loaded model and prewarms every available material map before the next render frame.
 	bool RegisterModel(MODEL_RENDER_DATA* pModelData);
+	// Handle overloads let application code pass the value returned by ModelLoad without indexing Engine internals.
+	bool RegisterModel(int nModelHandle);
 	void UnregisterModel(MODEL_RENDER_DATA* pModelData);
+	void UnregisterModel(int nModelHandle);
 	void InvalidateModel(MODEL_RENDER_DATA* pModelData);
+	void InvalidateModel(int nModelHandle);
 	EngineRendererTextureResolver* GetTextureResolver();
 
 private:
@@ -237,8 +241,12 @@ public:
 	bool Initialise(IRendererBackend* pRenderer, EngineRendererMaterialProvider* pMaterialProvider);
 	void Shutdown();
 	bool RegisterModel(MODEL_RENDER_DATA* pModelData);
+	// Handle overloads let application code pass the value returned by ModelLoad without indexing Engine internals.
+	bool RegisterModel(int nModelHandle);
 	void UnregisterModel(MODEL_RENDER_DATA* pModelData);
+	void UnregisterModel(int nModelHandle);
 	bool DrawModel(MODEL_RENDER_DATA* pModelData, void* pDrawContext, bool bShadowPass, bool bRefreshVertices);
+	bool DrawModel(int nModelHandle, void* pDrawContext, bool bShadowPass, bool bRefreshVertices);
 
 private:
 	EngineRendererSceneAdapter(const EngineRendererSceneAdapter&);
