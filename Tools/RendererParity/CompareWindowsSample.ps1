@@ -20,6 +20,7 @@ public static class RendererParityNative
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
     [DllImport("user32.dll", SetLastError=true)] public static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll", SetLastError=true)] public static extern bool ClientToScreen(IntPtr hwnd, ref POINT point);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll", SetLastError=true)] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll", SetLastError=true)] public static extern bool SetCursorPos(int x, int y);
@@ -45,6 +46,7 @@ function Save-BackendCapture([string]$Backend) {
 		[void][RendererParityNative]::SetForegroundWindow($handle)
 		[void][RendererParityNative]::SetCursorPos(0, 0)
 		Start-Sleep -Milliseconds $SettleMilliseconds
+		if ([RendererParityNative]::GetForegroundWindow() -ne $handle) { throw "$Backend sample is obscured by another foreground window; capture was not trusted." }
 		$rect = New-Object RendererParityNative+RECT
 		if (-not [RendererParityNative]::GetClientRect($handle, [ref]$rect)) { throw "Could not read $Backend client rectangle." }
 		$width = $rect.Right - $rect.Left
@@ -86,6 +88,7 @@ function Save-DX9Capture {
 		[void][RendererParityNative]::SetForegroundWindow($handle)
 		[void][RendererParityNative]::SetCursorPos(0, 0)
 		Start-Sleep -Milliseconds $SettleMilliseconds
+		if ([RendererParityNative]::GetForegroundWindow() -ne $handle) { throw 'DX9 sample is obscured by another foreground window; capture was not trusted.' }
 		$rect = New-Object RendererParityNative+RECT
 		if (-not [RendererParityNative]::GetClientRect($handle, [ref]$rect)) { throw 'Could not read DX9 client rectangle.' }
 		$width = $rect.Right - $rect.Left

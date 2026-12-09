@@ -430,6 +430,63 @@ ModelMaterialData* pMaterial;
 	}
 }
 
+EngineRendererATMAssetBridge::EngineRendererATMAssetBridge()
+	: m_bInitialized(false)
+{
+}
+
+EngineRendererATMAssetBridge::~EngineRendererATMAssetBridge()
+{
+	Shutdown();
+}
+
+bool EngineRendererATMAssetBridge::Initialise(IRendererBackend* pRenderer, EngineRendererImageDecoder* pDecoder)
+{
+	Shutdown();
+	if (pRenderer == NULL || pDecoder == NULL) return false;
+	m_xTextureSource.Initialise(pDecoder);
+	if (!m_xTextureCache.Initialise(pRenderer, &m_xTextureSource))
+	{
+		m_xTextureSource.Shutdown();
+		return false;
+	}
+	m_bInitialized = true;
+	return true;
+}
+
+void EngineRendererATMAssetBridge::Shutdown()
+{
+	// GPU textures must be released before source registrations can point at stale model/material data.
+	m_xTextureCache.Shutdown();
+	m_xTextureSource.Shutdown();
+	m_bInitialized = false;
+}
+
+bool EngineRendererATMAssetBridge::RegisterModel(MODEL_RENDER_DATA* pModelData)
+{
+	if (!m_bInitialized || !m_xTextureSource.RegisterModel(pModelData)) return false;
+	if (m_xTextureCache.PrewarmModel(pModelData)) return true;
+	m_xTextureCache.InvalidateModel(pModelData);
+	m_xTextureSource.UnregisterModel(pModelData);
+	return false;
+}
+
+void EngineRendererATMAssetBridge::UnregisterModel(MODEL_RENDER_DATA* pModelData)
+{
+	m_xTextureCache.InvalidateModel(pModelData);
+	m_xTextureSource.UnregisterModel(pModelData);
+}
+
+void EngineRendererATMAssetBridge::InvalidateModel(MODEL_RENDER_DATA* pModelData)
+{
+	m_xTextureCache.InvalidateModel(pModelData);
+}
+
+EngineRendererTextureResolver* EngineRendererATMAssetBridge::GetTextureResolver()
+{
+	return m_bInitialized ? &m_xTextureCache : NULL;
+}
+
 EngineRendererBasicMaterialProvider::EngineRendererBasicMaterialProvider()
 	: m_pRenderer(NULL)
 	, m_pTextureResolver(NULL)

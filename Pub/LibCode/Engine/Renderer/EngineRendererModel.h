@@ -119,6 +119,29 @@ private:
 	std::map<std::pair<ModelMaterialData*, int>, RendererTextureHandle> m_xMaterialTextures;
 };
 
+// Coordinates production ATM asset lookup for opt-in renderers. Register/Unregister/Shutdown must run
+// while the backend frame is closed. Unregister before releasing the Engine model or its materials.
+class EngineRendererATMAssetBridge
+{
+public:
+	EngineRendererATMAssetBridge();
+	~EngineRendererATMAssetBridge();
+	bool Initialise(IRendererBackend* pRenderer, EngineRendererImageDecoder* pDecoder);
+	void Shutdown();
+	// Registers the loaded model and prewarms every available material map before the next render frame.
+	bool RegisterModel(MODEL_RENDER_DATA* pModelData);
+	void UnregisterModel(MODEL_RENDER_DATA* pModelData);
+	void InvalidateModel(MODEL_RENDER_DATA* pModelData);
+	EngineRendererTextureResolver* GetTextureResolver();
+
+private:
+	EngineRendererATMAssetBridge(const EngineRendererATMAssetBridge&);
+	EngineRendererATMAssetBridge& operator=(const EngineRendererATMAssetBridge&);
+	EngineRendererATMTextureSource m_xTextureSource;
+	EngineRendererTextureCache m_xTextureCache;
+	bool m_bInitialized;
+};
+
 struct EngineRendererBasicMaterialDrawContext
 {
 	const ENGINEMATRIX* pWorld;

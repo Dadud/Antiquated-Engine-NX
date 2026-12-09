@@ -14,12 +14,13 @@ The live engine remains the existing Win32/DX9 application. The DX12 and Vulkan 
 - Engine mesh/model snapshot wrappers and the opt-in basic material provider.
 - Reusable Engine WIC decoder with an application file/archive callback; the standalone sample uses it.
 - Existing `EngineRendererRetainCPUAssets=true` MSBuild opt-in for retaining encoded ATM texture bytes.
+- `EngineRendererATMAssetBridge` now coordinates model registration, material texture prewarming, invalidation, and shutdown ordering.
 - DX12 and Vulkan sample coverage for ATM geometry, material maps, shadow maps, and legacy blend modes.
 - CMake and vcpkg no longer fetch or link SDL3 or SDL3_image.
 
 ## Next implementation stages
 
-1. **Production asset bridge.** Wire `EngineRendererATMTextureSource`, `EngineRendererWICImageDecoder`, and `EngineRendererTextureCache` into an opt-in application lifecycle. Enable `EngineRendererRetainCPUAssets` in that target, install its file/archive resolver, and verify embedded and external diffuse, alpha, normal, specular, and relief maps against the Engine texture manager's channel and alpha behavior.
+1. **Production asset bridge.** Use `EngineRendererATMAssetBridge` from an opt-in Win32 app lifecycle: initialize after the backend, register loaded models before a frame, unregister before model/material release, and shut down while the frame is closed. Enable `EngineRendererRetainCPUAssets` in that target, install its file/archive resolver, and verify embedded and external diffuse, alpha, normal, specular, and relief maps against the Engine texture manager's channel and alpha behavior.
 2. **Real model coverage.** Extend the sample ATM path and compare more repository assets, multiple materials, keyframes, and supported geometry layouts. Keep the parser sample-only until production compatibility is demonstrated.
 3. **Scene integration.** Add an opt-in internal adapter that submits Engine model data through the existing Win32 app lifecycle. Match transform, lighting, transparency ordering, and shadow behavior against the DX9 path without changing shipped public interfaces.
 4. **2D/UI integration.** Map the existing Interface drawing operations onto `Renderer2DBatch`, then validate clipping, font atlas behavior, blend modes, and ordering in representative screens.
