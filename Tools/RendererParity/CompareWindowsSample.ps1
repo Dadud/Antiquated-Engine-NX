@@ -1,7 +1,7 @@
 param(
 	[string]$Executable = (Join-Path $PSScriptRoot '..\..\build-dx12-win\Pub\LibCode\Renderer\Debug\RendererBackendSample.exe'),
 	[int]$SettleMilliseconds = 1200,
-	[ValidateSet('default', 'atm-v1', 'atm-textured')][string]$ModelVariant = 'default'
+	[ValidateSet('default', 'atm-v1', 'atm-textured', 'atm-multimaterial')][string]$ModelVariant = 'default'
 )
 
 $ErrorActionPreference = 'Stop'

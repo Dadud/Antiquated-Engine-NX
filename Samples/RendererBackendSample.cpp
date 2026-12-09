@@ -211,10 +211,11 @@ int main(int argc, char** argv)
 #if defined(RENDERER_SAMPLE_ATM_V1_PATH)
 		if (std::strcmp(argv[2], "atm-v1") == 0) atmModelPath = RENDERER_SAMPLE_ATM_V1_PATH;
 		else if (std::strcmp(argv[2], "atm-textured") == 0) atmModelPath = RENDERER_SAMPLE_TEXTURED_ATM_PATH;
+		else if (std::strcmp(argv[2], "atm-multimaterial") == 0) atmModelPath = RENDERER_SAMPLE_MULTIMATERIAL_ATM_PATH;
 		else
 #endif
 		{
-			std::fprintf(stderr, "Usage: RendererBackendSample [vulkan|dx12] [atm-v1|atm-textured]\n");
+			std::fprintf(stderr, "Usage: RendererBackendSample [vulkan|dx12] [atm-v1|atm-textured|atm-multimaterial]\n");
 			return 2;
 		}
 	}
@@ -366,7 +367,7 @@ int main(int argc, char** argv)
 	EngineMesh atmEngineMesh;
 	EngineRendererModel atmRendererModel;
 	MODEL_RENDER_DATA atmModelData = {};
-	ModelMaterialData atmMaterial;
+	ModelMaterialData atmMaterials[4];
 	EngineRendererBasicMaterialProvider engineMaterialProvider;
 	EngineRendererSDL3ImageDecoder engineImageDecoder;
 	EngineRendererATMTextureSource engineATMTextureSource;
@@ -429,7 +430,8 @@ int main(int argc, char** argv)
 	{
 		pATMFileData = SDL_LoadFile(atmModelPath, &atmFileSize);
 		resourcesReady = pATMFileData != NULL && RendererSampleLoadStaticATMModel(
-			static_cast<const unsigned char*>(pATMFileData), atmFileSize, &atmEngineMesh, &atmModelData, &atmMaterial);
+			static_cast<const unsigned char*>(pATMFileData), atmFileSize, &atmEngineMesh, &atmModelData, atmMaterials, 4);
+		if ( !resourcesReady ) std::fprintf(stderr, "Sample ATM load failed: %s\n", atmModelPath);
 		SDL_free(pATMFileData);
 		pATMFileData = NULL;
 		atmMeshCreated = resourcesReady;
@@ -458,8 +460,18 @@ int main(int argc, char** argv)
 	engineMaterialContext.fShadowStrength = 0.85f;
 	engineMaterialContext.fShadowFloor = 0.35f;
 	engineMaterialContext.bEnableShadows = true;
-	atmWorld._11 = atmWorld._22 = atmWorld._33 = 0.45f;
-	atmWorld._42 = 0.20f;
+	float atmModelScale = 0.45f;
+	float atmModelOffsetX = 0.0f;
+	float atmModelOffsetY = 0.20f;
+	if ( argc > 2 && std::strcmp(argv[2], "atm-multimaterial") == 0 )
+	{
+		atmModelScale = 0.13f;
+		atmModelOffsetX = 0.58f;
+		atmModelOffsetY = 0.0f;
+	}
+	atmWorld._11 = atmWorld._22 = atmWorld._33 = atmModelScale;
+	atmWorld._41 = atmModelOffsetX;
+	atmWorld._42 = atmModelOffsetY;
 	atmWorld._44 = 1.0f;
 	EngineRendererBasicMaterialDrawContext atmMaterialContext = engineMaterialContext;
 	atmMaterialContext.pWorld = &atmWorld;

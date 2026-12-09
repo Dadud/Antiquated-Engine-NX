@@ -58,7 +58,7 @@ static void RendererSampleATMNormalise(VECT* pxVector, const VECT* pxFallback)
 }
 
 bool RendererSampleLoadStaticATMModel(const unsigned char* pbFileData, size_t fileSize,
-	EngineMesh* pMesh, MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterial)
+	EngineMesh* pMesh, MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterials, uint32_t ulMaterialCapacity)
 {
 std::vector<unsigned char> uncompressedData;
 const unsigned char* pbModelData;
@@ -89,6 +89,7 @@ uint32_t ulFaceCount;
 uint32_t ulMaterialCount;
 uint32_t ulMaterialHeaderSize;
 const unsigned char* pbMaterial;
+ModelMaterialData* pMaterial;
 uint32_t ulMaterialRecordSize = 92;
 uint32_t ulMaterialTextures;
 uint32_t ulIndexCount;
@@ -99,6 +100,8 @@ uint32_t ulMaterialFlags;
 uint32_t ulTextureFilenameSize;
 uint32_t ulTextureDataSize;
 const unsigned char* pbTexturePayload;
+uint32_t ulMaterialIndex;
+uint32_t ulMaterialPayloadOffset;
 uint32_t ulMaterialAttrib;
 uint32_t ulMaterialBlend;
 float values[16];
@@ -116,7 +119,7 @@ uint32_t ulCompressedVertexCount;
 const unsigned char* pbCompressedVertex;
 VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 
-	if ( pbFileData == NULL || pMesh == NULL || pModelData == NULL || pMaterial == NULL || fileSize < 12 ) return false;
+	if ( pbFileData == NULL || pMesh == NULL || pModelData == NULL || pMaterials == NULL || ulMaterialCapacity == 0 || fileSize < 12 ) return false;
 	if ( RendererSampleATMReadU16(pbFileData) != 0x923B ) return false;
 	ulFileVersion = RendererSampleATMReadU16(pbFileData + 2);
 	ulHeaderSize = pbFileData[4];
@@ -145,7 +148,7 @@ VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 		const unsigned char* pbHeader = pbModelData + offset;
 		if ( pbHeader[0] != 0x55 ) break;
 		ulChunkId = RendererSampleATMReadU16(pbHeader + 2);
-		if ( ulChunkId == 0xFF ) return false;
+		if ( ulChunkId == 0xFF ) break;
 		ulChunkCount = RendererSampleATMReadU32(pbHeader + 4);
 		ulChunkElementSize = RendererSampleATMReadU32(pbHeader + 8);
 		chunkBytes = static_cast<uint64_t>(ulChunkCount) * ulChunkElementSize;
@@ -201,62 +204,84 @@ VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 	if ( compressedUVChunk.pbData != NULL && (compressedUVChunk.ulCount < ulVertexCount || compressedUVChunk.ulElementSize != 2) ) return false;
 	if ( attributesChunk.pbData != NULL && (attributesChunk.ulCount < ulFaceCount || attributesChunk.ulElementSize != 1) ) return false;
 
-	for ( int channel = 0; channel < MAX_NUM_TEX_CHANNELS; channel++ ) pMaterial->RemoveTexture(channel);
-	pMaterial->SetNext(NULL);
 	if ( hasMaterialChunk )
 	{
 		if ( materialChunk.ulCount != 1 || materialChunk.ulElementSize < 4 + ulMaterialRecordSize ) return false;
 		ulMaterialCount = materialChunk.pbData[0];
 		ulMaterialHeaderSize = materialChunk.pbData[1];
-		if ( ulMaterialCount != 1 || ulMaterialHeaderSize < 4 || ulMaterialHeaderSize + ulMaterialRecordSize > materialChunk.ulElementSize ) return false;
-		pbMaterial = materialChunk.pbData + ulMaterialHeaderSize;
-		ulMaterialAttrib = pbMaterial[64];
-		ulMaterialTextures = pbMaterial[65];
-		ulMaterialBlend = pbMaterial[66];
-		ulMaterialFlags = pbMaterial[67];
-		if ( ulMaterialTextures > 1 || ulMaterialBlend >= ModelMaterialData::NUM_BLEND_TYPES ) return false;
-		for ( ulIndex = 0; ulIndex < 16; ulIndex++ ) values[ulIndex] = RendererSampleATMReadFloat(pbMaterial + ulIndex * 4);
-		colour = { values[0], values[1], values[2], values[3] };
-		pMaterial->SetColour(ModelMaterialData::DIFFUSE, &colour);
-		colour = { values[4], values[5], values[6], values[7] };
-		pMaterial->SetColour(ModelMaterialData::SPECULAR, &colour);
-		colour = { values[8], values[9], values[10], values[11] };
-		pMaterial->SetColour(ModelMaterialData::EMISSIVE, &colour);
-		colour = { values[12], values[13], values[14], values[15] };
-		pMaterial->SetColour(ModelMaterialData::AMBIENT, &colour);
-		pMaterial->SetAttrib(static_cast<int>(ulMaterialAttrib));
-		pMaterial->SetBlendType(static_cast<ModelMaterialData::eBLEND_TYPES>(ulMaterialBlend));
-		pMaterial->SetActiveMaterialProperties((ulMaterialFlags & 0x1) != 0);
-		pMaterial->SetDoubleSided((ulMaterialFlags & 0x2) != 0);
-		pMaterial->SetMaterialPropertiesNightOnly((ulMaterialFlags & 0x4) != 0);
-		pMaterial->SetSpecularPower(RendererSampleATMReadFloat(pbMaterial + 76));
-		if ( ulMaterialTextures != 0 )
-		{
-			ulTextureFilenameSize = RendererSampleATMReadU32(pbMaterial + 68);
-			ulTextureDataSize = RendererSampleATMReadU32(pbMaterial + 72);
-			pbTexturePayload = materialChunk.pbData + ulMaterialHeaderSize + ulMaterialCount * ulMaterialRecordSize;
-			if ( ulTextureFilenameSize == 0 || ulTextureDataSize == 0 ||
-				static_cast<uint64_t>(ulMaterialHeaderSize) + static_cast<uint64_t>(ulMaterialCount) * ulMaterialRecordSize +
-				ulTextureFilenameSize + ulTextureDataSize > materialChunk.ulElementSize ) return false;
-			std::string textureFilename(reinterpret_cast<const char*>(pbTexturePayload), ulTextureFilenameSize);
-			const size_t filenameEnd = textureFilename.find('\0');
-			if ( filenameEnd != std::string::npos ) textureFilename.resize(filenameEnd);
-			if ( textureFilename.empty() || ulTextureDataSize > static_cast<uint32_t>((std::numeric_limits<int>::max)()) ) return false;
-			pMaterial->SetSourceData(DIFFUSEMAP, const_cast<unsigned char*>(pbTexturePayload + ulTextureFilenameSize),
-				static_cast<int>(ulTextureDataSize));
-			pMaterial->SetFilename(DIFFUSEMAP, textureFilename.c_str());
-			pMaterial->SetIsEmbeddedTexture(DIFFUSEMAP, true);
-			pMaterial->SetRendererSampleTextureHandle(DIFFUSEMAP, 100);
-		}
+		if ( ulMaterialCount == 0 || ulMaterialCount > ulMaterialCapacity || ulMaterialHeaderSize < 4 ||
+			static_cast<uint64_t>(ulMaterialHeaderSize) + static_cast<uint64_t>(ulMaterialCount) * ulMaterialRecordSize > materialChunk.ulElementSize ) return false;
 	}
 	else
 	{
 		if ( basicChunk.ulCount != 1 || basicChunk.ulElementSize < 2 ) return false;
+		ulMaterialHeaderSize = 0;
 		ulMaterialCount = basicChunk.pbData[1];
 		if ( ulMaterialCount == 0 ) ulMaterialCount = 1;
-		if ( ulMaterialCount != 1 ) return false;
-		pMaterial->SetAttrib(0);
-		pMaterial->SetBlendType(ModelMaterialData::NONE);
+		if ( ulMaterialCount > ulMaterialCapacity ) return false;
+	}
+	ulMaterialPayloadOffset = ulMaterialHeaderSize + ulMaterialCount * ulMaterialRecordSize;
+	for ( ulMaterialIndex = 0; ulMaterialIndex < ulMaterialCount; ulMaterialIndex++ )
+	{
+		pMaterial = &pMaterials[ulMaterialIndex];
+		for ( int channel = 0; channel < MAX_NUM_TEX_CHANNELS; channel++ ) pMaterial->RemoveTexture(channel);
+		pMaterial->SetNext(ulMaterialIndex + 1 < ulMaterialCount ? &pMaterials[ulMaterialIndex + 1] : NULL);
+		if ( hasMaterialChunk )
+		{
+			pbMaterial = materialChunk.pbData + ulMaterialHeaderSize + ulMaterialIndex * ulMaterialRecordSize;
+			ulMaterialAttrib = pbMaterial[64];
+			ulMaterialTextures = pbMaterial[65];
+			ulMaterialBlend = pbMaterial[66];
+			ulMaterialFlags = pbMaterial[67];
+			if ( ulMaterialAttrib >= ulMaterialCount || ulMaterialTextures > 1 || ulMaterialBlend >= ModelMaterialData::NUM_BLEND_TYPES ||
+				RendererSampleATMReadU32(pbMaterial + 80) != 0 || pbMaterial[86] != 0 || pbMaterial[87] != 0 ||
+				RendererSampleATMReadU32(pbMaterial + 88) != 0 || pbMaterial[84] != 0 || pbMaterial[85] != 0 ) return false;
+			for ( uint32_t previousMaterial = 0; previousMaterial < ulMaterialIndex; previousMaterial++ )
+				if ( pMaterials[previousMaterial].GetAttrib() == static_cast<int>(ulMaterialAttrib) ) return false;
+			for ( ulIndex = 0; ulIndex < 16; ulIndex++ ) values[ulIndex] = RendererSampleATMReadFloat(pbMaterial + ulIndex * 4);
+			colour = { values[0], values[1], values[2], values[3] };
+			pMaterial->SetColour(ModelMaterialData::DIFFUSE, &colour);
+			colour = { values[4], values[5], values[6], values[7] };
+			pMaterial->SetColour(ModelMaterialData::SPECULAR, &colour);
+			colour = { values[8], values[9], values[10], values[11] };
+			pMaterial->SetColour(ModelMaterialData::EMISSIVE, &colour);
+			colour = { values[12], values[13], values[14], values[15] };
+			pMaterial->SetColour(ModelMaterialData::AMBIENT, &colour);
+			pMaterial->SetAttrib(static_cast<int>(ulMaterialAttrib));
+			pMaterial->SetBlendType(static_cast<ModelMaterialData::eBLEND_TYPES>(ulMaterialBlend));
+			pMaterial->SetActiveMaterialProperties((ulMaterialFlags & 0x1) != 0);
+			pMaterial->SetDoubleSided((ulMaterialFlags & 0x2) != 0);
+			pMaterial->SetMaterialPropertiesNightOnly((ulMaterialFlags & 0x4) != 0);
+			pMaterial->SetSpecularPower(RendererSampleATMReadFloat(pbMaterial + 76));
+			if ( ulMaterialTextures != 0 )
+			{
+				ulTextureFilenameSize = RendererSampleATMReadU32(pbMaterial + 68);
+				ulTextureDataSize = RendererSampleATMReadU32(pbMaterial + 72);
+				if ( ulTextureFilenameSize == 0 || ulTextureDataSize == 0 ||
+					static_cast<uint64_t>(ulMaterialPayloadOffset) + ulTextureFilenameSize + ulTextureDataSize > materialChunk.ulElementSize ||
+					ulTextureDataSize > static_cast<uint32_t>((std::numeric_limits<int>::max)()) ) return false;
+				pbTexturePayload = materialChunk.pbData + ulMaterialPayloadOffset;
+				std::string textureFilename(reinterpret_cast<const char*>(pbTexturePayload), ulTextureFilenameSize);
+				const size_t filenameEnd = textureFilename.find('\0');
+				if ( filenameEnd != std::string::npos ) textureFilename.resize(filenameEnd);
+				if ( textureFilename.empty() ) return false;
+				pMaterial->SetSourceData(DIFFUSEMAP, const_cast<unsigned char*>(pbTexturePayload + ulTextureFilenameSize),
+					static_cast<int>(ulTextureDataSize));
+				pMaterial->SetFilename(DIFFUSEMAP, textureFilename.c_str());
+				pMaterial->SetIsEmbeddedTexture(DIFFUSEMAP, true);
+				pMaterial->SetRendererSampleTextureHandle(DIFFUSEMAP, 100);
+				ulMaterialPayloadOffset += ulTextureFilenameSize + ulTextureDataSize;
+			}
+		}
+		else
+		{
+			pMaterial->SetAttrib(static_cast<int>(ulMaterialIndex));
+			pMaterial->SetBlendType(ModelMaterialData::NONE);
+		}
+	}
+	for ( ulFace = 0; ulFace < ulFaceCount; ulFace++ )
+	{
+		if ( attributesChunk.pbData != NULL && attributesChunk.pbData[ulFace] >= ulMaterialCount ) return false;
 	}
 	vertices.resize(ulVertexCount);
 	indices.resize(ulIndexCount);
@@ -401,7 +426,7 @@ VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 	pMesh->UnlockAttributeBuffer();
 
 	pModelData->pxBaseMesh = pMesh;
-	pModelData->pMaterialData = pMaterial;
+	pModelData->pMaterialData = pMaterials;
 	pModelData->bModelType = ASSETTYPE_STATIC_MESH;
 	pModelData->xStats.nNumVertices = static_cast<int>(ulVertexCount);
 	pModelData->xStats.nNumIndices = static_cast<int>(ulIndexCount);
