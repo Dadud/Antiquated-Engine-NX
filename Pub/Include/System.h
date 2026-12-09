@@ -230,8 +230,11 @@ extern void*	SysGetMainWindow( void );
 
 //------------- Thread routines
 typedef	long(*fnThreadFunction)( long );
+typedef void(*fnThreadFunctionContext)( void* );
 typedef uintptr_t SYS_THREAD_HANDLE;
 extern SYS_THREAD_HANDLE SysCreateThreadEx( fnThreadFunction, void* pThreadPointerParam, uint32 ulThreadParam, int nPriority );
+// Pointer-safe callback/context entry point for new code.
+extern SYS_THREAD_HANDLE SysCreateThreadExWithContext( fnThreadFunctionContext, void* pContext, uint32 ulThreadParam, int nPriority );
 // Waits until the thread exits and releases its native handle/joinable-thread resources.
 extern BOOL SysJoinThread( SYS_THREAD_HANDLE hThread );
 

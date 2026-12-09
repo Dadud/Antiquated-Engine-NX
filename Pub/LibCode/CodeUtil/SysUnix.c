@@ -269,6 +269,50 @@ SYS_THREAD_HANDLE hThread = 0;
 	return( hThread );
 }
 
+typedef struct
+{
+	fnThreadFunctionContext	pfnThreadFunction;
+	void*					pContext;
+} SYS_THREAD_CONTEXT_START;
+
+static void* SysThreadContextStart( void* pUserData )
+{
+SYS_THREAD_CONTEXT_START* pxStart = (SYS_THREAD_CONTEXT_START*)pUserData;
+fnThreadFunctionContext pfnThreadFunction = pxStart->pfnThreadFunction;
+void* pContext = pxStart->pContext;
+
+	free( pxStart );
+	pfnThreadFunction( pContext );
+	return( NULL );
+}
+
+SYS_THREAD_HANDLE SysCreateThreadExWithContext( fnThreadFunctionContext pfnThreadFunction, void* pContext, uint32 ulThreadParam, int nPriority )
+{
+pthread_t threadHandle;
+SYS_THREAD_HANDLE hThread = 0;
+SYS_THREAD_CONTEXT_START* pxStart;
+
+	(void)ulThreadParam;
+	(void)nPriority;
+	if ( pfnThreadFunction == NULL ) return( 0 );
+	pxStart = (SYS_THREAD_CONTEXT_START*)malloc( sizeof( SYS_THREAD_CONTEXT_START ) );
+	if ( pxStart == NULL ) return( 0 );
+	pxStart->pfnThreadFunction = pfnThreadFunction;
+	pxStart->pContext = pContext;
+	if ( pthread_create( &threadHandle, NULL, SysThreadContextStart, pxStart ) != 0 )
+	{
+		free( pxStart );
+		return( 0 );
+	}
+	if ( sizeof( threadHandle ) > sizeof( hThread ) )
+	{
+		pthread_detach( threadHandle );
+		return( 0 );
+	}
+	memcpy( &hThread, &threadHandle, sizeof( threadHandle ) );
+	return( hThread );
+}
+
 BOOL SysJoinThread( SYS_THREAD_HANDLE hThread )
 {
 pthread_t threadHandle;

@@ -2,6 +2,7 @@
 #include <s3eFile.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <s3e.h>
 
 #include <time.h>
@@ -102,6 +103,44 @@ s3eThread* pThread;
 	(void)ulThreadParam;
 	(void)nPriority;
 	pThread = s3eThreadCreate( (s3eThreadStartFunc)threadFunction, pThreadPointerParam, NULL );
+	return( (SYS_THREAD_HANDLE)(uintptr_t)pThread );
+}
+
+typedef struct
+{
+	fnThreadFunctionContext	pfnThreadFunction;
+	void*					pContext;
+} SYS_THREAD_CONTEXT_START;
+
+static int32 SysThreadContextStart( void* pUserData )
+{
+SYS_THREAD_CONTEXT_START* pxStart = (SYS_THREAD_CONTEXT_START*)pUserData;
+fnThreadFunctionContext pfnThreadFunction = pxStart->pfnThreadFunction;
+void* pContext = pxStart->pContext;
+
+	free( pxStart );
+	pfnThreadFunction( pContext );
+	return( 0 );
+}
+
+SYS_THREAD_HANDLE SysCreateThreadExWithContext( fnThreadFunctionContext pfnThreadFunction, void* pContext, uint32 ulThreadParam, int nPriority )
+{
+s3eThread* pThread;
+SYS_THREAD_CONTEXT_START* pxStart;
+
+	(void)ulThreadParam;
+	(void)nPriority;
+	if ( pfnThreadFunction == NULL ) return( 0 );
+	pxStart = (SYS_THREAD_CONTEXT_START*)malloc( sizeof( SYS_THREAD_CONTEXT_START ) );
+	if ( pxStart == NULL ) return( 0 );
+	pxStart->pfnThreadFunction = pfnThreadFunction;
+	pxStart->pContext = pContext;
+	pThread = s3eThreadCreate( (s3eThreadStartFunc)SysThreadContextStart, pxStart, NULL );
+	if ( pThread == NULL )
+	{
+		free( pxStart );
+		return( 0 );
+	}
 	return( (SYS_THREAD_HANDLE)(uintptr_t)pThread );
 }
 
