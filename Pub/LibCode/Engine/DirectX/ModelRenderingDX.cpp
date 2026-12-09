@@ -1053,9 +1053,14 @@ ENGINEMATERIAL		xBaseMaterial;
 		{
 			bSkipDraw = FALSE;
 			bIsGlass = FALSE;
-			if ( nNumPasses > 1 )
+			pMaterialData = NULL;
+			if ( ( nNumPasses > 1 ) ||
+				 ( ( ulRenderFlags & RENDER_FLAGS_NO_STATE_CHANGE ) == 0 ) )
 			{
 				pMaterialData = FindMaterial( pxModelData, matloop );
+			}
+			if ( nNumPasses > 1 )
+			{
 				bIsGlass = ( ( pMaterialData ) && ( pMaterialData->IsActiveGlass() ) ) ? TRUE : FALSE;
 				if ( bIsGlass != ( ( nPass == 1 ) ? TRUE : FALSE ) )
 				{
@@ -1067,7 +1072,6 @@ ENGINEMATERIAL		xBaseMaterial;
 			if ( ( ulRenderFlags & RENDER_FLAGS_NO_STATE_CHANGE) == 0 )
 			{
 				// apply material texture and states if they're included in the model
-				pMaterialData = FindMaterial( pxModelData, matloop );
 				if ( pMaterialData )
 				{
 					ret = pMaterialData->Apply();

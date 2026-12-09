@@ -2196,16 +2196,20 @@ uint32	ulTimeGap = pxModelData->xEffectAttachData.ulEffectParam2;
 		}
 		break;
 	case 7:	// Soft-light, nighttime only
-		if ( ModelRenderingGetNightLightStrength( pxPos ) > 0.0f )
+		{
+		float	fStrength = ModelRenderingGetNightLightStrength( pxPos );
+
+		if ( fStrength > 0.0f )
 		{
 		MVECT	xPos;
 		float	fR,fG,fB;
-		float	fBrightness = 0.2f * ModelRenderingGetNightLightStrength( pxPos );
+		float	fBrightness = 0.2f * fStrength;
 			xPos = *( (MVECT*)pxPos );
 			fR = 0.8f * fBrightness;
 			fG = 0.8f * fBrightness;
 			fB = 0.7f * fBrightness;
 			EngineGetGameInterface()->AddLight( &xPos, 100.0f, 0.0f, 4.0f, fR, fG, fB );
+		}
 		}
 		break;
 	case 8:	// large grey smoke
