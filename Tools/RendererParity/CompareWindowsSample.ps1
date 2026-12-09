@@ -1,6 +1,7 @@
 param(
 	[string]$Executable = (Join-Path $PSScriptRoot '..\..\build-dx12-win\Pub\LibCode\Renderer\Debug\RendererBackendSample.exe'),
-	[int]$SettleMilliseconds = 1200
+	[int]$SettleMilliseconds = 1200,
+	[ValidateSet('default', 'atm-v1', 'atm-textured')][string]$ModelVariant = 'default'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,7 +26,9 @@ public static class RendererParityNative
 }
 
 function Save-BackendCapture([string]$Backend) {
-	$process = Start-Process -FilePath $Executable -ArgumentList $Backend -PassThru -WorkingDirectory ([IO.Path]::GetDirectoryName($Executable))
+	$arguments = @($Backend)
+	if ($ModelVariant -ne 'default') { $arguments += $ModelVariant }
+	$process = Start-Process -FilePath $Executable -ArgumentList $arguments -PassThru -WorkingDirectory ([IO.Path]::GetDirectoryName($Executable))
 	$bitmap = $null
 	try {
 		$deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -53,7 +56,7 @@ function Save-BackendCapture([string]$Backend) {
 		$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
 		try { $graphics.CopyFromScreen($point.X, $point.Y, 0, 0, $bitmap.Size) }
 		finally { $graphics.Dispose() }
-		$path = Join-Path ([IO.Path]::GetTempPath()) "renderer-parity-$Backend.png"
+		$path = Join-Path ([IO.Path]::GetTempPath()) "renderer-parity-$Backend-$ModelVariant.png"
 		$bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
 		return $path
 	}

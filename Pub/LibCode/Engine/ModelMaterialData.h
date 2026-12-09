@@ -156,6 +156,12 @@ public:
 	byte*			GetReliefSource( int* pnSize ) { *pnSize = m_nReliefSourceSize; return( m_pReliefSource ); }
 
 	TEXTURE_HANDLE	GetTexture( int texnum ) { return( m_aTexChannels[texnum].mhTexture ); }
+#ifdef ANTIQUE_RENDERER_SAMPLE
+	void	SetRendererSampleTextureHandle( int texnum, TEXTURE_HANDLE hTexture )
+	{
+		if ( texnum >= 0 && texnum < MAX_NUM_TEX_CHANNELS ) m_aTexChannels[texnum].mhTexture = hTexture;
+	}
+#endif
 
 	int				GetCloneTextureMaterialIndex( int texnum ) { return( m_nCloneTextureMaterial ); }
 	void			CloneTextureFromMaterial( int texnum, ModelMaterialData* pSource );

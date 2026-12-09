@@ -210,10 +210,11 @@ int main(int argc, char** argv)
 	{
 #if defined(RENDERER_SAMPLE_ATM_V1_PATH)
 		if (std::strcmp(argv[2], "atm-v1") == 0) atmModelPath = RENDERER_SAMPLE_ATM_V1_PATH;
+		else if (std::strcmp(argv[2], "atm-textured") == 0) atmModelPath = RENDERER_SAMPLE_TEXTURED_ATM_PATH;
 		else
 #endif
 		{
-			std::fprintf(stderr, "Usage: RendererBackendSample [vulkan|dx12] [atm-v1]\n");
+			std::fprintf(stderr, "Usage: RendererBackendSample [vulkan|dx12] [atm-v1|atm-textured]\n");
 			return 2;
 		}
 	}
@@ -499,8 +500,8 @@ int main(int argc, char** argv)
 	}
 	engineTextureSource.Initialise(pixels);
 	engineATMTextureSource.Initialise(&engineImageDecoder);
-	resourcesReady = resourcesReady && engineATMTextureSource.RegisterModel(&engineModelData) &&
-		engineATMTextureSource.RegisterModel(&atmModelData);
+	resourcesReady = resourcesReady && engineATMTextureSource.RegisterModel(&atmModelData) &&
+		engineATMTextureSource.RegisterModel(&engineModelData);
 	engineTextureSource.SetATMTextureSource(&engineATMTextureSource);
 	resourcesReady = resourcesReady && engineTextureCache.Initialise(renderer, &engineTextureSource);
 	RendererTextureCreateInfo fontTextureInfo = {};

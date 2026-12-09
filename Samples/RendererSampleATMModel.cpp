@@ -80,6 +80,7 @@ RendererSampleATMChunk uvChunk = {};
 RendererSampleATMChunk indicesChunk = {};
 RendererSampleATMChunk attributesChunk = {};
 RendererSampleATMChunk compressedPositionsChunk = {};
+RendererSampleATMChunk vertexKeyframesChunk = {};
 RendererSampleATMChunk compressedUVChunk = {};
 RendererSampleATMChunk materialChunk = {};
 RendererSampleATMChunk basicChunk = {};
@@ -95,6 +96,9 @@ uint32_t ulVertex;
 uint32_t ulFace;
 uint32_t ulIndex;
 uint32_t ulMaterialFlags;
+uint32_t ulTextureFilenameSize;
+uint32_t ulTextureDataSize;
+const unsigned char* pbTexturePayload;
 uint32_t ulMaterialAttrib;
 uint32_t ulMaterialBlend;
 float values[16];
@@ -164,13 +168,14 @@ VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 	if ( ulFaceCount == 0 || indicesChunk.ulElementSize != 6 || ulFaceCount > (std::numeric_limits<uint32_t>::max)() / 3 ) return false;
 	ulIndexCount = ulFaceCount * 3;
 	if ( !RendererSampleATMGetChunk(chunks, 0x02, &positionsChunk) &&
-		!RendererSampleATMGetChunk(chunks, 0x0C, &compressedPositionsChunk) ) return false;
+		!RendererSampleATMGetChunk(chunks, 0x0C, &compressedPositionsChunk) &&
+		!RendererSampleATMGetChunk(chunks, 0x09, &vertexKeyframesChunk) ) return false;
 	if ( positionsChunk.pbData != NULL )
 	{
 		if ( positionsChunk.ulElementSize != 12 || positionsChunk.ulCount == 0 ) return false;
 		ulVertexCount = positionsChunk.ulCount;
 	}
-	else
+	else if ( compressedPositionsChunk.pbData != NULL )
 	{
 		if ( compressedPositionsChunk.ulCount != 1 || compressedPositionsChunk.ulElementSize < 32 ) return false;
 		ulPositionHeaderSize = RendererSampleATMReadU16(compressedPositionsChunk.pbData);
@@ -178,6 +183,12 @@ VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 		if ( ulPositionHeaderSize < 32 || ulPositionHeaderSize > compressedPositionsChunk.ulElementSize || ulCompressedVertexCount == 0 ||
 			static_cast<uint64_t>(ulPositionHeaderSize) + static_cast<uint64_t>(ulCompressedVertexCount) * 6 > compressedPositionsChunk.ulElementSize ) return false;
 		ulVertexCount = ulCompressedVertexCount;
+	}
+	else
+	{
+		if ( vertexKeyframesChunk.ulCount == 0 || vertexKeyframesChunk.ulElementSize < sizeof(float) * 3 ||
+			vertexKeyframesChunk.ulElementSize % (sizeof(float) * 3) != 0 ) return false;
+		ulVertexCount = vertexKeyframesChunk.ulCount;
 	}
 	if ( ulVertexCount >= 65536 ) return false;
 	RendererSampleATMGetChunk(chunks, 0x03, &normalsChunk);
@@ -190,6 +201,8 @@ VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 	if ( compressedUVChunk.pbData != NULL && (compressedUVChunk.ulCount < ulVertexCount || compressedUVChunk.ulElementSize != 2) ) return false;
 	if ( attributesChunk.pbData != NULL && (attributesChunk.ulCount < ulFaceCount || attributesChunk.ulElementSize != 1) ) return false;
 
+	for ( int channel = 0; channel < MAX_NUM_TEX_CHANNELS; channel++ ) pMaterial->RemoveTexture(channel);
+	pMaterial->SetNext(NULL);
 	if ( hasMaterialChunk )
 	{
 		if ( materialChunk.ulCount != 1 || materialChunk.ulElementSize < 4 + ulMaterialRecordSize ) return false;
@@ -201,7 +214,7 @@ VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 		ulMaterialTextures = pbMaterial[65];
 		ulMaterialBlend = pbMaterial[66];
 		ulMaterialFlags = pbMaterial[67];
-		if ( ulMaterialTextures != 0 || ulMaterialBlend >= ModelMaterialData::NUM_BLEND_TYPES ) return false;
+		if ( ulMaterialTextures > 1 || ulMaterialBlend >= ModelMaterialData::NUM_BLEND_TYPES ) return false;
 		for ( ulIndex = 0; ulIndex < 16; ulIndex++ ) values[ulIndex] = RendererSampleATMReadFloat(pbMaterial + ulIndex * 4);
 		colour = { values[0], values[1], values[2], values[3] };
 		pMaterial->SetColour(ModelMaterialData::DIFFUSE, &colour);
@@ -217,6 +230,24 @@ VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 		pMaterial->SetDoubleSided((ulMaterialFlags & 0x2) != 0);
 		pMaterial->SetMaterialPropertiesNightOnly((ulMaterialFlags & 0x4) != 0);
 		pMaterial->SetSpecularPower(RendererSampleATMReadFloat(pbMaterial + 76));
+		if ( ulMaterialTextures != 0 )
+		{
+			ulTextureFilenameSize = RendererSampleATMReadU32(pbMaterial + 68);
+			ulTextureDataSize = RendererSampleATMReadU32(pbMaterial + 72);
+			pbTexturePayload = materialChunk.pbData + ulMaterialHeaderSize + ulMaterialCount * ulMaterialRecordSize;
+			if ( ulTextureFilenameSize == 0 || ulTextureDataSize == 0 ||
+				static_cast<uint64_t>(ulMaterialHeaderSize) + static_cast<uint64_t>(ulMaterialCount) * ulMaterialRecordSize +
+				ulTextureFilenameSize + ulTextureDataSize > materialChunk.ulElementSize ) return false;
+			std::string textureFilename(reinterpret_cast<const char*>(pbTexturePayload), ulTextureFilenameSize);
+			const size_t filenameEnd = textureFilename.find('\0');
+			if ( filenameEnd != std::string::npos ) textureFilename.resize(filenameEnd);
+			if ( textureFilename.empty() || ulTextureDataSize > static_cast<uint32_t>((std::numeric_limits<int>::max)()) ) return false;
+			pMaterial->SetSourceData(DIFFUSEMAP, const_cast<unsigned char*>(pbTexturePayload + ulTextureFilenameSize),
+				static_cast<int>(ulTextureDataSize));
+			pMaterial->SetFilename(DIFFUSEMAP, textureFilename.c_str());
+			pMaterial->SetIsEmbeddedTexture(DIFFUSEMAP, true);
+			pMaterial->SetRendererSampleTextureHandle(DIFFUSEMAP, 100);
+		}
 	}
 	else
 	{
@@ -227,9 +258,6 @@ VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 		pMaterial->SetAttrib(0);
 		pMaterial->SetBlendType(ModelMaterialData::NONE);
 	}
-	for ( int channel = 0; channel < MAX_NUM_TEX_CHANNELS; channel++ ) pMaterial->RemoveTexture(channel);
-	pMaterial->SetNext(NULL);
-
 	vertices.resize(ulVertexCount);
 	indices.resize(ulIndexCount);
 	attributes.resize(ulFaceCount, 0);
@@ -246,13 +274,24 @@ VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 		}
 		else
 		{
-			const unsigned char* pbHeader = compressedPositionsChunk.pbData;
-			pbCompressedVertex = pbHeader + ulPositionHeaderSize + ulVertex * 6;
-			for ( int axis = 0; axis < 3; axis++ )
+			if ( compressedPositionsChunk.pbData != NULL )
 			{
-				range[axis] = RendererSampleATMReadFloat(pbHeader + 20 + axis * 4) - RendererSampleATMReadFloat(pbHeader + 8 + axis * 4);
-				const float fraction = static_cast<float>(RendererSampleATMReadU16(pbCompressedVertex + axis * 2)) / 65535.0f;
-				(&vertex.position.x)[axis] = fraction * range[axis] + RendererSampleATMReadFloat(pbHeader + 8 + axis * 4);
+				const unsigned char* pbHeader = compressedPositionsChunk.pbData;
+				pbCompressedVertex = pbHeader + ulPositionHeaderSize + ulVertex * 6;
+				for ( int axis = 0; axis < 3; axis++ )
+				{
+					range[axis] = RendererSampleATMReadFloat(pbHeader + 20 + axis * 4) - RendererSampleATMReadFloat(pbHeader + 8 + axis * 4);
+					const float fraction = static_cast<float>(RendererSampleATMReadU16(pbCompressedVertex + axis * 2)) / 65535.0f;
+					(&vertex.position.x)[axis] = fraction * range[axis] + RendererSampleATMReadFloat(pbHeader + 8 + axis * 4);
+				}
+			}
+			else
+			{
+				const unsigned char* pbFirstVertexFrame = vertexKeyframesChunk.pbData +
+					static_cast<size_t>(ulVertex) * vertexKeyframesChunk.ulElementSize;
+				vertex.position.x = RendererSampleATMReadFloat(pbFirstVertexFrame);
+				vertex.position.y = RendererSampleATMReadFloat(pbFirstVertexFrame + 4);
+				vertex.position.z = RendererSampleATMReadFloat(pbFirstVertexFrame + 8);
 			}
 		}
 		if ( normalsChunk.pbData != NULL )

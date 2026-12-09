@@ -8,8 +8,8 @@
 #include "../Pub/LibCode/Engine/EngineMesh.h"
 #include "../Pub/LibCode/Engine/ModelMaterialData.h"
 
-// Sample-only loader for one static ATM model with one untextured material.
-// Supports the repository v1 ball1 layout and the limited v2 TreeModel1 layout.
+// Sample-only loader for one static ATM model with a single material.
+// Supports the repository v1 ball1/caveman layouts (first keyframe only) and limited v2 TreeModel1 layout.
 bool RendererSampleLoadStaticATMModel(const unsigned char* pbFileData, size_t fileSize,
 	EngineMesh* pMesh, MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterial);
 
