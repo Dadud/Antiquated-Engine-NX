@@ -260,7 +260,10 @@ int main(int argc, char** argv)
 				renderer->SetScissorRect(targetScissor);
 			for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
 			{
-				frameReady = frameReady && renderer->SetTexture(textures[i], i);
+				const RendererTextureHandle texture = i == 1 ? textures[0] : textures[i];
+				const RendererTextureFilter filter = i == 0 ? RENDERER_TEXTURE_FILTER_POINT : RENDERER_TEXTURE_FILTER_LINEAR;
+				const RendererTextureAddressMode address = i == 0 ? RENDERER_TEXTURE_ADDRESS_CLAMP : RENDERER_TEXTURE_ADDRESS_WRAP;
+				frameReady = frameReady && renderer->SetTexture(texture, i, filter, address);
 			}
 			if (!frameReady ||
 				!renderer->SetVertexBuffer(vertexBuffer, 0) ||

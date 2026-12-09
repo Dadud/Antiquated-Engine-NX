@@ -82,9 +82,9 @@ Backend completion criteria:
 - Both backends reject target creation at zero or unsupported dimensions, reject invalid/stale/backend-mismatched handles, clip scissor rectangles to the selected target dimensions, and report the render-target capability only after the path is implemented.
 - The sample now renders into a small target, switches back to the surface, samples the target, then presents. The SDL3 Interface work should use this behavior for post effects rather than inventing a second target model. Build and runtime verification are still required.
 
-### Then: configurable sampling and synchronization
+### Texture sampling (implemented; mipmap work remains)
 
-The current texture sampling contract is fixed to linear filtering with repeat addressing. Add explicit sampler descriptions and per-slot binding only when the first material/Interface consumer needs point filtering, clamp addressing, or mip selection. Keep sampler state separate from image identity so one texture can be used with different samplers. Document upload and destruction synchronization as part of that API.
+Per-slot sampler state now supports point or linear filtering and wrap or clamp addressing. The sample binds the same image with point/clamp in one slot and linear/wrap in another. DX12 uses four prebuilt shader-visible samplers; Vulkan selects from four sampler objects when it snapshots each draw's descriptor set. Textures have one mip level, so mip selection and mip generation remain follow-up work. Upload/update and destruction synchronization stay governed by the existing outside-frame resource rules.
 
 ### After the seam: SDL3 application and legacy rendering
 
@@ -101,6 +101,6 @@ With low-level targets implemented, the SDL3 host spike and Interface 2D path ar
 ## Current blockers to calling the SDL3 port complete
 
 - No SDL3 implementation of `Platform.h`, no SDL3 event translation for engine input, no SDL3-owned application loop, and no build target for Engine/Interface/GameCommon on SDL3.
-- No old Interface/Engine rendering adapter; the triangle sample proves only the internal seam's basic draw path.
-- The seam now binds up to seven textures per draw and one uniform buffer (`b1` on DX12, set 0/binding 7 on Vulkan), limited to 64 KiB. Dynamic vertex, index, and uniform buffers have one writable copy per in-flight frame; frame-local updates/maps use the active copy, and outside-frame updates refresh all copies safely. RGBA8 textures support full-image updates outside an active render frame at their original dimensions. Scissor rectangles clip to the active surface or target on both backends. Both backends support offscreen color/depth targets, target switching, and sampling after switching away. Vulkan records a descriptor set snapshot per draw and recycles pools after the frame fence. The seam still lacks configurable samplers, compute, sampleable depth, and shadows.
+- No old Interface/Engine rendering adapter; the standalone sample now demonstrates the internal seam's indexed draw, offscreen target composite, and sampler selection only.
+- The seam now binds up to seven textures per draw and one uniform buffer (`b1` on DX12, set 0/binding 7 on Vulkan), limited to 64 KiB. Dynamic vertex, index, and uniform buffers have one writable copy per in-flight frame; frame-local updates/maps use the active copy, and outside-frame updates refresh all copies safely. RGBA8 textures support full-image updates outside an active render frame at their original dimensions. Scissor rectangles clip to the active surface or target on both backends. Both backends support offscreen color/depth targets, target switching, and sampling after switching away. Per-slot samplers support point/linear filtering and wrap/clamp addressing; textures currently have one mip. Vulkan records a descriptor set snapshot per draw and recycles pools after the frame fence. The seam still lacks compute, sampleable depth, and shadows.
 - No end-to-end build or runtime evidence from this environment; CMake, DXC, and MSBuild are unavailable here.

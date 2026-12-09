@@ -41,13 +41,17 @@ VulkanDevice::VulkanDevice()
 	, m_commandPool(VK_NULL_HANDLE)
 	, m_resourceSetLayout(VK_NULL_HANDLE)
 	, m_boundUniformBuffer(-1)
-	, m_textureSampler(VK_NULL_HANDLE)
 {
+	std::memset(m_textureSamplers, 0, sizeof(m_textureSamplers));
 	std::memset(m_commandBuffers, 0, sizeof(m_commandBuffers));
 	std::memset(m_imageAvailable, 0, sizeof(m_imageAvailable));
 	std::memset(m_inFlight, 0, sizeof(m_inFlight));
 	std::memset(m_drawDescriptorPoolIndex, 0, sizeof(m_drawDescriptorPoolIndex));
-	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) m_boundTextures[i] = -1;
+	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
+	{
+		m_boundTextures[i] = -1;
+		m_boundSamplers[i] = 2;
+	}
 	m_fallbackTexture.ulIndex = static_cast<uint32_t>(-1);
 	m_fallbackTexture.ulGeneration = 0;
 	m_fallbackTexture.eBackend = RENDERER_BACKEND_NONE;
@@ -191,7 +195,11 @@ void VulkanDevice::Shutdown()
 	m_boundVertexCount = 0;
 	m_boundIndexCount = 0;
 	m_boundUniformBuffer = -1;
-	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) m_boundTextures[i] = -1;
+	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
+	{
+		m_boundTextures[i] = -1;
+		m_boundSamplers[i] = 2;
+	}
 	m_fallbackTexture.ulIndex = static_cast<uint32_t>(-1);
 	m_fallbackTexture.ulGeneration = 0;
 	m_fallbackTexture.eBackend = RENDERER_BACKEND_NONE;
@@ -261,7 +269,11 @@ bool VulkanDevice::BeginRenderFrame(float red, float green, float blue, float al
 	m_vertexBufferBound = false;
 	m_indexBufferBound = false;
 	m_boundUniformBuffer = -1;
-	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) m_boundTextures[i] = -1;
+	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
+	{
+		m_boundTextures[i] = -1;
+		m_boundSamplers[i] = 2;
+	}
 	m_boundVertexCount = 0;
 	m_boundIndexCount = 0;
 	m_frameOpen = true;
@@ -897,7 +909,11 @@ bool VulkanDevice::SetGraphicsPipeline(RendererPipelineHandle handle)
 	m_vertexBufferBound = false;
 	m_boundVertexCount = 0;
 	m_boundUniformBuffer = -1;
-	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) m_boundTextures[i] = -1;
+	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
+	{
+		m_boundTextures[i] = -1;
+		m_boundSamplers[i] = 2;
+	}
 	return true;
 }
 
@@ -947,13 +963,17 @@ bool VulkanDevice::SetPushConstants(const void* pData, uint32_t ulSizeBytes)
 	return true;
 }
 
-bool VulkanDevice::SetTexture(RendererTextureHandle handle, uint32_t ulSlot)
+bool VulkanDevice::SetTexture(RendererTextureHandle handle, uint32_t ulSlot, RendererTextureFilter eFilter,
+	RendererTextureAddressMode eAddressMode)
 {
 	const int index = FindTexture(handle);
 	if (!m_frameOpen || m_boundPipeline < 0 || index < 0 || ulSlot >= RENDERER_TEXTURE_SLOT_COUNT ||
+		(eFilter != RENDERER_TEXTURE_FILTER_POINT && eFilter != RENDERER_TEXTURE_FILTER_LINEAR) ||
+		(eAddressMode != RENDERER_TEXTURE_ADDRESS_WRAP && eAddressMode != RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 		(m_textures[index].renderTarget && !m_textures[index].initialized)) return false;
 	if (index == m_activeRenderTarget) return false;
 	m_boundTextures[ulSlot] = index;
+	m_boundSamplers[ulSlot] = static_cast<uint32_t>(eFilter) * 2 + static_cast<uint32_t>(eAddressMode);
 	return true;
 }
 
@@ -984,7 +1004,7 @@ bool VulkanDevice::BindDrawResources()
 	for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot)
 	{
 		VkDescriptorImageInfo imageInfo = {};
-		imageInfo.sampler = m_textureSampler;
+		imageInfo.sampler = m_textureSamplers[m_boundSamplers[slot]];
 		const int textureIndex = m_boundTextures[slot] >= 0 ? m_boundTextures[slot] :
 			static_cast<int>(m_fallbackTexture.ulIndex);
 		imageInfo.imageView = m_textures[textureIndex].view;
@@ -1045,7 +1065,7 @@ bool VulkanDevice::CreateTexture(const RendererTextureCreateInfo& createInfo, Re
 	pHandle->ulIndex = static_cast<uint32_t>(-1);
 	pHandle->ulGeneration = 0;
 	pHandle->eBackend = RENDERER_BACKEND_NONE;
-	if (m_device == VK_NULL_HANDLE || m_commandPool == VK_NULL_HANDLE || m_textureSampler == VK_NULL_HANDLE ||
+	if (m_device == VK_NULL_HANDLE || m_commandPool == VK_NULL_HANDLE || m_textureSamplers[2] == VK_NULL_HANDLE ||
 		m_frameOpen || createInfo.ulWidth == 0 || createInfo.ulHeight == 0 || createInfo.pInitialData == NULL ||
 		createInfo.ulWidth > m_physicalDeviceProperties.limits.maxImageDimension2D ||
 		createInfo.ulHeight > m_physicalDeviceProperties.limits.maxImageDimension2D ||
@@ -1852,20 +1872,30 @@ bool VulkanDevice::CreateTextureBindingResources()
 	layoutInfo.bindingCount = RENDERER_TEXTURE_SLOT_COUNT + 1;
 	layoutInfo.pBindings = bindings;
 	if (vkCreateDescriptorSetLayout(m_device, &layoutInfo, NULL, &m_resourceSetLayout) != VK_SUCCESS) return false;
-	VkSamplerCreateInfo samplerInfo = {};
-	samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-	samplerInfo.magFilter = VK_FILTER_LINEAR;
-	samplerInfo.minFilter = VK_FILTER_LINEAR;
-	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-	samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-	samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-	samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-	samplerInfo.maxAnisotropy = 1.0f;
-	samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
-	samplerInfo.minLod = 0.0f;
-	samplerInfo.maxLod = 0.0f;
-	samplerInfo.borderColor = VK_BORDER_COLOR_INT_OPAQUE_WHITE;
-	return vkCreateSampler(m_device, &samplerInfo, NULL, &m_textureSampler) == VK_SUCCESS;
+	for (uint32_t filter = 0; filter < 2; ++filter)
+	{
+		for (uint32_t address = 0; address < 2; ++address)
+		{
+			VkSamplerCreateInfo samplerInfo = {};
+			samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+			samplerInfo.magFilter = filter == RENDERER_TEXTURE_FILTER_POINT ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+			samplerInfo.minFilter = filter == RENDERER_TEXTURE_FILTER_POINT ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+			samplerInfo.mipmapMode = filter == RENDERER_TEXTURE_FILTER_POINT ? VK_SAMPLER_MIPMAP_MODE_NEAREST : VK_SAMPLER_MIPMAP_MODE_LINEAR;
+			const VkSamplerAddressMode addressMode = address == RENDERER_TEXTURE_ADDRESS_WRAP ?
+				VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+			samplerInfo.addressModeU = addressMode;
+			samplerInfo.addressModeV = addressMode;
+			samplerInfo.addressModeW = addressMode;
+			samplerInfo.maxAnisotropy = 1.0f;
+			samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
+			samplerInfo.minLod = 0.0f;
+			samplerInfo.maxLod = 0.0f;
+			samplerInfo.borderColor = VK_BORDER_COLOR_INT_OPAQUE_WHITE;
+			const uint32_t samplerIndex = filter * 2 + address;
+			if (vkCreateSampler(m_device, &samplerInfo, NULL, &m_textureSamplers[samplerIndex]) != VK_SUCCESS) return false;
+		}
+	}
+	return true;
 }
 
 bool VulkanDevice::AllocateDrawDescriptorSet(VkDescriptorSet* pSet)
@@ -2389,9 +2419,10 @@ void VulkanDevice::DestroyTextureBindingResources()
 		m_drawDescriptorPools[frame].clear();
 		m_drawDescriptorPoolIndex[frame] = 0;
 	}
-	if (m_textureSampler != VK_NULL_HANDLE) vkDestroySampler(m_device, m_textureSampler, NULL);
+	for (uint32_t i = 0; i < 4; ++i)
+		if (m_textureSamplers[i] != VK_NULL_HANDLE) vkDestroySampler(m_device, m_textureSamplers[i], NULL);
 	if (m_resourceSetLayout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(m_device, m_resourceSetLayout, NULL);
-	m_textureSampler = VK_NULL_HANDLE;
+	std::memset(m_textureSamplers, 0, sizeof(m_textureSamplers));
 	m_resourceSetLayout = VK_NULL_HANDLE;
 }
 

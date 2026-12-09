@@ -50,7 +50,8 @@ public:
 	bool SetDefaultRenderTarget() override;
 	bool UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes) override;
 	void DestroyTexture(RendererTextureHandle handle) override;
-	bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot) override;
+	bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot, RendererTextureFilter eFilter,
+		RendererTextureAddressMode eAddressMode) override;
 
 	ID3D12Device* GetDevice() const;
 	ID3D12GraphicsCommandList* GetCommandList() const;
@@ -129,6 +130,7 @@ private:
 	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_rtvHeap;
 	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_dsvHeap;
 	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_srvHeap;
+	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_samplerHeap;
 	Microsoft::WRL::ComPtr<ID3D12CommandAllocator> m_commandAllocator[kFrameCount];
 	Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> m_commandList;
 	Microsoft::WRL::ComPtr<ID3D12Resource> m_renderTargets[kFrameCount];

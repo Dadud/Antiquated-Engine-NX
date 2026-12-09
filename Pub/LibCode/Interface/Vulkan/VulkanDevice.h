@@ -45,7 +45,8 @@ public:
 	bool SetDefaultRenderTarget() override;
 	bool UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes) override;
 	void DestroyTexture(RendererTextureHandle handle) override;
-	bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot) override;
+	bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot, RendererTextureFilter eFilter,
+		RendererTextureAddressMode eAddressMode) override;
 
 private:
 	static const unsigned int kFrameCount = 2;
@@ -158,9 +159,10 @@ private:
 	std::vector<VkDescriptorPool> m_drawDescriptorPools[kFrameCount];
 	uint32_t m_drawDescriptorPoolIndex[kFrameCount];
 	int m_boundTextures[RENDERER_TEXTURE_SLOT_COUNT];
+	uint32_t m_boundSamplers[RENDERER_TEXTURE_SLOT_COUNT];
 	int m_boundUniformBuffer;
 	RendererTextureHandle m_fallbackTexture;
-	VkSampler m_textureSampler;
+	VkSampler m_textureSamplers[4];
 	std::vector<VkImage> m_swapChainImages;
 	std::vector<VkImageView> m_swapChainImageViews;
 	std::vector<VkImage> m_depthImages;
