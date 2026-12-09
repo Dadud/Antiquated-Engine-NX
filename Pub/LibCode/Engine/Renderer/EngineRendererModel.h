@@ -94,6 +94,7 @@ public:
 };
 
 // Caches renderer-owned RGBA8 copies. Resolve new handles before BeginRenderFrame because backends may forbid resource creation mid-frame.
+// Call Shutdown and all Invalidate methods only while the backend frame is closed; both backends ignore DestroyTexture during an open frame.
 // Invalidate before an Engine handle is released/reused, or before a registered material/model is released or changes pixels.
 class EngineRendererTextureCache : public EngineRendererTextureResolver
 {
