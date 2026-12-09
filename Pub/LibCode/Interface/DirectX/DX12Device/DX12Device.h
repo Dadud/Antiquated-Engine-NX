@@ -3,6 +3,10 @@
 
 #ifdef _WIN32
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include <Windows.h>
 #include <d3d12.h>
 #include <dxgi1_4.h>
