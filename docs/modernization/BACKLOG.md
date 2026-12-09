@@ -97,6 +97,15 @@ Priority: **P0** blocks safe use; **P1** foundation; **P2** capability; **P3** o
 - **Dependencies:** license inventory, product latency/feature requirements. **Estimate:** 4–8 weeks.
 - **Acceptance:** Windows/Linux playback/capture tests, device loss/reconnect, voice codec quality/latency benchmarks.
 
+### M2-07: Build the cross-platform showcase game workflow
+- **Current:** `00_HelloWorld` demonstrates only the legacy Interface window/frame loop; `02_BasicEngine` renders a legacy ATM model through the existing Engine; `03_ArcadeGameSample` is an unfinished placeholder excluded from `Samples.sln`. There is no project template or modern app path that covers the selected create-to-run workflow.
+- **Change:** create a new small 3D game as the acceptance app. It must start from a reusable project template, build a scene, add assets and input, then package and run. Keep it separate from shipped games and preserve ATM v2 reading. AI/MCP creation tools remain separate optional tools, outside this game flow.
+- **Renderer/build strategy:** use the shared renderer layer where its feature set is sufficient and native backends where required. Keep CMake and Visual Studio builds first-class with matching target coverage.
+- **Sequencing:** begin the project/template and workflow contract alongside portable-core and platform-service work; do not make dependency-provenance completion a prerequisite for isolated workflow prototyping. Integrate asset, renderer and platform work as those interfaces become available. Deliver support for the full selected matrix together, with platform-specific evidence gathered throughout.
+- **Target matrix:** Windows x64/ARM64, Linux x64/ARM64, SteamOS/handheld PCs, macOS Intel/Apple Silicon, Android, iOS/iPadOS, WebAssembly WebGPU with WebGL 2 fallback where practical, and headless Windows/Linux dedicated-server builds.
+- **Dependencies:** M2-01/02 establish project/build and host services; M2-04 establishes renderer contracts; M2-05 informs modern interchange. Platform packages and device/browser validation follow M3-01/02/03. **Estimate:** 8–14 weeks for the initial project workflow, excluding the full coordinated platform matrix.
+- **Acceptance:** from a clean checkout, create the game from the template, edit/load its scene, add and resolve an asset, exercise keyboard/controller input, build and package with both build systems, and launch the package. The coordinated release gate additionally requires automated smoke plus real device/browser evidence on every selected target; no target is claimed based on utility-library builds alone.
+
 ## P3 — Product-dependent
 
 ### M3-01: Android arm64 then x86_64
