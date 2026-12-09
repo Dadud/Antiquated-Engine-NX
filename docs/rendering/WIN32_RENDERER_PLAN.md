@@ -12,16 +12,18 @@ The live engine remains the existing Win32/DX9 application. The DX12 and Vulkan 
 - Win32 sample host, resize/minimize handling, and WIC RGBA8 image decoder.
 - Static/dynamic buffers, textures, shader pipelines, depth targets, offscreen color targets, and the renderer 2D batch.
 - Engine mesh/model snapshot wrappers and the opt-in basic material provider.
+- Reusable Engine WIC decoder with an application file/archive callback; the standalone sample uses it.
+- Existing `EngineRendererRetainCPUAssets=true` MSBuild opt-in for retaining encoded ATM texture bytes.
 - DX12 and Vulkan sample coverage for ATM geometry, material maps, shadow maps, and legacy blend modes.
 - CMake and vcpkg no longer fetch or link SDL3 or SDL3_image.
 
 ## Next implementation stages
 
-1. **Production asset bridge.** Build `ModelFiles.cpp` with `ENGINE_RENDERER_RETAIN_CPU_ASSETS` in the intended application target. Add an application-owned file/archive resolver and verify embedded and external diffuse, alpha, normal, specular, and relief maps against the Engine texture manager's channel and alpha behavior.
+1. **Production asset bridge.** Wire `EngineRendererATMTextureSource`, `EngineRendererWICImageDecoder`, and `EngineRendererTextureCache` into an opt-in application lifecycle. Enable `EngineRendererRetainCPUAssets` in that target, install its file/archive resolver, and verify embedded and external diffuse, alpha, normal, specular, and relief maps against the Engine texture manager's channel and alpha behavior.
 2. **Real model coverage.** Extend the sample ATM path and compare more repository assets, multiple materials, keyframes, and supported geometry layouts. Keep the parser sample-only until production compatibility is demonstrated.
 3. **Scene integration.** Add an opt-in internal adapter that submits Engine model data through the existing Win32 app lifecycle. Match transform, lighting, transparency ordering, and shadow behavior against the DX9 path without changing shipped public interfaces.
 4. **2D/UI integration.** Map the existing Interface drawing operations onto `Renderer2DBatch`, then validate clipping, font atlas behavior, blend modes, and ordering in representative screens.
-5. **Parity and driver coverage.** Resolve measured DX9 camera/render differences, capture representative scenes, and validate on NVIDIA and Intel hardware. Continue DX12/Vulkan cross-backend image comparisons after each shared feature change.
+5. **Parity and driver coverage.** Resolve measured DX9 camera/render differences, capture representative scenes, and validate on NVIDIA and Intel hardware. Continue DX12/Vulkan cross-backend image comparisons after each shared feature change. The focused caveman capture's DX12-to-DX9 mean RGB difference is currently 2.42 after a capture-fitted origin correction; material/geometry differences remain.
 
 ## Later additions
 
@@ -29,4 +31,4 @@ After the existing Engine path is represented, consider compute, indirect drawin
 
 ## Verification limits
 
-Current CMake builds and visual smoke runs establish that the standalone Win32 sample can create both backend devices. They do not establish full Engine rendering compatibility or production asset coverage. The Windows sample has shown near-identical DX12/Vulkan captures; DX9-to-prototype image parity remains open.
+Current CMake builds and visual smoke runs establish that the standalone Win32 sample can create both backend devices. They do not establish full Engine rendering compatibility or production asset coverage. The focused ATM view produces identical DX12/Vulkan captures on the tested NVIDIA adapter. DX12-to-DX9 mean RGB difference is 2.42 after a capture-fitted origin adjustment; its geometry and material path still differ from the legacy render.

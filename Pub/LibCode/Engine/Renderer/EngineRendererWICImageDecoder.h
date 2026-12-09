@@ -1,14 +1,14 @@
-#ifndef RENDERER_SAMPLE_WIC_IMAGE_DECODER_H
-#define RENDERER_SAMPLE_WIC_IMAGE_DECODER_H
+#ifndef ENGINE_RENDERER_WIC_IMAGE_DECODER_H
+#define ENGINE_RENDERER_WIC_IMAGE_DECODER_H
 
-#include "../Pub/LibCode/Engine/Renderer/EngineRendererModel.h"
+#include "EngineRendererModel.h"
 
-class RendererSampleWICImageDecoder : public EngineRendererImageDecoder
+class EngineRendererWICImageDecoder : public EngineRendererImageDecoder
 {
 public:
 	typedef bool (*FileReadCallback)(void* pContext, const char* szFilename, std::vector<unsigned char>* pFileData);
 
-	RendererSampleWICImageDecoder();
+	EngineRendererWICImageDecoder();
 	void SetFileReadCallback(FileReadCallback pCallback, void* pContext);
 	bool DecodeRGBA8(const byte* pbEncodedData, uint32_t ulEncodedSize, const char* szFilename,
 		uint32_t* pulWidth, uint32_t* pulHeight, std::vector<unsigned char>* pPixels);
@@ -18,4 +18,4 @@ private:
 	void* m_pFileReadContext;
 };
 
-#endif // RENDERER_SAMPLE_WIC_IMAGE_DECODER_H
+#endif // ENGINE_RENDERER_WIC_IMAGE_DECODER_H

@@ -145,7 +145,7 @@ add_executable(RendererBackendSample
 	../Engine/EngineMesh.cpp
 	../Engine/Renderer/EngineRendererMesh.cpp
 	../Engine/Renderer/EngineRendererModel.cpp
-	../../../Samples/RendererSampleWICImageDecoder.cpp
+	../Engine/Renderer/EngineRendererWICImageDecoder.cpp
 )
 target_link_libraries(RendererBackendSample PRIVATE AntiquatedRendererBackend ZLIB::ZLIB windowscodecs ole32 user32 gdi32)
 add_dependencies(RendererBackendSample RendererBackendSampleShaders)

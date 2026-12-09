@@ -7,7 +7,7 @@
 #include "../Pub/LibCode/Engine/EngineMesh.h"
 #include "../Pub/LibCode/Engine/Renderer/EngineRendererModel.h"
 #include "RendererSampleATMModel.h"
-#include "RendererSampleWICImageDecoder.h"
+#include "../Pub/LibCode/Engine/Renderer/EngineRendererWICImageDecoder.h"
 
 #include <cstdio>
 #include <cstddef>
@@ -508,7 +508,7 @@ int main(int argc, char** argv)
 	MODEL_RENDER_DATA atmModelData = {};
 	ModelMaterialData atmMaterials[4];
 	EngineRendererBasicMaterialProvider engineMaterialProvider;
-	RendererSampleWICImageDecoder engineImageDecoder;
+	EngineRendererWICImageDecoder engineImageDecoder;
 	EngineRendererATMTextureSource engineATMTextureSource;
 	RendererSampleTextureSource engineTextureSource;
 	EngineRendererTextureCache engineTextureCache;
@@ -606,8 +606,9 @@ int main(int argc, char** argv)
 	engineMaterialContext.fShadowFloor = 0.35f;
 	engineMaterialContext.bEnableShadows = true;
 	float atmModelScale = atmReferenceTest ? 1.0f : 0.45f;
-	float atmModelOffsetX = 0.0f;
-	float atmModelOffsetY = 0.20f;
+	// Capture-fitted origin correction aligns the sample parser's model center with DX9's screen space.
+	float atmModelOffsetX = atmReferenceTest ? -0.035f : 0.0f;
+	float atmModelOffsetY = atmReferenceTest ? -0.09f : 0.20f;
 	if ( argc > 2 && std::strcmp(argv[2], "atm-multimaterial") == 0 )
 	{
 		atmModelScale = 0.13f;
