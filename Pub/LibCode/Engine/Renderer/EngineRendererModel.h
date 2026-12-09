@@ -19,8 +19,9 @@ struct EngineRendererBasicMaterialConstants
 	float padding[3];
 };
 
-// Builds the matching EngineModelBasic.hlsl uniform block from current Engine transforms and caller-owned lighting.
-bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, const ENGINEMATRIX* pNormalTransform,
+// Packs caller-owned transforms/lighting and material data into the EngineModelBasic.hlsl uniform block.
+bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, const ENGINEMATRIX* pWorld,
+	const ENGINEMATRIX* pNormalTransform, const ENGINEMATRIX* pView, const ENGINEMATRIX* pProjection,
 	const float* pfAmbient, const float* pfLightDirection, const float* pfLightColor, float fAlphaCutoff,
 	EngineRendererBasicMaterialConstants* pConstants);
 

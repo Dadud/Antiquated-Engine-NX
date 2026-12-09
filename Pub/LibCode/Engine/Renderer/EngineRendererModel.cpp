@@ -4,23 +4,18 @@
 
 static_assert(sizeof(EngineRendererBasicMaterialConstants) == 336, "EngineModelBasic.hlsl constant layout changed");
 
-bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, const ENGINEMATRIX* pNormalTransform,
+bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, const ENGINEMATRIX* pWorld,
+	const ENGINEMATRIX* pNormalTransform, const ENGINEMATRIX* pView, const ENGINEMATRIX* pProjection,
 	const float* pfAmbient, const float* pfLightDirection, const float* pfLightColor, float fAlphaCutoff,
 	EngineRendererBasicMaterialConstants* pConstants)
 {
-	if (pMaterial == NULL || pNormalTransform == NULL || pfAmbient == NULL || pfLightDirection == NULL ||
-		pfLightColor == NULL || pConstants == NULL) return false;
-	ENGINEMATRIX world;
-	ENGINEMATRIX view;
-	ENGINEMATRIX projection;
-	EngineGetWorldMatrix(&world);
-	EngineGetViewMatrix(&view);
-	EngineGetProjectionMatrix(&projection);
+	if (pMaterial == NULL || pWorld == NULL || pNormalTransform == NULL || pView == NULL || pProjection == NULL ||
+		pfAmbient == NULL || pfLightDirection == NULL || pfLightColor == NULL || pConstants == NULL) return false;
 	std::memset(pConstants, 0, sizeof(*pConstants));
-	std::memcpy(pConstants->world, &world, sizeof(world));
+	std::memcpy(pConstants->world, pWorld, sizeof(*pWorld));
 	std::memcpy(pConstants->normalTransform, pNormalTransform, sizeof(*pNormalTransform));
-	std::memcpy(pConstants->view, &view, sizeof(view));
-	std::memcpy(pConstants->projection, &projection, sizeof(projection));
+	std::memcpy(pConstants->view, pView, sizeof(*pView));
+	std::memcpy(pConstants->projection, pProjection, sizeof(*pProjection));
 	const MATERIAL_COLOUR diffuse = pMaterial->GetColour(ModelMaterialData::DIFFUSE);
 	pConstants->diffuse[0] = diffuse.fRed;
 	pConstants->diffuse[1] = diffuse.fGreen;
