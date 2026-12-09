@@ -239,9 +239,10 @@ for the SDL3 whole-engine prerequisites and integration sequence.
 `Engine/Renderer/EngineModelBasic.hlsl` defines a first static-mesh shader variant and compiles for DXIL and SPIR-V
 through the renderer CMake target. `EngineRendererBuildBasicMaterialConstants` packs explicit caller-supplied
 transforms, lighting, and material diffuse color without reading D3D9 state. `EngineRendererBasicMaterialProvider`
-adds opaque/alpha/additive pipelines and delegates Engine texture conversion to an injected resolver; it skips shadow
-passes and rejects unsupported legacy blend modes. The renderer sample exercises the shader with synthetic vertices
-that match the Engine mesh layout on Vulkan and DX12, but no actual `EngineMesh` has been submitted through it yet.
+adds opaque/alpha/additive pipelines and opaque-only depth shadow casters, and delegates Engine texture conversion to
+an injected resolver; it skips unsupported shadow materials and rejects unsupported legacy blend modes. The renderer
+sample exercises the base shader with synthetic vertices that match the Engine mesh layout on Vulkan and DX12, but no
+actual `EngineMesh` has been submitted through it yet.
 
 
 Known quirks / gotchas

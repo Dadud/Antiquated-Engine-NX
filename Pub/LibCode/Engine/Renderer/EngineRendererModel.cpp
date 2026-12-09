@@ -2,20 +2,22 @@
 
 #include <cstring>
 
-static_assert(sizeof(EngineRendererBasicMaterialConstants) == 336, "EngineModelBasic.hlsl constant layout changed");
+static_assert(sizeof(EngineRendererBasicMaterialConstants) == 400, "EngineModelBasic.hlsl constant layout changed");
 
 bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, const ENGINEMATRIX* pWorld,
 	const ENGINEMATRIX* pNormalTransform, const ENGINEMATRIX* pView, const ENGINEMATRIX* pProjection,
+	const ENGINEMATRIX* pLightViewProjection,
 	const float* pfAmbient, const float* pfLightDirection, const float* pfLightColor, float fAlphaCutoff,
 	EngineRendererBasicMaterialConstants* pConstants)
 {
-	if (pMaterial == NULL || pWorld == NULL || pNormalTransform == NULL || pView == NULL || pProjection == NULL ||
+	if (pMaterial == NULL || pWorld == NULL || pNormalTransform == NULL || pView == NULL || pProjection == NULL || pLightViewProjection == NULL ||
 		pfAmbient == NULL || pfLightDirection == NULL || pfLightColor == NULL || pConstants == NULL) return false;
 	std::memset(pConstants, 0, sizeof(*pConstants));
 	std::memcpy(pConstants->world, pWorld, sizeof(*pWorld));
 	std::memcpy(pConstants->normalTransform, pNormalTransform, sizeof(*pNormalTransform));
 	std::memcpy(pConstants->view, pView, sizeof(*pView));
 	std::memcpy(pConstants->projection, pProjection, sizeof(*pProjection));
+	std::memcpy(pConstants->lightViewProjection, pLightViewProjection, sizeof(*pLightViewProjection));
 	const MATERIAL_COLOUR diffuse = pMaterial->GetColour(ModelMaterialData::DIFFUSE);
 	pConstants->diffuse[0] = diffuse.fRed;
 	pConstants->diffuse[1] = diffuse.fGreen;
@@ -43,12 +45,14 @@ EngineRendererBasicMaterialProvider::~EngineRendererBasicMaterialProvider()
 }
 
 bool EngineRendererBasicMaterialProvider::Initialise(IRendererBackend* pRenderer, const void* pVertexShader,
-	uint64_t ullVertexShaderSizeBytes, const void* pPixelShader, uint64_t ullPixelShaderSizeBytes,
+	uint64_t ullVertexShaderSizeBytes, const void* pShadowVertexShader, uint64_t ullShadowVertexShaderSizeBytes,
+	const void* pPixelShader, uint64_t ullPixelShaderSizeBytes,
 	EngineRendererTextureResolver* pTextureResolver)
 {
 	Shutdown();
 	if (pRenderer == NULL || pVertexShader == NULL || ullVertexShaderSizeBytes == 0 || pPixelShader == NULL ||
-		ullPixelShaderSizeBytes == 0 || pTextureResolver == NULL) return false;
+		ullPixelShaderSizeBytes == 0 || pShadowVertexShader == NULL || ullShadowVertexShaderSizeBytes == 0 ||
+		pTextureResolver == NULL) return false;
 	m_pRenderer = pRenderer;
 	m_pTextureResolver = pTextureResolver;
 	const unsigned char whitePixel[4] = { 255, 255, 255, 255 };
@@ -96,6 +100,24 @@ bool EngineRendererBasicMaterialProvider::Initialise(IRendererBackend* pRenderer
 			}
 		}
 	}
+	for (uint32_t cull = 0; cull < 2; ++cull)
+	{
+		RendererGraphicsPipelineCreateInfo pipelineInfo = {};
+		pipelineInfo.pVertexShader = pShadowVertexShader;
+		pipelineInfo.ullVertexShaderSizeBytes = ullShadowVertexShaderSizeBytes;
+		pipelineInfo.pVertexAttributes = attributes;
+		pipelineInfo.ulVertexAttributeCount = 5;
+		pipelineInfo.ulVertexStrideBytes = EngineRendererMesh::GetVertexStrideBytes();
+		pipelineInfo.eTopology = RENDERER_TOPOLOGY_TRIANGLE_LIST;
+		pipelineInfo.ulDepthFlags = RENDERER_DEPTH_TEST | RENDERER_DEPTH_WRITE;
+		pipelineInfo.bDepthOnly = 1;
+		pipelineInfo.eCullMode = cull == 0 ? RENDERER_CULL_BACK : RENDERER_CULL_NONE;
+		if (!m_pRenderer->CreateGraphicsPipeline(pipelineInfo, &m_axPipelines[6 + cull]))
+		{
+			Shutdown();
+			return false;
+		}
+	}
 	return true;
 }
 
@@ -103,7 +125,7 @@ void EngineRendererBasicMaterialProvider::Shutdown()
 {
 	if (m_pRenderer != NULL)
 	{
-		for (uint32_t i = 0; i < 6; ++i)
+		for (uint32_t i = 0; i < 8; ++i)
 		{
 			if (m_axPipelines[i].ulGeneration != 0) m_pRenderer->DestroyGraphicsPipeline(m_axPipelines[i]);
 			std::memset(&m_axPipelines[i], 0, sizeof(m_axPipelines[i]));
@@ -124,12 +146,18 @@ bool EngineRendererBasicMaterialProvider::ResolvePipeline(MODEL_RENDER_DATA* pMo
 	(void)ulMaterialId;
 	if (pPipeline == NULL || pbSkip == NULL || m_pRenderer == NULL) return false;
 	*pbSkip = false;
+	if (pMaterial == NULL) return false;
 	if (bShadowPass)
 	{
-		*pbSkip = true;
-		return true;
+		if (pMaterial->IsActiveGlass() || pMaterial->GetBlendType() != ModelMaterialData::NONE)
+		{
+			*pbSkip = true;
+			return true;
+		}
+		const uint32_t cull = pMaterial->IsDoubledSided() ? 1 : 0;
+		*pPipeline = m_axPipelines[6 + cull];
+		return pPipeline->ulGeneration != 0;
 	}
-	if (pMaterial == NULL) return false;
 	uint32_t blend = 0;
 	switch (pMaterial->GetBlendType())
 	{
@@ -162,13 +190,14 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 		static_cast<const EngineRendererBasicMaterialDrawContext*>(pDrawContext);
 	EngineRendererBasicMaterialConstants constants = {};
 	if (!EngineRendererBuildBasicMaterialConstants(pMaterial, pContext->pWorld, pContext->pNormalTransform,
-		pContext->pView, pContext->pProjection, pContext->pfAmbient, pContext->pfLightDirection,
+		pContext->pView, pContext->pProjection, pContext->pLightViewProjection, pContext->pfAmbient, pContext->pfLightDirection,
 		pContext->pfLightColor, pContext->fAlphaCutoff, &constants)) return false;
+	if (!m_pRenderer->UpdateBuffer(m_xConstantsBuffer, 0, &constants, sizeof(constants)) ||
+		!m_pRenderer->SetUniformBuffer(m_xConstantsBuffer)) return false;
+	if (pContext->bShadowPass) return true;
 	RendererTextureHandle texture = m_xWhiteTexture;
 	const TEXTURE_HANDLE engineTexture = pMaterial->GetTexture(DIFFUSEMAP);
 	if (engineTexture != NOTFOUND && !m_pTextureResolver->ResolveTexture(engineTexture, &texture)) return false;
-	if (!m_pRenderer->UpdateBuffer(m_xConstantsBuffer, 0, &constants, sizeof(constants)) ||
-		!m_pRenderer->SetUniformBuffer(m_xConstantsBuffer)) return false;
 	for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot)
 		if (!m_pRenderer->SetTexture(texture, slot, RENDERER_TEXTURE_FILTER_LINEAR, RENDERER_TEXTURE_ADDRESS_WRAP)) return false;
 	return true;

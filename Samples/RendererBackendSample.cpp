@@ -36,6 +36,7 @@ struct SampleEngineBasicConstants
 	float normalTransform[16];
 	float view[16];
 	float projection[16];
+	float lightViewProjection[16];
 	float diffuse[4];
 	float ambient[4];
 	float lightDirection[4];
@@ -44,7 +45,7 @@ struct SampleEngineBasicConstants
 	float padding[3];
 };
 
-static_assert(sizeof(SampleEngineBasicConstants) == 336, "EngineModelBasic.hlsl constant layout changed");
+static_assert(sizeof(SampleEngineBasicConstants) == 400, "EngineModelBasic.hlsl constant layout changed");
 
 static bool LoadFile(const char* pPath, std::vector<unsigned char>* pBytes)
 {
@@ -321,6 +322,7 @@ int main(int argc, char** argv)
 		engineModelConstants.normalTransform[i * 4 + i] = 1.0f;
 		engineModelConstants.view[i * 4 + i] = 1.0f;
 		engineModelConstants.projection[i * 4 + i] = 1.0f;
+		engineModelConstants.lightViewProjection[i * 4 + i] = 1.0f;
 	}
 	engineModelConstants.diffuse[0] = engineModelConstants.diffuse[1] = engineModelConstants.diffuse[2] = engineModelConstants.diffuse[3] = 1.0f;
 	engineModelConstants.ambient[0] = engineModelConstants.ambient[1] = engineModelConstants.ambient[2] = 0.25f;

@@ -21,6 +21,7 @@ struct EngineModelBasicConstants
 	float4x4 normalTransform;
 	float4x4 view;
 	float4x4 projection;
+	float4x4 lightViewProjection;
 	float4 diffuse;
 	float4 ambient;
 	float4 lightDirection;
@@ -59,6 +60,24 @@ EngineModelVertexOutput VSMain(EngineModelVertexInput input)
 	output.normal = normalize(worldNormal);
 	output.color = input.color * modelConstants.diffuse;
 	output.uv = input.uv;
+	return output;
+}
+
+struct EngineModelShadowVertexOutput
+{
+	float4 position : SV_Position;
+};
+
+EngineModelShadowVertexOutput ShadowVS(EngineModelVertexInput input)
+{
+	EngineModelShadowVertexOutput output;
+#if defined(RENDERER_VULKAN)
+	float4 worldPosition = mul(modelConstants.world, float4(input.position, 1.0));
+	output.position = mul(modelConstants.lightViewProjection, worldPosition);
+#else
+	float4 worldPosition = mul(float4(input.position, 1.0), modelConstants.world);
+	output.position = mul(worldPosition, modelConstants.lightViewProjection);
+#endif
 	return output;
 }
 
