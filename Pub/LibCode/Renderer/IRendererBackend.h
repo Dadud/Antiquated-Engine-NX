@@ -169,7 +169,7 @@ struct RendererTextureCreateInfo
 	const void* pInitialData;
 };
 
-// Render targets are RGBA8 color textures paired with a backend-owned depth attachment.
+// Render targets use the backend's surface-compatible color format and a backend-owned depth attachment.
 // Their color handle can be sampled after switching away from the target.
 struct RendererRenderTargetCreateInfo
 {
@@ -196,7 +196,7 @@ public:
 	virtual bool BeginRenderFrame(float red, float green, float blue, float alpha) = 0;
 	virtual bool EndRenderFrame() = 0;
 	virtual bool ResizeRenderSurface(uint32_t width, uint32_t height) = 0;
-	// Clips the rectangle to the active render surface. Call during an open frame.
+	// Clips the rectangle to the active render surface or target. Call during an open frame.
 	virtual bool SetScissorRect(const RendererScissorRect& rect) = 0;
 	virtual RendererCapabilities GetCapabilities() const = 0;
 	virtual bool CreateBuffer(const RendererBufferCreateInfo& createInfo, RendererBufferHandle* pHandle) = 0;
@@ -221,13 +221,14 @@ public:
 	virtual bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) = 0;
 	virtual bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) = 0;
 	virtual bool CreateRenderTarget(const RendererRenderTargetCreateInfo& createInfo, RendererTextureHandle* pHandle) { (void)createInfo; (void)pHandle; return false; }
-	// Call only during an open frame. The target is cleared when selected. The default surface is selected at frame start.
+	// Call only during an open frame. The target is cleared when selected. Restoring the default surface preserves its frame-start contents.
 	virtual bool SetRenderTarget(RendererTextureHandle handle, float red, float green, float blue, float alpha) { (void)handle; (void)red; (void)green; (void)blue; (void)alpha; return false; }
+	// Switches back to the default surface without clearing it.
 	virtual bool SetDefaultRenderTarget() { return false; }
 	// Replaces a texture's full RGBA8 image outside a render frame. Dimensions stay unchanged; updates may wait for GPU work.
 	virtual bool UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes) = 0;
 	virtual void DestroyTexture(RendererTextureHandle handle) = 0;
-	// Selects the texture for this slot on subsequent draws until the frame ends or the pipeline changes.
+	// Selects the texture for this slot on subsequent draws until the frame ends or the pipeline changes. A render target must have been rendered and left active first.
 	virtual bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot) = 0;
 	virtual bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) = 0;
 	virtual bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) = 0;

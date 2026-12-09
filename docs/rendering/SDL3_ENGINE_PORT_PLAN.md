@@ -71,16 +71,16 @@ The seam now exposes seven independently bound texture slots, including the exis
 
 The SDL3 host, platform services, and legacy renderer bridge are separate workstreams from completing the low-level Vulkan/DX12 renderer seam. Keep them parked until the renderer seam has the resource and pass behavior required by the first consumer. The audit above remains the source of truth for the whole-engine SDL3 port; this section narrows the next renderer work.
 
-### Next: offscreen color/depth targets
+### Offscreen color/depth targets (implemented; verification pending)
 
-`RENDERER_CAPABILITY_RENDER_TARGETS` exists. The internal API now has additive target creation and selection calls, and DX12 implements RGBA8 color targets with depth attachments, target switching, sampling after switching away, and feedback rejection. Vulkan still needs to implement those calls; it must not advertise the capability until it does. The target's color image is sampleable through the existing texture slots after it is no longer active. Destroying a target must invalidate its texture handle and wait for or otherwise safely retire GPU use.
+`RENDERER_CAPABILITY_RENDER_TARGETS` exists. The internal API has additive target creation and selection calls. DX12 implements RGBA8 color targets with depth attachments, target switching, sampling after switching away, and feedback rejection. Vulkan implements format-compatible color/depth targets and render-pass switching that preserves the window image for compositing. Both backends advertise the capability only when their target path is initialized. Target color is sampleable through existing texture slots after it is no longer active. Destroying a target invalidates its texture handle and waits for GPU use to retire.
 
 Backend completion criteria:
 
-- DX12 allocates target RTV/DSV descriptors without overlapping swapchain descriptors, creates color resources with render-target and shader-resource usage, transitions color resources between render-target and pixel-shader-resource states, and restores the swapchain viewport/scissor and depth attachment when switching back. Build and runtime verification remain outstanding.
-- Vulkan creates format-compatible color/depth images and framebuffers, transitions target color images between color-attachment and shader-read layouts, and preserves the current window color when returning from an offscreen pass. Render passes used by the default surface and targets must remain compatible with the existing graphics pipelines.
+- DX12 allocates target RTV/DSV descriptors without overlapping swapchain descriptors, creates color resources with render-target and shader-resource usage, transitions color resources between render-target and pixel-shader-resource states, and restores the swapchain viewport/scissor and depth attachment when switching back.
+- Vulkan creates format-compatible color/depth images and framebuffers, transitions target color images between color-attachment and shader-read layouts, and preserves the current window color when returning from an offscreen pass. Its clear, load, and target render passes remain compatible with the existing graphics pipelines.
 - Both backends reject target creation at zero or unsupported dimensions, reject invalid/stale/backend-mismatched handles, clip scissor rectangles to the selected target dimensions, and report the render-target capability only after the path is implemented.
-- The sample renders into a small target, switches back to the surface, samples the target, then presents. The SDL3 Interface work should use this behavior for post effects and shadow maps rather than inventing a second target model.
+- The sample now renders into a small target, switches back to the surface, samples the target, then presents. The SDL3 Interface work should use this behavior for post effects rather than inventing a second target model. Build and runtime verification are still required.
 
 ### Then: configurable sampling and synchronization
 
@@ -88,7 +88,7 @@ The current texture sampling contract is fixed to linear filtering with repeat a
 
 ### After the seam: SDL3 application and legacy rendering
 
-Once targets are available, resume the SDL3 host spike and Interface 2D path in the order above. Do not treat this renderer milestone as whole-engine SDL3 support: platform event translation, engine build selection, direct D3D9 call sites, Engine mesh/material parity, shadows, and CodeUtil OS services remain separate planned work.
+With low-level targets implemented, the SDL3 host spike and Interface 2D path are the next integration workstreams in the order above. Do not treat this renderer milestone as whole-engine SDL3 support: platform event translation, engine build selection, direct D3D9 call sites, Engine mesh/material parity, shadows, and CodeUtil OS services remain separate planned work.
 
 ## SDL3 API references
 
@@ -102,5 +102,5 @@ Once targets are available, resume the SDL3 host spike and Interface 2D path in 
 
 - No SDL3 implementation of `Platform.h`, no SDL3 event translation for engine input, no SDL3-owned application loop, and no build target for Engine/Interface/GameCommon on SDL3.
 - No old Interface/Engine rendering adapter; the triangle sample proves only the internal seam's basic draw path.
-- The seam now binds up to seven textures per draw and one uniform buffer (`b1` on DX12, set 0/binding 7 on Vulkan), limited to 64 KiB. Dynamic vertex, index, and uniform buffers have one writable copy per in-flight frame; frame-local updates/maps use the active copy, and outside-frame updates refresh all copies safely. RGBA8 textures support full-image updates outside an active render frame at their original dimensions. Scissor rectangles clip to the render surface on both backends. Vulkan records a descriptor set snapshot per draw and recycles pools after the frame fence. The seam still lacks configurable samplers, render targets, compute, and shadows.
+- The seam now binds up to seven textures per draw and one uniform buffer (`b1` on DX12, set 0/binding 7 on Vulkan), limited to 64 KiB. Dynamic vertex, index, and uniform buffers have one writable copy per in-flight frame; frame-local updates/maps use the active copy, and outside-frame updates refresh all copies safely. RGBA8 textures support full-image updates outside an active render frame at their original dimensions. Scissor rectangles clip to the active surface or target on both backends. Both backends support offscreen color/depth targets, target switching, and sampling after switching away. Vulkan records a descriptor set snapshot per draw and recycles pools after the frame fence. The seam still lacks configurable samplers, compute, sampleable depth, and shadows.
 - No end-to-end build or runtime evidence from this environment; CMake, DXC, and MSBuild are unavailable here.

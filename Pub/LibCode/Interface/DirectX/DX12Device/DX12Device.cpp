@@ -698,6 +698,7 @@ bool DX12Device::CreateTexture(const RendererTextureCreateInfo& createInfo, Rend
 	slot.ulHeight = createInfo.ulHeight;
 	slot.eState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 	slot.bRenderTarget = false;
+	slot.bInitialized = true;
 	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
 	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -766,6 +767,7 @@ bool DX12Device::CreateRenderTarget(const RendererRenderTargetCreateInfo& create
 	texture.ulHeight = createInfo.ulHeight;
 	texture.eState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 	texture.bRenderTarget = true;
+	texture.bInitialized = false;
 	D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
 	srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	srv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -838,6 +840,7 @@ bool DX12Device::SetDefaultRenderTarget()
 		barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 		m_commandList->ResourceBarrier(1, &barrier);
 		target.eState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+		target.bInitialized = true;
 		m_activeRenderTarget = -1;
 	}
 	D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_rtvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -947,6 +950,7 @@ void DX12Device::DestroyTexture(RendererTextureHandle handle)
 	texture.ulWidth = 0;
 	texture.ulHeight = 0;
 	texture.bRenderTarget = false;
+	texture.bInitialized = false;
 	++texture.ulGeneration;
 	if (texture.ulGeneration == 0) texture.ulGeneration = 1;
 }
@@ -954,7 +958,8 @@ void DX12Device::DestroyTexture(RendererTextureHandle handle)
 bool DX12Device::SetTexture(RendererTextureHandle handle, uint32_t ulSlot)
 {
 	const int index = FindTexture(handle);
-	if (!m_frameOpen || m_boundPipeline < 0 || index < 0 || ulSlot >= RENDERER_TEXTURE_SLOT_COUNT) return false;
+	if (!m_frameOpen || m_boundPipeline < 0 || index < 0 || ulSlot >= RENDERER_TEXTURE_SLOT_COUNT ||
+		(m_textures[index].bRenderTarget && !m_textures[index].bInitialized)) return false;
 	if (index == m_activeRenderTarget) return false;
 	ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get() };
 	m_commandList->SetDescriptorHeaps(1, heaps);
@@ -1346,6 +1351,7 @@ void DX12Device::ReleaseTextures()
 		m_textures[i].ulWidth = 0;
 		m_textures[i].ulHeight = 0;
 		m_textures[i].bRenderTarget = false;
+		m_textures[i].bInitialized = false;
 		++m_textures[i].ulGeneration;
 		if (m_textures[i].ulGeneration == 0) m_textures[i].ulGeneration = 1;
 	}

@@ -150,6 +150,7 @@ int main(int argc, char** argv)
 	RendererBufferHandle indexBuffer = {};
 	RendererBufferHandle uniformBuffer = {};
 	RendererTextureHandle textures[RENDERER_TEXTURE_SLOT_COUNT] = {};
+	RendererTextureHandle renderTarget = {};
 	RendererPipelineHandle pipeline = {};
 	bool resourcesReady = LoadFile(vertexShaderPath, &vertexShader) && LoadFile(pixelShaderPath, &pixelShader);
 	RendererBufferCreateInfo bufferInfo = {};
@@ -178,6 +179,10 @@ int main(int argc, char** argv)
 		textureInfo.pInitialData = pixels[i];
 		resourcesReady = resourcesReady && renderer->CreateTexture(textureInfo, &textures[i]);
 	}
+	RendererRenderTargetCreateInfo renderTargetInfo = {};
+	renderTargetInfo.ulWidth = 256;
+	renderTargetInfo.ulHeight = 256;
+	resourcesReady = resourcesReady && renderer->CreateRenderTarget(renderTargetInfo, &renderTarget);
 	const unsigned char updatedReliefPixels[16] = {
 		150, 160, 170, 255, 170, 180, 190, 255,
 		190, 200, 210, 255, 210, 220, 230, 255
@@ -210,6 +215,7 @@ int main(int argc, char** argv)
 	{
 		std::fprintf(stderr, "Renderer sample resource setup failed.\n");
 		renderer->DestroyGraphicsPipeline(pipeline);
+		renderer->DestroyTexture(renderTarget);
 		for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) renderer->DestroyTexture(textures[i]);
 		renderer->DestroyBuffer(uniformBuffer);
 		renderer->DestroyBuffer(indexBuffer);
@@ -244,11 +250,14 @@ int main(int argc, char** argv)
 		if (!running) break;
 		if (renderer->BeginRenderFrame(0.035f, 0.055f, 0.085f, 1.0f))
 		{
-			RendererScissorRect scissor = { 0, 0, static_cast<uint32_t>(width), static_cast<uint32_t>(height) };
+			RendererScissorRect targetScissor = { 0, 0, renderTargetInfo.ulWidth, renderTargetInfo.ulHeight };
+			RendererScissorRect surfaceScissor = { 0, 0, static_cast<uint32_t>(width), static_cast<uint32_t>(height) };
 			bool frameReady = renderer->UpdateBuffer(vertexBuffer, 0, vertices, sizeof(vertices)) &&
 				renderer->UpdateBuffer(indexBuffer, 0, indices, sizeof(indices)) &&
 				renderer->UpdateBuffer(uniformBuffer, 0, tint, sizeof(tint)) &&
-				renderer->SetScissorRect(scissor) && renderer->SetGraphicsPipeline(pipeline);
+				renderer->SetGraphicsPipeline(pipeline) &&
+				renderer->SetRenderTarget(renderTarget, 0.015f, 0.02f, 0.03f, 1.0f) &&
+				renderer->SetScissorRect(targetScissor);
 			for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
 			{
 				frameReady = frameReady && renderer->SetTexture(textures[i], i);
@@ -258,6 +267,10 @@ int main(int argc, char** argv)
 				!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
 				!renderer->SetUniformBuffer(uniformBuffer) ||
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
+				!renderer->DrawIndexed(3, 0, 0) ||
+				!renderer->SetDefaultRenderTarget() ||
+				!renderer->SetScissorRect(surfaceScissor) ||
+				!renderer->SetTexture(renderTarget, 0) ||
 				!renderer->DrawIndexed(3, 0, 0) || !renderer->EndRenderFrame())
 			{
 				std::fprintf(stderr, "Renderer frame submission failed.\n");
@@ -268,6 +281,7 @@ int main(int argc, char** argv)
 	}
 
 	renderer->DestroyGraphicsPipeline(pipeline);
+	renderer->DestroyTexture(renderTarget);
 	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) renderer->DestroyTexture(textures[i]);
 	renderer->DestroyBuffer(uniformBuffer);
 	renderer->DestroyBuffer(indexBuffer);

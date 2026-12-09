@@ -102,6 +102,7 @@ private:
 		uint32_t ulGeneration;
 		D3D12_RESOURCE_STATES eState;
 		bool bRenderTarget;
+		bool bInitialized;
 	};
 
 	HWND m_hWindow;

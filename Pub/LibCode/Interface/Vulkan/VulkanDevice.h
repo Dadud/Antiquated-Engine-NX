@@ -40,6 +40,9 @@ public:
 	bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) override;
 	bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) override;
 	bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) override;
+	bool CreateRenderTarget(const RendererRenderTargetCreateInfo& createInfo, RendererTextureHandle* pHandle) override;
+	bool SetRenderTarget(RendererTextureHandle handle, float red, float green, float blue, float alpha) override;
+	bool SetDefaultRenderTarget() override;
 	bool UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes) override;
 	void DestroyTexture(RendererTextureHandle handle) override;
 	bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot) override;
@@ -58,6 +61,8 @@ private:
 	bool AllocateDrawDescriptorSet(VkDescriptorSet* pSet);
 	bool BindDrawResources();
 	bool ResetDrawDescriptorPools();
+	bool BeginSurfaceRenderPass(bool clear, float red, float green, float blue, float alpha);
+	bool BeginTargetRenderPass(int textureIndex, float red, float green, float blue, float alpha);
 	void DestroySwapChain();
 	void DestroyFrameResources();
 	void DestroyBuffers();
@@ -105,9 +110,16 @@ private:
 		VkImage image;
 		VkDeviceMemory memory;
 		VkImageView view;
+		VkImage depthImage;
+		VkDeviceMemory depthMemory;
+		VkImageView depthView;
+		VkFramebuffer framebuffer;
+		VkFormat format;
 		uint32_t width;
 		uint32_t height;
 		uint32_t generation;
+		bool renderTarget;
+		bool initialized;
 	};
 
 	SDL_Window* m_pWindow;
@@ -116,10 +128,12 @@ private:
 	unsigned int m_frameIndex;
 	uint32_t m_swapChainImageIndex;
 	bool m_frameOpen;
+	bool m_renderPassOpen;
 	bool m_swapChainDirty;
 	bool m_computeSupported;
 	bool m_commandBuffersAllocated;
 	int m_boundPipeline;
+	int m_activeRenderTarget;
 	bool m_vertexBufferBound;
 	bool m_indexBufferBound;
 	uint64_t m_boundVertexCount;
@@ -137,6 +151,8 @@ private:
 	VkFormat m_depthFormat;
 	VkExtent2D m_swapChainExtent;
 	VkRenderPass m_renderPass;
+	VkRenderPass m_loadRenderPass;
+	VkRenderPass m_targetRenderPass;
 	VkCommandPool m_commandPool;
 	VkDescriptorSetLayout m_resourceSetLayout;
 	std::vector<VkDescriptorPool> m_drawDescriptorPools[kFrameCount];
