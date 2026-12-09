@@ -67,6 +67,29 @@ The seam now exposes seven independently bound texture slots, including the exis
 6. **Add non-Windows platform support deliberately.** Select and validate target OSes, then port CodeUtil services and packaging. SDL abstracts input/window/audio devices; it does not remove all platform-specific engine code.
 7. **Decide audio separately.** Keep BASS, or approve a separately scoped SDL3 audio backend with streaming and mixing parity.
 
+## Parked SDL3 work and next renderer additions
+
+The SDL3 host, platform services, and legacy renderer bridge are separate workstreams from completing the low-level Vulkan/DX12 renderer seam. Keep them parked until the renderer seam has the resource and pass behavior required by the first consumer. The audit above remains the source of truth for the whole-engine SDL3 port; this section narrows the next renderer work.
+
+### Next: offscreen color/depth targets
+
+`RENDERER_CAPABILITY_RENDER_TARGETS` exists, but neither backend currently reports it and `IRendererBackend` has no target creation or selection calls. Implement this as an additive internal API: create a target with color and depth attachments, select it for rendering with clear values, and restore the default surface. The target's color image must also be sampleable through the existing texture slots after it is no longer active. Reject sampling an active target to prevent read/write feedback. Destroying a target must invalidate its texture handle and wait for or otherwise safely retire GPU use.
+
+Backend completion criteria:
+
+- DX12 allocates target RTV/DSV descriptors without overlapping swapchain descriptors, creates color resources with render-target and shader-resource usage, transitions color resources between render-target and pixel-shader-resource states, and restores the swapchain viewport/scissor and depth attachment when switching back.
+- Vulkan creates format-compatible color/depth images and framebuffers, transitions target color images between color-attachment and shader-read layouts, and preserves the current window color when returning from an offscreen pass. Render passes used by the default surface and targets must remain compatible with the existing graphics pipelines.
+- Both backends reject target creation at zero or unsupported dimensions, reject invalid/stale/backend-mismatched handles, clip scissor rectangles to the selected target dimensions, and report the render-target capability only after the path is implemented.
+- The sample renders into a small target, switches back to the surface, samples the target, then presents. The SDL3 Interface work should use this behavior for post effects and shadow maps rather than inventing a second target model.
+
+### Then: configurable sampling and synchronization
+
+The current texture sampling contract is fixed to linear filtering with repeat addressing. Add explicit sampler descriptions and per-slot binding only when the first material/Interface consumer needs point filtering, clamp addressing, or mip selection. Keep sampler state separate from image identity so one texture can be used with different samplers. Document upload and destruction synchronization as part of that API.
+
+### After the seam: SDL3 application and legacy rendering
+
+Once targets are available, resume the SDL3 host spike and Interface 2D path in the order above. Do not treat this renderer milestone as whole-engine SDL3 support: platform event translation, engine build selection, direct D3D9 call sites, Engine mesh/material parity, shadows, and CodeUtil OS services remain separate planned work.
+
 ## SDL3 API references
 
 - [SDL3 migration guide](https://wiki.libsdl.org/SDL3/README-migration): SDL3 API and lifecycle changes, including event, window, and audio migration notes.
