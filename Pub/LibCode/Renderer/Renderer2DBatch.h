@@ -5,6 +5,19 @@
 
 #include <vector>
 
+struct Renderer2DGlyph
+{
+	float offsetX;
+	float offsetY;
+	float width;
+	float height;
+	float advance;
+	float u0;
+	float v0;
+	float u1;
+	float v1;
+};
+
 class Renderer2DBatch
 {
 public:
@@ -27,6 +40,9 @@ public:
 	// Lines use the backend's one-pixel line-list rasterization.
 	bool AddLine(float x1, float y1, uint32_t rgba1, float x2, float y2, uint32_t rgba2,
 		RendererBlendMode blendMode);
+	// Glyph positions are relative to a baseline; bytes index the caller's 256-entry glyph table.
+	bool AddText(float x, float baselineY, const char* text, const Renderer2DGlyph* glyphs,
+		float lineHeight, float scale, uint32_t rgba, RendererTextureHandle atlas, RendererBlendMode blendMode);
 	bool Flush();
 
 private:

@@ -195,6 +195,51 @@ bool Renderer2DBatch::AddLine(float x1, float y1, uint32_t rgba1, float x2, floa
 	return AppendPrimitive(vertices, 2, RendererTextureHandle(), blendMode, RENDERER_TOPOLOGY_LINE_LIST, false);
 }
 
+bool Renderer2DBatch::AddText(float x, float baselineY, const char* text, const Renderer2DGlyph* glyphs,
+	float lineHeight, float scale, uint32_t rgba, RendererTextureHandle atlas, RendererBlendMode blendMode)
+{
+	if (!m_batchOpen || text == NULL || glyphs == NULL || !std::isfinite(x) || !std::isfinite(baselineY) ||
+		!std::isfinite(lineHeight) || lineHeight <= 0.0f || !std::isfinite(scale) || scale <= 0.0f ||
+		static_cast<uint32_t>(blendMode) > RENDERER_BLEND_ADDITIVE || atlas.eBackend != m_renderer->GetBackendType()) return false;
+	const float lineAdvance = lineHeight * scale;
+	float penX = x;
+	float penY = baselineY;
+	while (*text != 0)
+	{
+		const uint8_t character = static_cast<uint8_t>(*text++);
+		if (character == '\r') continue;
+		if (character == '\n')
+		{
+			penX = x;
+			penY += lineAdvance;
+			if (!std::isfinite(penY)) return false;
+			continue;
+		}
+		if (character == '\t')
+		{
+			const float tabAdvance = glyphs[static_cast<uint8_t>(' ')].advance * scale * 4.0f;
+			if (!std::isfinite(tabAdvance) || tabAdvance < 0.0f) return false;
+			penX += tabAdvance;
+			if (!std::isfinite(penX)) return false;
+			continue;
+		}
+
+		const Renderer2DGlyph& glyph = glyphs[character];
+		if (!std::isfinite(glyph.offsetX) || !std::isfinite(glyph.offsetY) || !std::isfinite(glyph.width) ||
+			!std::isfinite(glyph.height) || !std::isfinite(glyph.advance) || glyph.width < 0.0f || glyph.height < 0.0f)
+		{
+			return false;
+		}
+		if (glyph.width > 0.0f && glyph.height > 0.0f &&
+			!AddQuad(penX + glyph.offsetX * scale, penY + glyph.offsetY * scale,
+				glyph.width * scale, glyph.height * scale, rgba, glyph.u0, glyph.v0, glyph.u1, glyph.v1,
+				atlas, blendMode)) return false;
+		penX += glyph.advance * scale;
+		if (!std::isfinite(penX)) return false;
+	}
+	return true;
+}
+
 bool Renderer2DBatch::AppendPrimitive(const Vertex* vertices, uint32_t vertexCount, RendererTextureHandle texture,
 	RendererBlendMode blendMode, RendererPrimitiveTopology topology, bool indexed)
 {

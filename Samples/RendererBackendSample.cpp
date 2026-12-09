@@ -188,10 +188,38 @@ int main(int argc, char** argv)
 		{ 90, 110, 130, 255, 130, 150, 170, 255, 110, 130, 150, 255, 150, 170, 190, 255 },
 		{ 70, 80, 100, 255, 90, 100, 120, 255, 110, 120, 140, 255, 130, 140, 160, 255 }
 	};
+	unsigned char fontPixels[20 * 10 * 4] = {};
+	for (uint32_t y = 0; y < 10; ++y)
+	{
+		for (uint32_t x = 0; x < 20; ++x)
+		{
+			const uint32_t offset = (y * 20 + x) * 4;
+			fontPixels[offset] = fontPixels[offset + 1] = fontPixels[offset + 2] = 255;
+		}
+	}
+	const char* fontRows[2][7] = {
+		{ "01110", "10001", "00001", "00110", "01000", "10000", "11111" },
+		{ "11110", "10001", "10001", "10001", "10001", "10001", "11110" }
+	};
+	for (uint32_t glyph = 0; glyph < 2; ++glyph)
+	{
+		for (uint32_t y = 0; y < 7; ++y)
+		{
+			for (uint32_t x = 0; x < 5; ++x)
+			{
+				if (fontRows[glyph][y][x] == '1')
+				{
+					const uint32_t offset = ((y + 1) * 20 + (glyph * 10 + x + 2)) * 4;
+					fontPixels[offset + 3] = 255;
+				}
+			}
+		}
+	}
 	RendererBufferHandle vertexBuffer = {};
 	RendererBufferHandle indexBuffer = {};
 	RendererBufferHandle uniformBuffer = {};
 	RendererTextureHandle textures[RENDERER_TEXTURE_SLOT_COUNT] = {};
+	RendererTextureHandle fontAtlasTexture = {};
 	RendererTextureHandle renderTarget = {};
 	RendererTextureHandle linearDepthTarget = {};
 	RendererPipelineHandle pipeline = {};
@@ -234,6 +262,12 @@ int main(int argc, char** argv)
 		textureInfo.pInitialData = pixels[i];
 		resourcesReady = resourcesReady && renderer->CreateTexture(textureInfo, &textures[i]);
 	}
+	RendererTextureCreateInfo fontTextureInfo = {};
+	fontTextureInfo.ulWidth = 20;
+	fontTextureInfo.ulHeight = 10;
+	fontTextureInfo.ullInitialDataSizeBytes = sizeof(fontPixels);
+	fontTextureInfo.pInitialData = fontPixels;
+	resourcesReady = resourcesReady && renderer->CreateTexture(fontTextureInfo, &fontAtlasTexture);
 	RendererRenderTargetCreateInfo renderTargetInfo = {};
 	renderTargetInfo.ulWidth = 256;
 	renderTargetInfo.ulHeight = 256;
@@ -287,6 +321,9 @@ int main(int argc, char** argv)
 	if (hasR32FloatTarget) resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(linearDepthPipelineInfo, &linearDepthPipeline);
 	resourcesReady = resourcesReady && uiBatch.Initialise(renderer, vertex2DShader.data(), vertex2DShader.size(),
 		pixel2DShader.data(), pixel2DShader.size(), 1024);
+	Renderer2DGlyph glyphs[256] = {};
+	glyphs['2'] = { 0.0f, -7.0f, 5.0f, 7.0f, 6.0f, 0.1f, 0.1f, 0.35f, 0.8f };
+	glyphs['D'] = { 0.0f, -7.0f, 5.0f, 7.0f, 6.0f, 0.6f, 0.1f, 0.85f, 0.8f };
 	const float transform[16] = {
 		1.0f, 0.0f, 0.0f, 0.0f,
 		0.0f, 1.0f, 0.0f, 0.0f,
@@ -304,6 +341,7 @@ int main(int argc, char** argv)
 		renderer->DestroyGraphicsPipeline(linearDepthPipeline);
 		renderer->DestroyTexture(renderTarget);
 		renderer->DestroyTexture(linearDepthTarget);
+		renderer->DestroyTexture(fontAtlasTexture);
 		for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) renderer->DestroyTexture(textures[i]);
 		renderer->DestroyBuffer(uniformBuffer);
 		renderer->DestroyBuffer(indexBuffer);
@@ -434,6 +472,8 @@ int main(int argc, char** argv)
 					RENDERER_BLEND_ALPHA) ||
 				!uiBatch.AddTriangle(42.0f, 166.0f, 0x34B7F1FF, 84.0f, 210.0f, 0xFF8C40FF,
 					20.0f, 210.0f, 0x50CFFFFF, RENDERER_BLEND_ALPHA) ||
+				!uiBatch.AddText(40.0f, 250.0f, "2D", glyphs, 10.0f, 1.0f, 0xE8F8FFFF,
+					fontAtlasTexture, RENDERER_BLEND_ALPHA) ||
 				!uiBatch.Flush() || !renderer->EndRenderFrame())
 			{
 				std::fprintf(stderr, "Renderer frame submission failed.\n");
@@ -451,6 +491,7 @@ int main(int argc, char** argv)
 	renderer->DestroyGraphicsPipeline(linearDepthPipeline);
 	renderer->DestroyTexture(renderTarget);
 	renderer->DestroyTexture(linearDepthTarget);
+	renderer->DestroyTexture(fontAtlasTexture);
 	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) renderer->DestroyTexture(textures[i]);
 	renderer->DestroyBuffer(uniformBuffer);
 	renderer->DestroyBuffer(indexBuffer);
