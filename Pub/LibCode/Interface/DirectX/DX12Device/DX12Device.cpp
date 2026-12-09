@@ -13,7 +13,7 @@ static bool DX12SupportsSampledRenderTarget(ID3D12Device* pDevice, DXGI_FORMAT f
 	D3D12_FEATURE_DATA_FORMAT_SUPPORT support = {};
 	support.Format = format;
 	const D3D12_FORMAT_SUPPORT1 required = static_cast<D3D12_FORMAT_SUPPORT1>(
-		D3D12_FORMAT_SUPPORT1_RENDER_TARGET | D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE);
+		D3D12_FORMAT_SUPPORT1_TEXTURE2D | D3D12_FORMAT_SUPPORT1_RENDER_TARGET | D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE);
 	return SUCCEEDED(pDevice->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) &&
 		(support.Support1 & required) == required;
 }
