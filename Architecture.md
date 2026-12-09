@@ -211,7 +211,7 @@ Live vs dead code paths
 | Renderer seam | Internal shared `IRendererBackend` lifecycle contract exists in `Pub\LibCode\Renderer`; DX9 still uses its original path, and the contract does not yet cover draw/resource operations |
 | OpenGL (`USING_OPENGL`) | Partial; compiles in places, not maintained |
 | DirectX 11 (`TUD11`) | Experimental; many `#ifdef TUD11` branches in DX code but not a working build |
-| Vulkan | Not implemented |
+| Vulkan (SDL3 surface) | Bootstrap only — the optional backend target creates a Vulkan instance/device/swapchain and supports clear/present/resize; it requires an SDL3 Vulkan window and is not connected to Interface or Engine rendering |
 | Marmalade (mobile SDK) | Dead (SDK discontinued); keep files, don't extend |
 | Unix / GTK CodeUtil | Historic server/tool builds; not built from these solutions (`CodeUtilLinux.vcxproj` exists) |
 | Oculus VR (`OculusDX`, `EngineEnableVR`) | Legacy, old LibOVR |
@@ -220,6 +220,9 @@ Live vs dead code paths
 
 When changing a public function, update the live DX9 implementation; update other back-ends only if they
 contain that function and the change is mechanical (signature), so they don't silently rot further.
+
+The root CMake project currently builds only the experimental `AntiquatedRendererBackend` library with SDL3 and
+Vulkan dependencies. It is not yet a CMake build of the Engine or Interface modules.
 
 
 Known quirks / gotchas

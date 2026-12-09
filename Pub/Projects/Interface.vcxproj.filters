@@ -46,6 +46,9 @@
     <Filter Include="DirectX\DX12Device">
       <UniqueIdentifier>{edb582a6-f4ef-48ad-a59b-6770c982913b}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Vulkan">
+      <UniqueIdentifier>{0b169fe9-d1c0-43b5-ae0a-9b9f3f71578e}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Renderer">
       <UniqueIdentifier>{4ab55b1f-19c9-48cb-b52f-473020e85b86}</UniqueIdentifier>
     </Filter>
@@ -117,6 +120,9 @@
     <ClCompile Include="..\LibCode\Interface\DirectX\DX12Device\DX12Device.cpp">
       <Filter>DirectX\DX12Device</Filter>
     </ClCompile>
+    <ClCompile Include="..\LibCode\Interface\Vulkan\VulkanDevice.cpp">
+      <Filter>Vulkan</Filter>
+    </ClCompile>
     <ClCompile Include="..\LibCode\Interface\Common\Font\FontCommon.cpp">
       <Filter>Common\Font</Filter>
     </ClCompile>
@@ -187,6 +193,9 @@
     </ClInclude>
     <ClInclude Include="..\LibCode\Interface\DirectX\DX12Device\DX12Device.h">
       <Filter>DirectX\DX12Device</Filter>
+    </ClInclude>
+    <ClInclude Include="..\LibCode\Interface\Vulkan\VulkanDevice.h">
+      <Filter>Vulkan</Filter>
     </ClInclude>
     <ClInclude Include="..\LibCode\Renderer\IRendererBackend.h">
       <Filter>Renderer</Filter>
