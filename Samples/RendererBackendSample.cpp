@@ -7,6 +7,7 @@
 #include "../Pub/LibCode/Engine/EngineMesh.h"
 #include "../Pub/LibCode/Engine/Renderer/EngineRendererModel.h"
 #include "../Pub/LibCode/Engine/Renderer/EngineRendererSDL3ImageDecoder.h"
+#include "RendererSampleATMModel.h"
 
 #include <cstdio>
 #include <cstddef>
@@ -349,6 +350,10 @@ int main(int argc, char** argv)
 	MODEL_RENDER_DATA engineModelData = {};
 	ModelMaterialData engineMaterial;
 	ModelMaterialData engineCasterMaterial;
+	EngineMesh atmEngineMesh;
+	EngineRendererModel atmRendererModel;
+	MODEL_RENDER_DATA atmModelData = {};
+	ModelMaterialData atmMaterial;
 	EngineRendererBasicMaterialProvider engineMaterialProvider;
 	EngineRendererSDL3ImageDecoder engineImageDecoder;
 	EngineRendererATMTextureSource engineATMTextureSource;
@@ -356,10 +361,14 @@ int main(int argc, char** argv)
 	EngineRendererTextureCache engineTextureCache;
 	EngineRendererBasicMaterialDrawContext engineMaterialContext = {};
 	ENGINEMATRIX engineIdentity = {};
+	ENGINEMATRIX atmWorld = {};
 	float engineAmbient[4] = { 0.25f, 0.25f, 0.25f, 1.0f };
 	float engineLightDirection[4] = { 0.0f, 0.0f, 1.0f, 0.0f };
 	float engineLightColor[4] = { 0.75f, 0.75f, 0.75f, 1.0f };
 	bool engineMeshCreated = false;
+	bool atmMeshCreated = false;
+	void* pATMFileData = NULL;
+	size_t atmFileSize = 0;
 	RendererTextureHandle textures[RENDERER_TEXTURE_SLOT_COUNT] = {};
 	RendererTextureHandle fontAtlasTexture = {};
 	RendererTextureHandle renderTarget = {};
@@ -399,6 +408,15 @@ int main(int argc, char** argv)
 #endif
 		engineModelData.pMaterialData = &engineMaterial;
 	}
+	if (resourcesReady)
+	{
+		pATMFileData = SDL_LoadFile(RENDERER_SAMPLE_ATM_PATH, &atmFileSize);
+		resourcesReady = pATMFileData != NULL && RendererSampleLoadStaticATMModel(
+			static_cast<const unsigned char*>(pATMFileData), atmFileSize, &atmEngineMesh, &atmModelData, &atmMaterial);
+		SDL_free(pATMFileData);
+		pATMFileData = NULL;
+		atmMeshCreated = resourcesReady;
+	}
 	engineIdentity._11 = engineIdentity._22 = engineIdentity._33 = engineIdentity._44 = 1.0f;
 	ENGINEMATRIX engineLightViewProjection = {};
 	engineLightViewProjection._11 = engineLightViewProjection._22 = engineLightViewProjection._33 =
@@ -423,6 +441,12 @@ int main(int argc, char** argv)
 	engineMaterialContext.fShadowStrength = 0.85f;
 	engineMaterialContext.fShadowFloor = 0.35f;
 	engineMaterialContext.bEnableShadows = true;
+	atmWorld._11 = atmWorld._22 = atmWorld._33 = 0.45f;
+	atmWorld._42 = 0.20f;
+	atmWorld._44 = 1.0f;
+	EngineRendererBasicMaterialDrawContext atmMaterialContext = engineMaterialContext;
+	atmMaterialContext.pWorld = &atmWorld;
+	atmMaterialContext.bEnableRelief = false;
 	Renderer2DBatch uiBatch;
 	RendererBufferCreateInfo bufferInfo = {};
 	bufferInfo.ullSizeBytes = sizeof(vertices);
@@ -445,7 +469,8 @@ int main(int argc, char** argv)
 	bufferInfo.ullInitialDataSizeBytes = sizeof(material);
 	bufferInfo.pInitialData = &material;
 	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &uniformBuffer);
-	resourcesReady = resourcesReady && engineRendererModel.Initialise(renderer, &engineModelData);
+	resourcesReady = resourcesReady && engineRendererModel.Initialise(renderer, &engineModelData) &&
+		atmRendererModel.Initialise(renderer, &atmModelData);
 	RendererTextureCreateInfo textureInfo = {};
 	textureInfo.ulWidth = 2;
 	textureInfo.ulHeight = 2;
@@ -458,7 +483,8 @@ int main(int argc, char** argv)
 	}
 	engineTextureSource.Initialise(pixels);
 	engineATMTextureSource.Initialise(&engineImageDecoder);
-	resourcesReady = resourcesReady && engineATMTextureSource.RegisterModel(&engineModelData);
+	resourcesReady = resourcesReady && engineATMTextureSource.RegisterModel(&engineModelData) &&
+		engineATMTextureSource.RegisterModel(&atmModelData);
 	engineTextureSource.SetATMTextureSource(&engineATMTextureSource);
 	resourcesReady = resourcesReady && engineTextureCache.Initialise(renderer, &engineTextureSource);
 	RendererTextureCreateInfo fontTextureInfo = {};
@@ -558,7 +584,9 @@ int main(int argc, char** argv)
 		engineMaterialProvider.Shutdown();
 		engineTextureCache.Shutdown();
 		engineRendererModel.Shutdown();
+		atmRendererModel.Shutdown();
 		if (engineMeshCreated) engineMesh.Release();
+		if (atmMeshCreated) atmEngineMesh.Release();
 		renderer->DestroyGraphicsPipeline(pipeline);
 		renderer->DestroyGraphicsPipeline(alphaPipeline);
 		renderer->DestroyGraphicsPipeline(additivePipeline);
@@ -641,6 +669,7 @@ int main(int argc, char** argv)
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
 				!DrawEngineModelSample(&engineRendererModel, &engineModelData, &engineMaterialProvider, &engineMaterialContext, true) ||
+				!DrawEngineModelSample(&atmRendererModel, &atmModelData, &engineMaterialProvider, &atmMaterialContext, true) ||
 				(hasR32FloatTarget && (!renderer->SetRenderTarget(linearDepthTarget, 1.0f, 1.0f, 1.0f, 1.0f) ||
 					!renderer->SetGraphicsPipeline(linearDepthPipeline) ||
 					!renderer->SetViewport(targetViewport) ||
@@ -678,6 +707,7 @@ int main(int argc, char** argv)
 					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 				!renderer->DrawIndexed(3, 0, 0) ||
 				!DrawEngineModelSample(&engineRendererModel, &engineModelData, &engineMaterialProvider, &engineMaterialContext, false) ||
+				!DrawEngineModelSample(&atmRendererModel, &atmModelData, &engineMaterialProvider, &atmMaterialContext, false) ||
 				!BindSampleDrawResources(renderer, alphaPipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
 					linearDepthTarget, renderTarget, hasR32FloatTarget, hasStencil, transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
@@ -714,7 +744,9 @@ int main(int argc, char** argv)
 	engineMaterialProvider.Shutdown();
 	engineTextureCache.Shutdown();
 	engineRendererModel.Shutdown();
+	atmRendererModel.Shutdown();
 	if (engineMeshCreated) engineMesh.Release();
+	if (atmMeshCreated) atmEngineMesh.Release();
 	renderer->DestroyGraphicsPipeline(pipeline);
 	renderer->DestroyGraphicsPipeline(alphaPipeline);
 	renderer->DestroyGraphicsPipeline(additivePipeline);

@@ -92,3 +92,16 @@ void ModelMaterialData::SetFilename(int texnum, const char* szFilename)
 			std::memcpy(m_aTexChannels[texnum].mszFilename, szFilename, size);
 	}
 }
+
+void ModelMaterialData::RemoveTexture(int texnum)
+{
+	if (texnum < 0 || texnum >= MAX_NUM_TEX_CHANNELS) return;
+	std::free(m_aTexChannels[texnum].mszFilename);
+	std::free(m_aTexChannels[texnum].m_pSourceData);
+	m_aTexChannels[texnum].mszFilename = NULL;
+	m_aTexChannels[texnum].m_pSourceData = NULL;
+	m_aTexChannels[texnum].m_nSizeOfSourceData = 0;
+	m_aTexChannels[texnum].mhTexture = NOTFOUND;
+	m_aTexChannels[texnum].m_bEmbeddedTexture = false;
+	m_nCloneTextureMaterial = NOTFOUND;
+}

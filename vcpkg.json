@@ -33,6 +33,7 @@
         "png"
       ]
     },
+    "zlib",
     {
       "name": "vulkan-loader",
       "features": [

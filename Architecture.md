@@ -256,6 +256,14 @@ outside an open frame, and live handle invalidation remains caller responsibilit
 `EngineRendererDX9TextureSource` extracts loaded D3D9 textures into RGBA8, but requires a live D3D9 device and does not solve
 SDL3/non-Windows asset loading.
 
+The sample also loads `Tools/TreeSpriteGen/Exe/Data/TreeModel1.atm` through `RendererSampleLoadStaticATMModel`. That
+sample-only reader inflates ATM v2 and supports one untextured material, standard/compressed positions, standard normals,
+standard/compressed UVs, 16-bit face indices, colours, and per-face material attributes. It submits the decoded mesh and
+material through the production Engine renderer wrapper/provider on both backends. The separate fixture continues to
+cover texture slots and relief. This is evidence for the renderer using a real ATM geometry/material record, not a
+replacement for the production ATM loader; embedded and file-backed material maps, multiple materials, nested models,
+keyframes, skinning, and legacy scene ordering remain unsupported by the sample reader.
+
 `EngineRendererATMTextureSource` now maps the material texture handles of registered loaded models to an injected image
 decoder, using retained encoded channel bytes when available or delegating file-backed names to the application's
 path/archive loader. Models must be unregistered before their render data is released. ATM diffuse/normal/specular and
@@ -265,8 +273,9 @@ policy outside the renderer. `EngineRendererSDL3ImageDecoder` converts SDL3_imag
 the standalone sample routes its fixture diffuse handle through this source using a repository PNG. CMake/vcpkg enable
 SDL3_image with PNG and JPEG support; the existing Engine Visual Studio target compiles the decoder's disabled stub and
 does not link SDL3_image. The Windows CMake sample target builds with the decoder, and vcpkg app-local deployment copies
-SDL3_image and its PNG/JPEG DLLs beside the executable. The sample still uses a synthetic material record and handles,
-and runtime decode, archive loading, and full ATM model parsing are unverified. A full app can enable
+SDL3_image and its PNG/JPEG DLLs beside the executable. Short DX12 and Vulkan sample runs on the NVIDIA RTX 3060 remained
+active without the resource-setup failure path, exercising the repository PNG decode and static ATM load. Archive-aware
+Engine file loading and full ATM model parsing remain unverified. A full app can enable
 `ENGINE_RENDERER_USE_ENGINE_FILE_IO` so file paths use `SysFileAllocateAndLoad` and retain the engine's path/archive
 behavior.
 

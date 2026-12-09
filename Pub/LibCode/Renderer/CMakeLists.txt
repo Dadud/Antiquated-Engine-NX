@@ -7,6 +7,7 @@ endif()
 
 find_package(SDL3 CONFIG REQUIRED)
 find_package(SDL3_image CONFIG REQUIRED)
+find_package(ZLIB REQUIRED)
 find_program(DXC_EXECUTABLE NAMES dxc REQUIRED)
 
 if(ANTIQUE_ENABLE_VULKAN)
@@ -141,6 +142,7 @@ target_link_libraries(AntiquatedRendererBackend PUBLIC SDL3::SDL3)
 
 add_executable(RendererBackendSample
 	../../../Samples/RendererBackendSample.cpp
+	../../../Samples/RendererSampleATMModel.cpp
 	../../../Samples/RendererSampleMaterialData.cpp
 	../../../Samples/RendererSampleBaseMesh.cpp
 	../Engine/EngineMesh.cpp
@@ -148,11 +150,12 @@ add_executable(RendererBackendSample
 	../Engine/Renderer/EngineRendererModel.cpp
 	../Engine/Renderer/EngineRendererSDL3ImageDecoder.cpp
 )
-target_link_libraries(RendererBackendSample PRIVATE AntiquatedRendererBackend SDL3_image::SDL3_image)
+target_link_libraries(RendererBackendSample PRIVATE AntiquatedRendererBackend SDL3_image::SDL3_image ZLIB::ZLIB)
 add_dependencies(RendererBackendSample RendererBackendSampleShaders)
 target_compile_definitions(RendererBackendSample PRIVATE ANTIQUE_RENDERER_SAMPLE NOMINMAX
 	ENGINE_RENDERER_USE_SDL3_IMAGE RENDERER_SAMPLE_SHADER_DIR="${RENDERER_SAMPLE_SHADER_DIR}"
-	RENDERER_SAMPLE_TEXTURE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/Samples/ballsprite2.png")
+	RENDERER_SAMPLE_TEXTURE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/Samples/ballsprite2.png"
+	RENDERER_SAMPLE_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Tools/TreeSpriteGen/Exe/Data/TreeModel1.atm")
 target_include_directories(RendererBackendSample PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/../../Include
 	${CMAKE_CURRENT_SOURCE_DIR}/../Engine
