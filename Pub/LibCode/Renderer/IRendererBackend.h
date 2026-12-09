@@ -68,6 +68,29 @@ enum RendererDepthFlag
 	RENDERER_DEPTH_WRITE = 1 << 1,
 };
 
+enum RendererCullMode
+{
+	RENDERER_CULL_NONE = 0,
+	RENDERER_CULL_BACK = 1,
+	RENDERER_CULL_FRONT = 2,
+};
+
+enum RendererBlendMode
+{
+	RENDERER_BLEND_OPAQUE = 0,
+	RENDERER_BLEND_ALPHA = 1,
+	RENDERER_BLEND_ADDITIVE = 2,
+};
+
+enum RendererDepthCompare
+{
+	RENDERER_DEPTH_LESS = 0,
+	RENDERER_DEPTH_LESS_EQUAL = 1,
+	RENDERER_DEPTH_GREATER = 2,
+	RENDERER_DEPTH_GREATER_EQUAL = 3,
+	RENDERER_DEPTH_ALWAYS = 4,
+};
+
 struct RendererVertexAttribute
 {
 	uint32_t ulLocation;
@@ -89,6 +112,9 @@ struct RendererGraphicsPipelineCreateInfo
 	RendererPrimitiveTopology eTopology;
 	uint32_t ulDepthFlags;
 	uint32_t ulPushConstantSizeBytes;
+	RendererCullMode eCullMode;
+	RendererBlendMode eBlendMode;
+	RendererDepthCompare eDepthCompare;
 };
 
 struct RendererPipelineHandle

@@ -504,6 +504,9 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 		(createInfo.ullVertexShaderSizeBytes & 3) != 0 || (createInfo.ullPixelShaderSizeBytes & 3) != 0 ||
 		createInfo.ulVertexStrideBytes == 0 || createInfo.pVertexAttributes == NULL || createInfo.ulVertexAttributeCount == 0 ||
 		createInfo.ulPushConstantSizeBytes > 128 || (createInfo.ulPushConstantSizeBytes & 3) != 0 ||
+		static_cast<uint32_t>(createInfo.eCullMode) > RENDERER_CULL_FRONT ||
+		static_cast<uint32_t>(createInfo.eBlendMode) > RENDERER_BLEND_ADDITIVE ||
+		static_cast<uint32_t>(createInfo.eDepthCompare) > RENDERER_DEPTH_ALWAYS ||
 		m_renderPass == VK_NULL_HANDLE)
 	{
 		return false;
@@ -591,7 +594,8 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	VkPipelineRasterizationStateCreateInfo rasterization = {};
 	rasterization.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
 	rasterization.polygonMode = VK_POLYGON_MODE_FILL;
-	rasterization.cullMode = VK_CULL_MODE_NONE;
+	rasterization.cullMode = createInfo.eCullMode == RENDERER_CULL_BACK ? VK_CULL_MODE_BACK_BIT :
+		(createInfo.eCullMode == RENDERER_CULL_FRONT ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_NONE);
 	rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
 	rasterization.lineWidth = 1.0f;
 	if ((createInfo.ulDepthFlags & ~(RENDERER_DEPTH_TEST | RENDERER_DEPTH_WRITE)) != 0 ||
@@ -605,11 +609,31 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
 	depthStencil.depthTestEnable = (createInfo.ulDepthFlags & RENDERER_DEPTH_TEST) != 0 ? VK_TRUE : VK_FALSE;
 	depthStencil.depthWriteEnable = (createInfo.ulDepthFlags & RENDERER_DEPTH_WRITE) != 0 ? VK_TRUE : VK_FALSE;
-	depthStencil.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+	switch (createInfo.eDepthCompare)
+	{
+	case RENDERER_DEPTH_LESS: depthStencil.depthCompareOp = VK_COMPARE_OP_LESS; break;
+	case RENDERER_DEPTH_LESS_EQUAL: depthStencil.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL; break;
+	case RENDERER_DEPTH_GREATER: depthStencil.depthCompareOp = VK_COMPARE_OP_GREATER; break;
+	case RENDERER_DEPTH_GREATER_EQUAL: depthStencil.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL; break;
+	case RENDERER_DEPTH_ALWAYS: depthStencil.depthCompareOp = VK_COMPARE_OP_ALWAYS; break;
+	default:
+		vkDestroyShaderModule(m_device, pixelModule, NULL);
+		vkDestroyShaderModule(m_device, vertexModule, NULL);
+		return false;
+	}
 	VkPipelineMultisampleStateCreateInfo multisample = {};
 	multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
 	multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 	VkPipelineColorBlendAttachmentState colorBlendAttachment = {};
+	colorBlendAttachment.blendEnable = createInfo.eBlendMode == RENDERER_BLEND_OPAQUE ? VK_FALSE : VK_TRUE;
+	colorBlendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+	colorBlendAttachment.dstColorBlendFactor = createInfo.eBlendMode == RENDERER_BLEND_ALPHA ?
+		VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
+	colorBlendAttachment.colorBlendOp = VK_BLEND_OP_ADD;
+	colorBlendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+	colorBlendAttachment.dstAlphaBlendFactor = createInfo.eBlendMode == RENDERER_BLEND_ALPHA ?
+		VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
+	colorBlendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
 	colorBlendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
 		VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
 	VkPipelineColorBlendStateCreateInfo colorBlend = {};

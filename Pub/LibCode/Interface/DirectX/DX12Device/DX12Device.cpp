@@ -217,7 +217,10 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 		createInfo.ullVertexShaderSizeBytes > std::numeric_limits<SIZE_T>::max() ||
 		createInfo.ullPixelShaderSizeBytes > std::numeric_limits<SIZE_T>::max() ||
 		createInfo.ulVertexStrideBytes == 0 || createInfo.pVertexAttributes == NULL || createInfo.ulVertexAttributeCount == 0 ||
-		createInfo.ulPushConstantSizeBytes > 128 || (createInfo.ulPushConstantSizeBytes & 3) != 0)
+		createInfo.ulPushConstantSizeBytes > 128 || (createInfo.ulPushConstantSizeBytes & 3) != 0 ||
+		static_cast<uint32_t>(createInfo.eCullMode) > RENDERER_CULL_FRONT ||
+		static_cast<uint32_t>(createInfo.eBlendMode) > RENDERER_BLEND_ADDITIVE ||
+		static_cast<uint32_t>(createInfo.eDepthCompare) > RENDERER_DEPTH_ALWAYS)
 	{
 		return false;
 	}
@@ -291,9 +294,18 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 	blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
 	blend.LogicOp = D3D12_LOGIC_OP_NOOP;
 	blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+	if (createInfo.eBlendMode != RENDERER_BLEND_OPAQUE)
+	{
+		blend.BlendEnable = TRUE;
+		blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+		blend.DestBlend = createInfo.eBlendMode == RENDERER_BLEND_ALPHA ? D3D12_BLEND_INV_SRC_ALPHA : D3D12_BLEND_ONE;
+		blend.SrcBlendAlpha = D3D12_BLEND_ONE;
+		blend.DestBlendAlpha = createInfo.eBlendMode == RENDERER_BLEND_ALPHA ? D3D12_BLEND_INV_SRC_ALPHA : D3D12_BLEND_ONE;
+	}
 	pipelineDesc.SampleMask = UINT_MAX;
 	pipelineDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-	pipelineDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+	pipelineDesc.RasterizerState.CullMode = createInfo.eCullMode == RENDERER_CULL_BACK ? D3D12_CULL_MODE_BACK :
+		(createInfo.eCullMode == RENDERER_CULL_FRONT ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_NONE);
 	pipelineDesc.RasterizerState.DepthClipEnable = TRUE;
 	pipelineDesc.DepthStencilState.DepthEnable = FALSE;
 	if ((createInfo.ulDepthFlags & ~(RENDERER_DEPTH_TEST | RENDERER_DEPTH_WRITE)) != 0 ||
@@ -305,7 +317,15 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 	pipelineDesc.DepthStencilState.DepthEnable = depthEnabled ? TRUE : FALSE;
 	pipelineDesc.DepthStencilState.DepthWriteMask = (createInfo.ulDepthFlags & RENDERER_DEPTH_WRITE) != 0 ?
 		D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
-	pipelineDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+	switch (createInfo.eDepthCompare)
+	{
+	case RENDERER_DEPTH_LESS: pipelineDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS; break;
+	case RENDERER_DEPTH_LESS_EQUAL: pipelineDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL; break;
+	case RENDERER_DEPTH_GREATER: pipelineDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_GREATER; break;
+	case RENDERER_DEPTH_GREATER_EQUAL: pipelineDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_GREATER_EQUAL; break;
+	case RENDERER_DEPTH_ALWAYS: pipelineDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS; break;
+	default: return false;
+	}
 	pipelineDesc.DepthStencilState.StencilEnable = FALSE;
 	pipelineDesc.DepthStencilState.StencilReadMask = D3D12_DEFAULT_STENCIL_READ_MASK;
 	pipelineDesc.DepthStencilState.StencilWriteMask = D3D12_DEFAULT_STENCIL_WRITE_MASK;
