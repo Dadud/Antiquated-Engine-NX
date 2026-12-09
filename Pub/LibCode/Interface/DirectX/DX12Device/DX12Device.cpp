@@ -11,6 +11,11 @@ DX12Device::DX12Device()
 	, m_height(0)
 	, m_frameIndex(0)
 	, m_frameOpen(false)
+	, m_boundPipeline(-1)
+	, m_vertexBufferBound(false)
+	, m_indexBufferBound(false)
+	, m_boundVertexCount(0)
+	, m_boundIndexCount(0)
 	, m_fenceEvent(NULL)
 	, m_fenceValue(0)
 {
@@ -54,8 +59,8 @@ RendererCapabilities DX12Device::GetCapabilities() const
 	if (m_device)
 	{
 		capabilities.ulMaxTextureDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
-		// Capabilities report implemented renderer operations, not raw device limits.
-		// Texture creation, pipelines, depth targets and compute dispatch are not exposed yet.
+		capabilities.ulMaxRenderTargets = 1;
+		capabilities.ulFeatureFlags = RENDERER_CAPABILITY_SHADERS;
 	}
 	return capabilities;
 }
@@ -144,7 +149,7 @@ bool DX12Device::UpdateBuffer(RendererBufferHandle handle, uint64_t ullOffsetByt
 void* DX12Device::MapBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, uint64_t ullSizeBytes)
 {
 	const int index = FindBuffer(handle);
-	if (index < 0 || ullSizeBytes == 0 || m_buffers[index].pMappedData != NULL ||
+	if (m_frameOpen || index < 0 || ullSizeBytes == 0 || m_buffers[index].pMappedData != NULL ||
 		ullOffsetBytes > m_buffers[index].ullSizeBytes || ullSizeBytes > m_buffers[index].ullSizeBytes - ullOffsetBytes)
 	{
 		return NULL;
@@ -178,6 +183,7 @@ bool DX12Device::UnmapBuffer(RendererBufferHandle handle, bool bWasWritten)
 
 void DX12Device::DestroyBuffer(RendererBufferHandle handle)
 {
+	if (m_frameOpen) return;
 	const int index = FindBuffer(handle);
 	if (index < 0) return;
 	BufferResource& buffer = m_buffers[index];
@@ -190,10 +196,235 @@ void DX12Device::DestroyBuffer(RendererBufferHandle handle)
 		WaitForFrame();
 	}
 	buffer.pResource.Reset();
+	m_vertexBufferBound = false;
+	m_indexBufferBound = false;
+	m_boundVertexCount = 0;
+	m_boundIndexCount = 0;
 	buffer.ullSizeBytes = 0;
 	buffer.ulUsageFlags = 0;
 	++buffer.ulGeneration;
 	if (buffer.ulGeneration == 0) buffer.ulGeneration = 1;
+}
+
+bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle)
+{
+	if (pHandle == NULL) return false;
+	pHandle->ulIndex = static_cast<uint32_t>(-1);
+	pHandle->ulGeneration = 0;
+	pHandle->eBackend = RENDERER_BACKEND_NONE;
+	if (!m_device || createInfo.pVertexShader == NULL || createInfo.ullVertexShaderSizeBytes == 0 ||
+		createInfo.pPixelShader == NULL || createInfo.ullPixelShaderSizeBytes == 0 ||
+		createInfo.ullVertexShaderSizeBytes > std::numeric_limits<SIZE_T>::max() ||
+		createInfo.ullPixelShaderSizeBytes > std::numeric_limits<SIZE_T>::max() ||
+		createInfo.ulVertexStrideBytes == 0 || createInfo.pVertexAttributes == NULL || createInfo.ulVertexAttributeCount == 0)
+	{
+		return false;
+	}
+
+	std::vector<D3D12_INPUT_ELEMENT_DESC> inputElements;
+	inputElements.reserve(createInfo.ulVertexAttributeCount);
+	for (uint32_t i = 0; i < createInfo.ulVertexAttributeCount; ++i)
+	{
+		const RendererVertexAttribute& attribute = createInfo.pVertexAttributes[i];
+		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+		switch (attribute.eFormat)
+		{
+		case RENDERER_VERTEX_FLOAT2: format = DXGI_FORMAT_R32G32_FLOAT; break;
+		case RENDERER_VERTEX_FLOAT3: format = DXGI_FORMAT_R32G32B32_FLOAT; break;
+		case RENDERER_VERTEX_FLOAT4: format = DXGI_FORMAT_R32G32B32A32_FLOAT; break;
+		case RENDERER_VERTEX_UNORM8X4: format = DXGI_FORMAT_R8G8B8A8_UNORM; break;
+		default: return false;
+		}
+		const uint32_t attributeSize = attribute.eFormat == RENDERER_VERTEX_FLOAT2 ? 8 :
+			(attribute.eFormat == RENDERER_VERTEX_FLOAT3 ? 12 :
+			(attribute.eFormat == RENDERER_VERTEX_FLOAT4 ? 16 : 4));
+		if (attribute.ulOffsetBytes > createInfo.ulVertexStrideBytes ||
+			attributeSize > createInfo.ulVertexStrideBytes - attribute.ulOffsetBytes) return false;
+		D3D12_INPUT_ELEMENT_DESC element = {};
+		element.SemanticName = attribute.pSemanticName != NULL ? attribute.pSemanticName : "ATTRIBUTE";
+		element.SemanticIndex = attribute.ulSemanticIndex;
+		element.Format = format;
+		element.InputSlot = 0;
+		element.AlignedByteOffset = attribute.ulOffsetBytes;
+		element.InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
+		inputElements.push_back(element);
+	}
+
+	D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc = {};
+	rootSignatureDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+	Microsoft::WRL::ComPtr<ID3DBlob> serializedRootSignature;
+	Microsoft::WRL::ComPtr<ID3DBlob> errorBlob;
+	HRESULT hr = D3D12SerializeRootSignature(&rootSignatureDesc, D3D_ROOT_SIGNATURE_VERSION_1,
+		&serializedRootSignature, &errorBlob);
+	if (FAILED(hr)) return false;
+
+	PipelineResource resource = {};
+	hr = m_device->CreateRootSignature(0, serializedRootSignature->GetBufferPointer(),
+		serializedRootSignature->GetBufferSize(), IID_PPV_ARGS(&resource.pRootSignature));
+	if (FAILED(hr)) return false;
+	D3D12_GRAPHICS_PIPELINE_STATE_DESC pipelineDesc = {};
+	pipelineDesc.pRootSignature = resource.pRootSignature.Get();
+	pipelineDesc.VS.pShaderBytecode = createInfo.pVertexShader;
+	pipelineDesc.VS.BytecodeLength = static_cast<SIZE_T>(createInfo.ullVertexShaderSizeBytes);
+	pipelineDesc.PS.pShaderBytecode = createInfo.pPixelShader;
+	pipelineDesc.PS.BytecodeLength = static_cast<SIZE_T>(createInfo.ullPixelShaderSizeBytes);
+	D3D12_RENDER_TARGET_BLEND_DESC& blend = pipelineDesc.BlendState.RenderTarget[0];
+	blend.BlendEnable = FALSE;
+	blend.LogicOpEnable = FALSE;
+	blend.SrcBlend = D3D12_BLEND_ONE;
+	blend.DestBlend = D3D12_BLEND_ZERO;
+	blend.BlendOp = D3D12_BLEND_OP_ADD;
+	blend.SrcBlendAlpha = D3D12_BLEND_ONE;
+	blend.DestBlendAlpha = D3D12_BLEND_ZERO;
+	blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+	blend.LogicOp = D3D12_LOGIC_OP_NOOP;
+	blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+	pipelineDesc.SampleMask = UINT_MAX;
+	pipelineDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+	pipelineDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+	pipelineDesc.RasterizerState.DepthClipEnable = TRUE;
+	pipelineDesc.DepthStencilState.DepthEnable = FALSE;
+	pipelineDesc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+	pipelineDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+	pipelineDesc.DepthStencilState.StencilEnable = FALSE;
+	pipelineDesc.DepthStencilState.StencilReadMask = D3D12_DEFAULT_STENCIL_READ_MASK;
+	pipelineDesc.DepthStencilState.StencilWriteMask = D3D12_DEFAULT_STENCIL_WRITE_MASK;
+	D3D12_DEPTH_STENCILOP_DESC stencilFace = {};
+	stencilFace.StencilFailOp = D3D12_STENCIL_OP_KEEP;
+	stencilFace.StencilDepthFailOp = D3D12_STENCIL_OP_KEEP;
+	stencilFace.StencilPassOp = D3D12_STENCIL_OP_KEEP;
+	stencilFace.StencilFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+	pipelineDesc.DepthStencilState.FrontFace = stencilFace;
+	pipelineDesc.DepthStencilState.BackFace = stencilFace;
+	pipelineDesc.InputLayout.pInputElementDescs = inputElements.data();
+	pipelineDesc.InputLayout.NumElements = static_cast<UINT>(inputElements.size());
+	pipelineDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+	switch (createInfo.eTopology)
+	{
+	case RENDERER_TOPOLOGY_TRIANGLE_LIST: pipelineDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE; break;
+	case RENDERER_TOPOLOGY_LINE_LIST: pipelineDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE; break;
+	case RENDERER_TOPOLOGY_POINT_LIST: pipelineDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT; break;
+	default: return false;
+	}
+	pipelineDesc.NumRenderTargets = 1;
+	pipelineDesc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+	pipelineDesc.SampleDesc.Count = 1;
+	hr = m_device->CreateGraphicsPipelineState(&pipelineDesc, IID_PPV_ARGS(&resource.pPipelineState));
+	if (FAILED(hr)) return false;
+	resource.topologyType = pipelineDesc.PrimitiveTopologyType;
+	resource.ulVertexStrideBytes = createInfo.ulVertexStrideBytes;
+	if (m_pipelines.size() >= std::numeric_limits<uint32_t>::max()) return false;
+	uint32_t index = 0;
+	for (; index < m_pipelines.size(); ++index)
+	{
+		if (!m_pipelines[index].pPipelineState) break;
+	}
+	if (index == m_pipelines.size())
+	{
+		resource.ulGeneration = 1;
+		m_pipelines.push_back(resource);
+	}
+	else
+	{
+		resource.ulGeneration = m_pipelines[index].ulGeneration;
+		m_pipelines[index] = resource;
+	}
+	pHandle->ulIndex = index;
+	pHandle->ulGeneration = m_pipelines[index].ulGeneration;
+	pHandle->eBackend = RENDERER_BACKEND_DX12;
+	return true;
+}
+
+void DX12Device::DestroyGraphicsPipeline(RendererPipelineHandle handle)
+{
+	if (m_frameOpen) return;
+	const int index = FindPipeline(handle);
+	if (index < 0) return;
+	if (m_commandQueue && m_fence) WaitForFrame();
+	PipelineResource& pipeline = m_pipelines[index];
+	if (m_boundPipeline == index) m_boundPipeline = -1;
+	pipeline.pPipelineState.Reset();
+	pipeline.pRootSignature.Reset();
+	++pipeline.ulGeneration;
+	if (pipeline.ulGeneration == 0) pipeline.ulGeneration = 1;
+}
+
+int DX12Device::FindPipeline(RendererPipelineHandle handle) const
+{
+	if (handle.eBackend != RENDERER_BACKEND_DX12 || handle.ulIndex >= m_pipelines.size() ||
+		handle.ulIndex > static_cast<uint32_t>(std::numeric_limits<int>::max())) return -1;
+	const PipelineResource& pipeline = m_pipelines[handle.ulIndex];
+	if (!pipeline.pPipelineState || pipeline.ulGeneration != handle.ulGeneration) return -1;
+	return static_cast<int>(handle.ulIndex);
+}
+
+bool DX12Device::SetGraphicsPipeline(RendererPipelineHandle handle)
+{
+	const int index = FindPipeline(handle);
+	if (!m_frameOpen || index < 0) return false;
+	PipelineResource& pipeline = m_pipelines[index];
+	m_commandList->SetGraphicsRootSignature(pipeline.pRootSignature.Get());
+	m_commandList->SetPipelineState(pipeline.pPipelineState.Get());
+	switch (pipeline.topologyType)
+	{
+	case D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE: m_commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST); break;
+	case D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE: m_commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST); break;
+	case D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT: m_commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_POINTLIST); break;
+	default: return false;
+	}
+	m_boundPipeline = index;
+	m_vertexBufferBound = false;
+	m_boundVertexCount = 0;
+	return true;
+}
+
+bool DX12Device::SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes)
+{
+	const int index = FindBuffer(handle);
+	if (!m_frameOpen || m_boundPipeline < 0 || index < 0 || (m_buffers[index].ulUsageFlags & RENDERER_BUFFER_USAGE_VERTEX) == 0 ||
+		ullOffsetBytes >= m_buffers[index].ullSizeBytes || m_buffers[index].pMappedData != NULL) return false;
+	const uint64_t size = m_buffers[index].ullSizeBytes - ullOffsetBytes;
+	if (size > UINT_MAX) return false;
+	D3D12_VERTEX_BUFFER_VIEW view = {};
+	view.BufferLocation = m_buffers[index].pResource->GetGPUVirtualAddress() + ullOffsetBytes;
+	view.SizeInBytes = static_cast<UINT>(size);
+	view.StrideInBytes = m_pipelines[m_boundPipeline].ulVertexStrideBytes;
+	m_commandList->IASetVertexBuffers(0, 1, &view);
+	m_vertexBufferBound = true;
+	m_boundVertexCount = size / view.StrideInBytes;
+	return true;
+}
+
+bool DX12Device::SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes)
+{
+	const int index = FindBuffer(handle);
+	if (!m_frameOpen || index < 0 || (m_buffers[index].ulUsageFlags & RENDERER_BUFFER_USAGE_INDEX) == 0 ||
+		ullOffsetBytes >= m_buffers[index].ullSizeBytes || m_buffers[index].pMappedData != NULL) return false;
+	const UINT stride = eFormat == RENDERER_INDEX_UINT16 ? 2 : (eFormat == RENDERER_INDEX_UINT32 ? 4 : 0);
+	if (stride == 0 || ullOffsetBytes % stride != 0 || m_buffers[index].ullSizeBytes - ullOffsetBytes > UINT_MAX) return false;
+	m_indexBufferView.BufferLocation = m_buffers[index].pResource->GetGPUVirtualAddress() + ullOffsetBytes;
+	m_indexBufferView.SizeInBytes = static_cast<UINT>(m_buffers[index].ullSizeBytes - ullOffsetBytes);
+	m_indexBufferView.Format = stride == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT;
+	m_commandList->IASetIndexBuffer(&m_indexBufferView);
+	m_indexBufferBound = true;
+	m_boundIndexCount = m_indexBufferView.SizeInBytes / stride;
+	return true;
+}
+
+bool DX12Device::Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex)
+{
+	if (!m_frameOpen || m_boundPipeline < 0 || !m_vertexBufferBound || ulVertexCount == 0 ||
+		ulFirstVertex > m_boundVertexCount || ulVertexCount > m_boundVertexCount - ulFirstVertex) return false;
+	m_commandList->DrawInstanced(ulVertexCount, 1, ulFirstVertex, 0);
+	return true;
+}
+
+bool DX12Device::DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex)
+{
+	if (!m_frameOpen || m_boundPipeline < 0 || !m_vertexBufferBound || !m_indexBufferBound || ulIndexCount == 0 ||
+		ulFirstIndex > m_boundIndexCount || ulIndexCount > m_boundIndexCount - ulFirstIndex) return false;
+	m_commandList->DrawIndexedInstanced(ulIndexCount, 1, ulFirstIndex, lBaseVertex, 0);
+	return true;
 }
 
 int DX12Device::FindBuffer(RendererBufferHandle handle) const
@@ -285,6 +516,7 @@ void DX12Device::Shutdown()
 	{
 		WaitForFrame();
 	}
+	ReleasePipelines();
 	ReleaseBuffers();
 	ReleaseRenderTargets();
 	m_commandList.Reset();
@@ -335,6 +567,11 @@ HRESULT DX12Device::BeginFrame(float red, float green, float blue, float alpha)
 	m_commandList->OMSetRenderTargets(1, &rtv, FALSE, NULL);
 	const float clearColour[] = { red, green, blue, alpha };
 	m_commandList->ClearRenderTargetView(rtv, clearColour, 0, NULL);
+	m_boundPipeline = -1;
+	m_vertexBufferBound = false;
+	m_indexBufferBound = false;
+	m_boundVertexCount = 0;
+	m_boundIndexCount = 0;
 	m_frameOpen = true;
 	return S_OK;
 }
@@ -358,15 +595,17 @@ HRESULT DX12Device::EndFrame()
 	}
 	ID3D12CommandList* commandLists[] = { m_commandList.Get() };
 	m_commandQueue->ExecuteCommandLists(1, commandLists);
-	hr = m_swapChain->Present(1, 0);
-	if (FAILED(hr))
-	{
-		m_frameOpen = false;
-		return hr;
-	}
-	m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
+	const HRESULT presentResult = m_swapChain->Present(1, 0);
+	const HRESULT waitResult = WaitForFrame();
+	if (SUCCEEDED(presentResult)) m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
 	m_frameOpen = false;
-	return WaitForFrame();
+	m_boundPipeline = -1;
+	m_vertexBufferBound = false;
+	m_indexBufferBound = false;
+	m_boundVertexCount = 0;
+	m_boundIndexCount = 0;
+	if (FAILED(presentResult)) return presentResult;
+	return waitResult;
 }
 
 HRESULT DX12Device::Resize(unsigned int width, unsigned int height)
@@ -452,6 +691,22 @@ void DX12Device::ReleaseBuffers()
 		++m_buffers[i].ulGeneration;
 		if (m_buffers[i].ulGeneration == 0) m_buffers[i].ulGeneration = 1;
 	}
+}
+
+void DX12Device::ReleasePipelines()
+{
+	for (size_t i = 0; i < m_pipelines.size(); ++i)
+	{
+		m_pipelines[i].pPipelineState.Reset();
+		m_pipelines[i].pRootSignature.Reset();
+		++m_pipelines[i].ulGeneration;
+		if (m_pipelines[i].ulGeneration == 0) m_pipelines[i].ulGeneration = 1;
+	}
+	m_boundPipeline = -1;
+	m_vertexBufferBound = false;
+	m_indexBufferBound = false;
+	m_boundVertexCount = 0;
+	m_boundIndexCount = 0;
 }
 
 #endif // _WIN32

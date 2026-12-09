@@ -29,6 +29,13 @@ public:
 	void* MapBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, uint64_t ullSizeBytes) override;
 	bool UnmapBuffer(RendererBufferHandle handle, bool bWasWritten) override;
 	void DestroyBuffer(RendererBufferHandle handle) override;
+	bool CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle) override;
+	void DestroyGraphicsPipeline(RendererPipelineHandle handle) override;
+	bool SetGraphicsPipeline(RendererPipelineHandle handle) override;
+	bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) override;
+	bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) override;
+	bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) override;
+	bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) override;
 
 private:
 	static const unsigned int kFrameCount = 2;
@@ -40,8 +47,10 @@ private:
 	void DestroySwapChain();
 	void DestroyFrameResources();
 	void DestroyBuffers();
+	void DestroyPipelines();
 	bool RecreateSwapChain();
 	int FindBuffer(RendererBufferHandle handle) const;
+	int FindPipeline(RendererPipelineHandle handle) const;
 	bool FindMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags requiredFlags,
 		VkMemoryPropertyFlags preferredFlags, uint32_t* pMemoryType, VkMemoryPropertyFlags* pSelectedFlags) const;
 
@@ -58,6 +67,15 @@ private:
 		uint64_t mappedSize;
 	};
 
+	struct PipelineResource
+	{
+		VkPipelineLayout layout;
+		VkPipeline pipeline;
+		VkPrimitiveTopology topology;
+		uint32_t vertexStride;
+		uint32_t generation;
+	};
+
 	SDL_Window* m_pWindow;
 	uint32_t m_width;
 	uint32_t m_height;
@@ -67,6 +85,11 @@ private:
 	bool m_swapChainDirty;
 	bool m_computeSupported;
 	bool m_commandBuffersAllocated;
+	int m_boundPipeline;
+	bool m_vertexBufferBound;
+	bool m_indexBufferBound;
+	uint64_t m_boundVertexCount;
+	uint64_t m_boundIndexCount;
 	VkInstance m_instance;
 	VkSurfaceKHR m_surface;
 	VkPhysicalDevice m_physicalDevice;
@@ -89,6 +112,7 @@ private:
 	std::vector<VkFence> m_imagesInFlight;
 	VkFence m_inFlight[kFrameCount];
 	std::vector<BufferResource> m_buffers;
+	std::vector<PipelineResource> m_pipelines;
 	VkPhysicalDeviceProperties m_physicalDeviceProperties;
 	VkPhysicalDeviceMemoryProperties m_memoryProperties;
 };

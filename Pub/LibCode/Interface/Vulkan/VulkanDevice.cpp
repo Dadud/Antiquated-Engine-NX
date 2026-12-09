@@ -16,6 +16,11 @@ VulkanDevice::VulkanDevice()
 	, m_swapChainDirty(false)
 	, m_computeSupported(false)
 	, m_commandBuffersAllocated(false)
+	, m_boundPipeline(-1)
+	, m_vertexBufferBound(false)
+	, m_indexBufferBound(false)
+	, m_boundVertexCount(0)
+	, m_boundIndexCount(0)
 	, m_instance(VK_NULL_HANDLE)
 	, m_surface(VK_NULL_HANDLE)
 	, m_physicalDevice(VK_NULL_HANDLE)
@@ -116,6 +121,7 @@ void VulkanDevice::Shutdown()
 	if (m_device != VK_NULL_HANDLE)
 	{
 		vkDeviceWaitIdle(m_device);
+		DestroyPipelines();
 		DestroyBuffers();
 		DestroyFrameResources();
 		DestroySwapChain();
@@ -146,6 +152,11 @@ void VulkanDevice::Shutdown()
 	m_swapChainDirty = false;
 	m_computeSupported = false;
 	m_commandBuffersAllocated = false;
+	m_boundPipeline = -1;
+	m_vertexBufferBound = false;
+	m_indexBufferBound = false;
+	m_boundVertexCount = 0;
+	m_boundIndexCount = 0;
 	m_physicalDevice = VK_NULL_HANDLE;
 	m_graphicsQueue = VK_NULL_HANDLE;
 	m_presentQueue = VK_NULL_HANDLE;
@@ -215,6 +226,20 @@ bool VulkanDevice::BeginRenderFrame(float red, float green, float blue, float al
 	renderPassInfo.clearValueCount = 1;
 	renderPassInfo.pClearValues = &clearValue;
 	vkCmdBeginRenderPass(commandBuffer, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
+	VkViewport viewport = {};
+	viewport.width = static_cast<float>(m_swapChainExtent.width);
+	viewport.height = static_cast<float>(m_swapChainExtent.height);
+	viewport.minDepth = 0.0f;
+	viewport.maxDepth = 1.0f;
+	VkRect2D scissor = {};
+	scissor.extent = m_swapChainExtent;
+	vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+	vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+	m_boundPipeline = -1;
+	m_vertexBufferBound = false;
+	m_indexBufferBound = false;
+	m_boundVertexCount = 0;
+	m_boundIndexCount = 0;
 	m_frameOpen = true;
 	return true;
 }
@@ -267,6 +292,11 @@ bool VulkanDevice::EndRenderFrame()
 	presentInfo.pImageIndices = &m_swapChainImageIndex;
 	VkResult presentResult = vkQueuePresentKHR(m_presentQueue, &presentInfo);
 	m_frameOpen = false;
+	m_boundPipeline = -1;
+	m_vertexBufferBound = false;
+	m_indexBufferBound = false;
+	m_boundVertexCount = 0;
+	m_boundIndexCount = 0;
 	m_frameIndex = (m_frameIndex + 1) % kFrameCount;
 	if (presentResult == VK_ERROR_OUT_OF_DATE_KHR || presentResult == VK_SUBOPTIMAL_KHR)
 	{
@@ -292,8 +322,8 @@ RendererCapabilities VulkanDevice::GetCapabilities() const
 	if (m_physicalDevice != VK_NULL_HANDLE)
 	{
 		capabilities.ulMaxTextureDimension = m_physicalDeviceProperties.limits.maxImageDimension2D;
-		// Only report operations implemented by this backend contract. Device-level
-		// texture, render-target, shader, depth and compute limits are not exposed yet.
+		capabilities.ulMaxRenderTargets = 1;
+		capabilities.ulFeatureFlags = RENDERER_CAPABILITY_SHADERS;
 	}
 	return capabilities;
 }
@@ -403,7 +433,7 @@ bool VulkanDevice::UpdateBuffer(RendererBufferHandle handle, uint64_t ullOffsetB
 void* VulkanDevice::MapBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, uint64_t ullSizeBytes)
 {
 	const int index = FindBuffer(handle);
-	if (index < 0 || ullSizeBytes == 0 || m_buffers[index].mappedData != NULL ||
+	if (m_frameOpen || index < 0 || ullSizeBytes == 0 || m_buffers[index].mappedData != NULL ||
 		ullOffsetBytes > m_buffers[index].size || ullSizeBytes > m_buffers[index].size - ullOffsetBytes)
 	{
 		return NULL;
@@ -440,6 +470,7 @@ bool VulkanDevice::UnmapBuffer(RendererBufferHandle handle, bool bWasWritten)
 
 void VulkanDevice::DestroyBuffer(RendererBufferHandle handle)
 {
+	if (m_frameOpen) return;
 	const int index = FindBuffer(handle);
 	if (index < 0) return;
 	BufferResource& buffer = m_buffers[index];
@@ -448,12 +479,274 @@ void VulkanDevice::DestroyBuffer(RendererBufferHandle handle)
 	if (buffer.buffer != VK_NULL_HANDLE) vkDestroyBuffer(m_device, buffer.buffer, NULL);
 	if (buffer.memory != VK_NULL_HANDLE) vkFreeMemory(m_device, buffer.memory, NULL);
 	buffer.buffer = VK_NULL_HANDLE;
+	m_vertexBufferBound = false;
+	m_indexBufferBound = false;
 	buffer.memory = VK_NULL_HANDLE;
 	buffer.size = 0;
 	buffer.memoryFlags = 0;
 	buffer.usageFlags = 0;
 	++buffer.generation;
 	if (buffer.generation == 0) buffer.generation = 1;
+}
+
+bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle)
+{
+	if (pHandle == NULL) return false;
+	pHandle->ulIndex = static_cast<uint32_t>(-1);
+	pHandle->ulGeneration = 0;
+	pHandle->eBackend = RENDERER_BACKEND_NONE;
+	if (m_device == VK_NULL_HANDLE || createInfo.pVertexShader == NULL || createInfo.ullVertexShaderSizeBytes == 0 ||
+		createInfo.pPixelShader == NULL || createInfo.ullPixelShaderSizeBytes == 0 ||
+		createInfo.ullVertexShaderSizeBytes > std::numeric_limits<size_t>::max() ||
+		createInfo.ullPixelShaderSizeBytes > std::numeric_limits<size_t>::max() ||
+		(createInfo.ullVertexShaderSizeBytes & 3) != 0 || (createInfo.ullPixelShaderSizeBytes & 3) != 0 ||
+		createInfo.ulVertexStrideBytes == 0 || createInfo.pVertexAttributes == NULL || createInfo.ulVertexAttributeCount == 0 ||
+		m_renderPass == VK_NULL_HANDLE)
+	{
+		return false;
+	}
+
+	std::vector<VkVertexInputAttributeDescription> attributes;
+	attributes.reserve(createInfo.ulVertexAttributeCount);
+	for (uint32_t i = 0; i < createInfo.ulVertexAttributeCount; ++i)
+	{
+		const RendererVertexAttribute& attribute = createInfo.pVertexAttributes[i];
+		VkFormat format = VK_FORMAT_UNDEFINED;
+		uint32_t attributeSize = 0;
+		switch (attribute.eFormat)
+		{
+		case RENDERER_VERTEX_FLOAT2: format = VK_FORMAT_R32G32_SFLOAT; attributeSize = 8; break;
+		case RENDERER_VERTEX_FLOAT3: format = VK_FORMAT_R32G32B32_SFLOAT; attributeSize = 12; break;
+		case RENDERER_VERTEX_FLOAT4: format = VK_FORMAT_R32G32B32A32_SFLOAT; attributeSize = 16; break;
+		case RENDERER_VERTEX_UNORM8X4: format = VK_FORMAT_R8G8B8A8_UNORM; attributeSize = 4; break;
+		default: return false;
+		}
+		if (attribute.ulOffsetBytes > createInfo.ulVertexStrideBytes ||
+			attributeSize > createInfo.ulVertexStrideBytes - attribute.ulOffsetBytes) return false;
+		VkVertexInputAttributeDescription description = {};
+		description.location = attribute.ulLocation;
+		description.binding = 0;
+		description.format = format;
+		description.offset = attribute.ulOffsetBytes;
+		attributes.push_back(description);
+	}
+
+	VkShaderModuleCreateInfo vertexModuleInfo = {};
+	vertexModuleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+	vertexModuleInfo.codeSize = static_cast<size_t>(createInfo.ullVertexShaderSizeBytes);
+	vertexModuleInfo.pCode = static_cast<const uint32_t*>(createInfo.pVertexShader);
+	VkShaderModule vertexModule = VK_NULL_HANDLE;
+	if (vkCreateShaderModule(m_device, &vertexModuleInfo, NULL, &vertexModule) != VK_SUCCESS) return false;
+	VkShaderModuleCreateInfo pixelModuleInfo = {};
+	pixelModuleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+	pixelModuleInfo.codeSize = static_cast<size_t>(createInfo.ullPixelShaderSizeBytes);
+	pixelModuleInfo.pCode = static_cast<const uint32_t*>(createInfo.pPixelShader);
+	VkShaderModule pixelModule = VK_NULL_HANDLE;
+	if (vkCreateShaderModule(m_device, &pixelModuleInfo, NULL, &pixelModule) != VK_SUCCESS)
+	{
+		vkDestroyShaderModule(m_device, vertexModule, NULL);
+		return false;
+	}
+
+	VkPipelineShaderStageCreateInfo stages[2] = {};
+	stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+	stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+	stages[0].module = vertexModule;
+	stages[0].pName = "main";
+	stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+	stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+	stages[1].module = pixelModule;
+	stages[1].pName = "main";
+	VkVertexInputBindingDescription binding = {};
+	binding.binding = 0;
+	binding.stride = createInfo.ulVertexStrideBytes;
+	binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+	VkPipelineVertexInputStateCreateInfo vertexInput = {};
+	vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+	vertexInput.vertexBindingDescriptionCount = 1;
+	vertexInput.pVertexBindingDescriptions = &binding;
+	vertexInput.vertexAttributeDescriptionCount = static_cast<uint32_t>(attributes.size());
+	vertexInput.pVertexAttributeDescriptions = attributes.data();
+	VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+	switch (createInfo.eTopology)
+	{
+	case RENDERER_TOPOLOGY_TRIANGLE_LIST: topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; break;
+	case RENDERER_TOPOLOGY_LINE_LIST: topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST; break;
+	case RENDERER_TOPOLOGY_POINT_LIST: topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST; break;
+	default:
+		vkDestroyShaderModule(m_device, pixelModule, NULL);
+		vkDestroyShaderModule(m_device, vertexModule, NULL);
+		return false;
+	}
+	VkPipelineInputAssemblyStateCreateInfo inputAssembly = {};
+	inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+	inputAssembly.topology = topology;
+	VkPipelineViewportStateCreateInfo viewportState = {};
+	viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+	viewportState.viewportCount = 1;
+	viewportState.scissorCount = 1;
+	VkPipelineRasterizationStateCreateInfo rasterization = {};
+	rasterization.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+	rasterization.polygonMode = VK_POLYGON_MODE_FILL;
+	rasterization.cullMode = VK_CULL_MODE_NONE;
+	rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+	rasterization.lineWidth = 1.0f;
+	VkPipelineMultisampleStateCreateInfo multisample = {};
+	multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+	multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+	VkPipelineColorBlendAttachmentState colorBlendAttachment = {};
+	colorBlendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+		VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+	VkPipelineColorBlendStateCreateInfo colorBlend = {};
+	colorBlend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+	colorBlend.attachmentCount = 1;
+	colorBlend.pAttachments = &colorBlendAttachment;
+	VkDynamicState dynamicStates[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+	VkPipelineDynamicStateCreateInfo dynamicState = {};
+	dynamicState.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+	dynamicState.dynamicStateCount = 2;
+	dynamicState.pDynamicStates = dynamicStates;
+	VkPipelineLayoutCreateInfo layoutInfo = {};
+	layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+	PipelineResource resource = {};
+	VkResult result = vkCreatePipelineLayout(m_device, &layoutInfo, NULL, &resource.layout);
+	if (result == VK_SUCCESS)
+	{
+		VkGraphicsPipelineCreateInfo pipelineInfo = {};
+		pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+		pipelineInfo.stageCount = 2;
+		pipelineInfo.pStages = stages;
+		pipelineInfo.pVertexInputState = &vertexInput;
+		pipelineInfo.pInputAssemblyState = &inputAssembly;
+		pipelineInfo.pViewportState = &viewportState;
+		pipelineInfo.pRasterizationState = &rasterization;
+		pipelineInfo.pMultisampleState = &multisample;
+		pipelineInfo.pColorBlendState = &colorBlend;
+		pipelineInfo.pDynamicState = &dynamicState;
+		pipelineInfo.layout = resource.layout;
+		pipelineInfo.renderPass = m_renderPass;
+		pipelineInfo.subpass = 0;
+		pipelineInfo.basePipelineIndex = -1;
+		result = vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &pipelineInfo, NULL, &resource.pipeline);
+	}
+	vkDestroyShaderModule(m_device, pixelModule, NULL);
+	vkDestroyShaderModule(m_device, vertexModule, NULL);
+	if (result != VK_SUCCESS)
+	{
+		if (resource.layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(m_device, resource.layout, NULL);
+		return false;
+	}
+	resource.topology = topology;
+	resource.vertexStride = createInfo.ulVertexStrideBytes;
+	if (m_pipelines.size() >= std::numeric_limits<uint32_t>::max())
+	{
+		vkDestroyPipeline(m_device, resource.pipeline, NULL);
+		vkDestroyPipelineLayout(m_device, resource.layout, NULL);
+		return false;
+	}
+	uint32_t index = 0;
+	for (; index < m_pipelines.size(); ++index)
+	{
+		if (m_pipelines[index].pipeline == VK_NULL_HANDLE) break;
+	}
+	if (index == m_pipelines.size())
+	{
+		resource.generation = 1;
+		m_pipelines.push_back(resource);
+	}
+	else
+	{
+		resource.generation = m_pipelines[index].generation;
+		m_pipelines[index] = resource;
+	}
+	pHandle->ulIndex = index;
+	pHandle->ulGeneration = m_pipelines[index].generation;
+	pHandle->eBackend = RENDERER_BACKEND_VULKAN;
+	return true;
+}
+
+int VulkanDevice::FindPipeline(RendererPipelineHandle handle) const
+{
+	if (handle.eBackend != RENDERER_BACKEND_VULKAN || handle.ulIndex >= m_pipelines.size() ||
+		handle.ulIndex > static_cast<uint32_t>(std::numeric_limits<int>::max())) return -1;
+	const PipelineResource& pipeline = m_pipelines[handle.ulIndex];
+	if (pipeline.pipeline == VK_NULL_HANDLE || pipeline.generation != handle.ulGeneration) return -1;
+	return static_cast<int>(handle.ulIndex);
+}
+
+void VulkanDevice::DestroyGraphicsPipeline(RendererPipelineHandle handle)
+{
+	if (m_frameOpen) return;
+	const int index = FindPipeline(handle);
+	if (index < 0 || vkDeviceWaitIdle(m_device) != VK_SUCCESS) return;
+	PipelineResource& pipeline = m_pipelines[index];
+	if (m_boundPipeline == index) m_boundPipeline = -1;
+	vkDestroyPipeline(m_device, pipeline.pipeline, NULL);
+	vkDestroyPipelineLayout(m_device, pipeline.layout, NULL);
+	pipeline.pipeline = VK_NULL_HANDLE;
+	pipeline.layout = VK_NULL_HANDLE;
+	++pipeline.generation;
+	if (pipeline.generation == 0) pipeline.generation = 1;
+}
+
+bool VulkanDevice::SetGraphicsPipeline(RendererPipelineHandle handle)
+{
+	const int index = FindPipeline(handle);
+	if (!m_frameOpen || index < 0) return false;
+	vkCmdBindPipeline(m_commandBuffers[m_frameIndex], VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelines[index].pipeline);
+	m_boundPipeline = index;
+	m_vertexBufferBound = false;
+	m_boundVertexCount = 0;
+	return true;
+}
+
+bool VulkanDevice::SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes)
+{
+	const int index = FindBuffer(handle);
+	if (!m_frameOpen || m_boundPipeline < 0 || index < 0 ||
+		(m_buffers[index].usageFlags & RENDERER_BUFFER_USAGE_VERTEX) == 0 ||
+		ullOffsetBytes >= m_buffers[index].size || m_buffers[index].mappedData != NULL) return false;
+	VkDeviceSize offset = ullOffsetBytes;
+	vkCmdBindVertexBuffers(m_commandBuffers[m_frameIndex], 0, 1, &m_buffers[index].buffer, &offset);
+	m_vertexBufferBound = true;
+	m_boundVertexCount = (m_buffers[index].size - ullOffsetBytes) / m_pipelines[m_boundPipeline].vertexStride;
+	return true;
+}
+
+bool VulkanDevice::SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes)
+{
+	const int index = FindBuffer(handle);
+	if (!m_frameOpen || index < 0 || (m_buffers[index].usageFlags & RENDERER_BUFFER_USAGE_INDEX) == 0 ||
+		ullOffsetBytes >= m_buffers[index].size || m_buffers[index].mappedData != NULL) return false;
+	VkIndexType type = VK_INDEX_TYPE_UINT16;
+	uint32_t stride = 2;
+	if (eFormat == RENDERER_INDEX_UINT32)
+	{
+		type = VK_INDEX_TYPE_UINT32;
+		stride = 4;
+	}
+	else if (eFormat != RENDERER_INDEX_UINT16) return false;
+	if (ullOffsetBytes % stride != 0) return false;
+	vkCmdBindIndexBuffer(m_commandBuffers[m_frameIndex], m_buffers[index].buffer, ullOffsetBytes, type);
+	m_indexBufferBound = true;
+	m_boundIndexCount = (m_buffers[index].size - ullOffsetBytes) / stride;
+	return true;
+}
+
+bool VulkanDevice::Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex)
+{
+	if (!m_frameOpen || m_boundPipeline < 0 || !m_vertexBufferBound || ulVertexCount == 0 ||
+		ulFirstVertex > m_boundVertexCount || ulVertexCount > m_boundVertexCount - ulFirstVertex) return false;
+	vkCmdDraw(m_commandBuffers[m_frameIndex], ulVertexCount, 1, ulFirstVertex, 0);
+	return true;
+}
+
+bool VulkanDevice::DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex)
+{
+	if (!m_frameOpen || m_boundPipeline < 0 || !m_vertexBufferBound || !m_indexBufferBound || ulIndexCount == 0 ||
+		ulFirstIndex > m_boundIndexCount || ulIndexCount > m_boundIndexCount - ulFirstIndex) return false;
+	vkCmdDrawIndexed(m_commandBuffers[m_frameIndex], ulIndexCount, 1, ulFirstIndex, lBaseVertex, 0);
+	return true;
 }
 
 int VulkanDevice::FindBuffer(RendererBufferHandle handle) const
@@ -808,6 +1101,20 @@ void VulkanDevice::DestroyBuffers()
 		m_buffers[i].usageFlags = 0;
 		++m_buffers[i].generation;
 		if (m_buffers[i].generation == 0) m_buffers[i].generation = 1;
+	}
+}
+
+void VulkanDevice::DestroyPipelines()
+{
+	if (m_device == VK_NULL_HANDLE) return;
+	for (size_t i = 0; i < m_pipelines.size(); ++i)
+	{
+		if (m_pipelines[i].pipeline != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_pipelines[i].pipeline, NULL);
+		if (m_pipelines[i].layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(m_device, m_pipelines[i].layout, NULL);
+		m_pipelines[i].pipeline = VK_NULL_HANDLE;
+		m_pipelines[i].layout = VK_NULL_HANDLE;
+		++m_pipelines[i].generation;
+		if (m_pipelines[i].generation == 0) m_pipelines[i].generation = 1;
 	}
 }
 

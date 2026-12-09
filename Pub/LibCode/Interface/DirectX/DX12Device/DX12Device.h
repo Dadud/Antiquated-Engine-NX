@@ -34,6 +34,13 @@ public:
 	void* MapBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, uint64_t ullSizeBytes) override;
 	bool UnmapBuffer(RendererBufferHandle handle, bool bWasWritten) override;
 	void DestroyBuffer(RendererBufferHandle handle) override;
+	bool CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle) override;
+	void DestroyGraphicsPipeline(RendererPipelineHandle handle) override;
+	bool SetGraphicsPipeline(RendererPipelineHandle handle) override;
+	bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) override;
+	bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) override;
+	bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) override;
+	bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) override;
 
 	ID3D12Device* GetDevice() const;
 	ID3D12GraphicsCommandList* GetCommandList() const;
@@ -45,7 +52,9 @@ private:
 	HRESULT WaitForFrame();
 	void ReleaseRenderTargets();
 	void ReleaseBuffers();
+	void ReleasePipelines();
 	int FindBuffer(RendererBufferHandle handle) const;
+	int FindPipeline(RendererPipelineHandle handle) const;
 
 	struct BufferResource
 	{
@@ -58,11 +67,26 @@ private:
 		uint64_t ullMappedSizeBytes;
 	};
 
+	struct PipelineResource
+	{
+		Microsoft::WRL::ComPtr<ID3D12RootSignature> pRootSignature;
+		Microsoft::WRL::ComPtr<ID3D12PipelineState> pPipelineState;
+		D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType;
+		uint32_t ulVertexStrideBytes;
+		uint32_t ulGeneration;
+	};
+
 	HWND m_hWindow;
 	unsigned int m_width;
 	unsigned int m_height;
 	unsigned int m_frameIndex;
 	bool m_frameOpen;
+	int m_boundPipeline;
+	bool m_vertexBufferBound;
+	bool m_indexBufferBound;
+	uint64_t m_boundVertexCount;
+	uint64_t m_boundIndexCount;
+	D3D12_INDEX_BUFFER_VIEW m_indexBufferView;
 	HANDLE m_fenceEvent;
 	UINT64 m_fenceValue;
 	D3D12_VIEWPORT m_viewport;
@@ -77,6 +101,7 @@ private:
 	Microsoft::WRL::ComPtr<ID3D12Resource> m_renderTargets[kFrameCount];
 	Microsoft::WRL::ComPtr<ID3D12Fence> m_fence;
 	std::vector<BufferResource> m_buffers;
+	std::vector<PipelineResource> m_pipelines;
 };
 
 #endif // _WIN32

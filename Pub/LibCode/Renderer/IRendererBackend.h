@@ -41,6 +41,55 @@ enum RendererBufferUsageFlag
 	RENDERER_BUFFER_USAGE_UNIFORM = 1 << 2,
 };
 
+enum RendererVertexFormat
+{
+	RENDERER_VERTEX_FLOAT2 = 1,
+	RENDERER_VERTEX_FLOAT3 = 2,
+	RENDERER_VERTEX_FLOAT4 = 3,
+	RENDERER_VERTEX_UNORM8X4 = 4,
+};
+
+enum RendererPrimitiveTopology
+{
+	RENDERER_TOPOLOGY_TRIANGLE_LIST = 1,
+	RENDERER_TOPOLOGY_LINE_LIST = 2,
+	RENDERER_TOPOLOGY_POINT_LIST = 3,
+};
+
+enum RendererIndexFormat
+{
+	RENDERER_INDEX_UINT16 = 1,
+	RENDERER_INDEX_UINT32 = 2,
+};
+
+struct RendererVertexAttribute
+{
+	uint32_t ulLocation;
+	uint32_t ulOffsetBytes;
+	RendererVertexFormat eFormat;
+	const char* pSemanticName;
+	uint32_t ulSemanticIndex;
+};
+
+struct RendererGraphicsPipelineCreateInfo
+{
+	const void* pVertexShader;
+	uint64_t ullVertexShaderSizeBytes;
+	const void* pPixelShader;
+	uint64_t ullPixelShaderSizeBytes;
+	const RendererVertexAttribute* pVertexAttributes;
+	uint32_t ulVertexAttributeCount;
+	uint32_t ulVertexStrideBytes;
+	RendererPrimitiveTopology eTopology;
+};
+
+struct RendererPipelineHandle
+{
+	uint32_t ulIndex;
+	uint32_t ulGeneration;
+	RendererBackendType eBackend;
+};
+
 struct RendererBufferHandle
 {
 	uint32_t ulIndex;
@@ -74,6 +123,15 @@ public:
 	virtual void* MapBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, uint64_t ullSizeBytes) = 0;
 	virtual bool UnmapBuffer(RendererBufferHandle handle, bool bWasWritten) = 0;
 	virtual void DestroyBuffer(RendererBufferHandle handle) = 0;
+	// Shader bytes are backend-native: DXIL for DX12, SPIR-V for Vulkan. This first
+	// pipeline contract has no descriptor bindings, depth target, or blend state.
+	virtual bool CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle) = 0;
+	virtual void DestroyGraphicsPipeline(RendererPipelineHandle handle) = 0;
+	virtual bool SetGraphicsPipeline(RendererPipelineHandle handle) = 0;
+	virtual bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) = 0;
+	virtual bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) = 0;
+	virtual bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) = 0;
+	virtual bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) = 0;
 };
 
 #endif // PUB_RENDERER_IRENDERERBACKEND_H
