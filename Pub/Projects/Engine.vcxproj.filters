@@ -19,6 +19,9 @@
     <Filter Include="OpenGL">
       <UniqueIdentifier>{ba65e1e9-487c-4dcf-92c1-dc64378cb44e}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Renderer">
+      <UniqueIdentifier>{92ff3ec0-cdb3-4da1-91e5-b654faea2064}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Include\FBX">
       <UniqueIdentifier>{4317d535-c4c6-40ee-a608-85e6c0054a4b}</UniqueIdentifier>
     </Filter>
@@ -128,6 +131,9 @@
     <ClInclude Include="..\LibCode\Engine\EngineCamera.h" />
     <ClInclude Include="..\Include\EngineMaths.h" />
     <ClInclude Include="..\LibCode\Engine\EngineMesh.h" />
+    <ClInclude Include="..\LibCode\Engine\Renderer\EngineRendererMesh.h">
+      <Filter>Renderer</Filter>
+    </ClInclude>
     <ClInclude Include="..\LibCode\Engine\ModelArchive.h" />
     <ClInclude Include="..\LibCode\Engine\ModelFiles.h" />
     <ClInclude Include="..\LibCode\Engine\ModelMaterialData.h" />
@@ -716,6 +722,9 @@
     <ClCompile Include="..\LibCode\Engine\Engine.cpp" />
     <ClCompile Include="..\LibCode\Engine\EngineCamera.cpp" />
     <ClCompile Include="..\LibCode\Engine\EngineMesh.cpp" />
+    <ClCompile Include="..\LibCode\Engine\Renderer\EngineRendererMesh.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
     <ClCompile Include="..\LibCode\Engine\Maths.cpp" />
     <ClCompile Include="..\LibCode\Engine\ModelArchive.cpp" />
     <ClCompile Include="..\LibCode\Engine\ModelFiles.cpp" />

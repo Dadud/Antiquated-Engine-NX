@@ -1005,6 +1005,7 @@
     <ClInclude Include="..\LibCode\Engine\EngineCamera.h" />
     <ClInclude Include="..\Include\EngineMaths.h" />
     <ClInclude Include="..\LibCode\Engine\EngineMesh.h" />
+    <ClInclude Include="..\LibCode\Engine\Renderer\EngineRendererMesh.h" />
     <ClInclude Include="..\LibCode\Engine\ModelArchive.h" />
     <ClInclude Include="..\LibCode\Engine\ModelFiles.h" />
     <ClInclude Include="..\LibCode\Engine\ModelMaterialData.h" />
@@ -1207,6 +1208,7 @@
     <ClCompile Include="..\LibCode\Engine\Engine.cpp" />
     <ClCompile Include="..\LibCode\Engine\EngineCamera.cpp" />
     <ClCompile Include="..\LibCode\Engine\EngineMesh.cpp" />
+    <ClCompile Include="..\LibCode\Engine\Renderer\EngineRendererMesh.cpp" />
     <ClCompile Include="..\LibCode\Engine\Maths.cpp" />
     <ClCompile Include="..\LibCode\Engine\ModelArchive.cpp" />
     <ClCompile Include="..\LibCode\Engine\ModelFiles.cpp" />

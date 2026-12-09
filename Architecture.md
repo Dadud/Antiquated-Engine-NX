@@ -230,6 +230,10 @@ The SDL3 application/platform port audit and staged follow-up work are recorded 
 [`docs/rendering/SDL3_ENGINE_PORT_PLAN.md`](docs/rendering/SDL3_ENGINE_PORT_PLAN.md). SDL3 currently hosts only the
 renderer sample and Vulkan surface; the shipped Engine/Interface platform remains Win32/DX9.
 
+`Pub/LibCode/Engine/Renderer/EngineRendererMesh` is an internal snapshot bridge for `EngineMesh` vertices and
+material-indexed subsets. It builds with the Engine DX9 project but is not yet called by `ModelRenderingDX` and
+does not translate materials or shaders; see the renderer plan for the integration sequence.
+
 
 Known quirks / gotchas
 ----------------------
