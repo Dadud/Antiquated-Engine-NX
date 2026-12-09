@@ -227,4 +227,25 @@ private:
 	EngineRendererMesh m_xMesh;
 };
 
+// Opt-in registry for Engine-loaded static/keyframe models. DrawModel preserves caller order so render-pass
+// policy and transparent sorting stay with the application. Register/Unregister/Shutdown require a closed frame.
+class EngineRendererSceneAdapter
+{
+public:
+	EngineRendererSceneAdapter();
+	~EngineRendererSceneAdapter();
+	bool Initialise(IRendererBackend* pRenderer, EngineRendererMaterialProvider* pMaterialProvider);
+	void Shutdown();
+	bool RegisterModel(MODEL_RENDER_DATA* pModelData);
+	void UnregisterModel(MODEL_RENDER_DATA* pModelData);
+	bool DrawModel(MODEL_RENDER_DATA* pModelData, void* pDrawContext, bool bShadowPass, bool bRefreshVertices);
+
+private:
+	EngineRendererSceneAdapter(const EngineRendererSceneAdapter&);
+	EngineRendererSceneAdapter& operator=(const EngineRendererSceneAdapter&);
+	IRendererBackend* m_pRenderer;
+	EngineRendererMaterialProvider* m_pMaterialProvider;
+	std::map<MODEL_RENDER_DATA*, EngineRendererModel*> m_xModels;
+};
+
 #endif // ENGINE_RENDERER_MODEL_H

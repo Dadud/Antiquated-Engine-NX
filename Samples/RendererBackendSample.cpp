@@ -199,18 +199,18 @@ private:
 	EngineRendererTextureSource* m_pATMTextureSource;
 };
 
-static bool DrawEngineModelSample(EngineRendererModel* model, MODEL_RENDER_DATA* pModelData,
+static bool DrawEngineModelSample(EngineRendererSceneAdapter* model, MODEL_RENDER_DATA* pModelData,
 	EngineRendererBasicMaterialProvider* pMaterialProvider, EngineRendererBasicMaterialDrawContext* pDrawContext,
 	bool bShadowPass)
 {
 	if (model == NULL || pModelData == NULL || pMaterialProvider == NULL || pDrawContext == NULL) return false;
 	pDrawContext->bShadowPass = bShadowPass;
-	if (model->Draw(pModelData, pMaterialProvider, pDrawContext, bShadowPass, false)) return true;
+	if (model->DrawModel(pModelData, pDrawContext, bShadowPass, false)) return true;
 	std::fprintf(stderr, "EngineRendererModel material submission failed (%s pass).\n", bShadowPass ? "shadow" : "main");
 	return false;
 }
 
-static bool DrawEngineBlendModeSamples(EngineRendererModel* model, MODEL_RENDER_DATA* pModelData,
+static bool DrawEngineBlendModeSamples(EngineRendererSceneAdapter* model, MODEL_RENDER_DATA* pModelData,
 	EngineRendererBasicMaterialProvider* pMaterialProvider, EngineRendererBasicMaterialDrawContext* pDrawContext,
 	ModelMaterialData* pBaseMaterial, ModelMaterialData* pOverlayMaterial, bool bShadowPass)
 {
@@ -499,12 +499,11 @@ int main(int argc, char** argv)
 	RendererBufferHandle indexBuffer = {};
 	RendererBufferHandle uniformBuffer = {};
 	EngineMesh engineMesh;
-	EngineRendererModel engineRendererModel;
+	EngineRendererSceneAdapter engineSceneAdapter;
 	MODEL_RENDER_DATA engineModelData = {};
 	ModelMaterialData engineMaterial;
 	ModelMaterialData engineCasterMaterial;
 	EngineMesh atmEngineMesh;
-	EngineRendererModel atmRendererModel;
 	MODEL_RENDER_DATA atmModelData = {};
 	ModelMaterialData atmMaterials[4];
 	EngineRendererBasicMaterialProvider engineMaterialProvider;
@@ -652,8 +651,8 @@ int main(int argc, char** argv)
 	bufferInfo.ullInitialDataSizeBytes = sizeof(material);
 	bufferInfo.pInitialData = &material;
 	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &uniformBuffer);
-	resourcesReady = resourcesReady && engineRendererModel.Initialise(renderer, &engineModelData) &&
-		atmRendererModel.Initialise(renderer, &atmModelData);
+	resourcesReady = resourcesReady && engineSceneAdapter.Initialise(renderer, &engineMaterialProvider) &&
+		engineSceneAdapter.RegisterModel(&engineModelData) && engineSceneAdapter.RegisterModel(&atmModelData);
 	RendererTextureCreateInfo textureInfo = {};
 	textureInfo.ulWidth = 2;
 	textureInfo.ulHeight = 2;
@@ -763,8 +762,7 @@ int main(int argc, char** argv)
 		uiBatch.Shutdown();
 		engineMaterialProvider.Shutdown();
 		engineTextureCache.Shutdown();
-		engineRendererModel.Shutdown();
-		atmRendererModel.Shutdown();
+		engineSceneAdapter.Shutdown();
 		if (engineMeshCreated) engineMesh.Release();
 		if (atmMeshCreated) atmEngineMesh.Release();
 		renderer->DestroyGraphicsPipeline(pipeline);
@@ -849,10 +847,10 @@ int main(int argc, char** argv)
 				!renderer->SetUniformBuffer(uniformBuffer) ||
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
 				(!blendTest && !atmReferenceTest && !renderer->DrawIndexed(3, 3, 0)) ||
-				!(blendTest ? DrawEngineBlendModeSamples(&engineRendererModel, &engineModelData, &engineMaterialProvider,
+				!(blendTest ? DrawEngineBlendModeSamples(&engineSceneAdapter, &engineModelData, &engineMaterialProvider,
 					&engineMaterialContext, &engineMaterial, &engineCasterMaterial, true) :
-					(atmReferenceTest || DrawEngineModelSample(&engineRendererModel, &engineModelData, &engineMaterialProvider, &engineMaterialContext, true))) ||
-				(blendTest || atmReferenceTest ? false : !DrawEngineModelSample(&atmRendererModel, &atmModelData,
+					(atmReferenceTest || DrawEngineModelSample(&engineSceneAdapter, &engineModelData, &engineMaterialProvider, &engineMaterialContext, true))) ||
+				(blendTest || atmReferenceTest ? false : !DrawEngineModelSample(&engineSceneAdapter, &atmModelData,
 					&engineMaterialProvider, &atmMaterialContext, true)) ||
 				(hasR32FloatTarget && (!renderer->SetRenderTarget(linearDepthTarget, 1.0f, 1.0f, 1.0f, 1.0f) ||
 					!renderer->SetGraphicsPipeline(linearDepthPipeline) ||
@@ -890,10 +888,10 @@ int main(int argc, char** argv)
 				!renderer->SetRenderTargetDepthTexture(renderTarget, 5, RENDERER_TEXTURE_FILTER_POINT,
 					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 				(!blendTest && !atmReferenceTest && !renderer->DrawIndexed(3, 0, 0)) ||
-				!(blendTest ? DrawEngineBlendModeSamples(&engineRendererModel, &engineModelData, &engineMaterialProvider,
+				!(blendTest ? DrawEngineBlendModeSamples(&engineSceneAdapter, &engineModelData, &engineMaterialProvider,
 					&engineMaterialContext, &engineMaterial, &engineCasterMaterial, false) :
-					(atmReferenceTest || DrawEngineModelSample(&engineRendererModel, &engineModelData, &engineMaterialProvider, &engineMaterialContext, false))) ||
-				(blendTest ? false : !DrawEngineModelSample(&atmRendererModel, &atmModelData,
+					(atmReferenceTest || DrawEngineModelSample(&engineSceneAdapter, &engineModelData, &engineMaterialProvider, &engineMaterialContext, false))) ||
+				(blendTest ? false : !DrawEngineModelSample(&engineSceneAdapter, &atmModelData,
 					&engineMaterialProvider, &atmMaterialContext, false)) ||
 				!BindSampleDrawResources(renderer, alphaPipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
 					linearDepthTarget, renderTarget, hasR32FloatTarget, hasStencil, transform, sizeof(transform)) ||
@@ -930,8 +928,7 @@ int main(int argc, char** argv)
 	uiBatch.Shutdown();
 	engineMaterialProvider.Shutdown();
 	engineTextureCache.Shutdown();
-	engineRendererModel.Shutdown();
-	atmRendererModel.Shutdown();
+	engineSceneAdapter.Shutdown();
 	if (engineMeshCreated) engineMesh.Release();
 	if (atmMeshCreated) atmEngineMesh.Release();
 	renderer->DestroyGraphicsPipeline(pipeline);

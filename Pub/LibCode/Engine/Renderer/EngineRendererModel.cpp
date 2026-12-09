@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <limits>
+#include <new>
 
 static_assert(sizeof(EngineRendererBasicMaterialConstants) == 464, "EngineModelBasic.hlsl constant layout changed");
 
@@ -801,4 +802,65 @@ bool EngineRendererModel::Draw(MODEL_RENDER_DATA* pModelData,
 			!m_xMesh.DrawSubset(subset)) return false;
 	}
 	return true;
+}
+
+EngineRendererSceneAdapter::EngineRendererSceneAdapter()
+	: m_pRenderer(NULL)
+	, m_pMaterialProvider(NULL)
+{
+}
+
+EngineRendererSceneAdapter::~EngineRendererSceneAdapter()
+{
+	Shutdown();
+}
+
+bool EngineRendererSceneAdapter::Initialise(IRendererBackend* pRenderer,
+	EngineRendererMaterialProvider* pMaterialProvider)
+{
+	Shutdown();
+	if (pRenderer == NULL || pMaterialProvider == NULL) return false;
+	m_pRenderer = pRenderer;
+	m_pMaterialProvider = pMaterialProvider;
+	return true;
+}
+
+void EngineRendererSceneAdapter::Shutdown()
+{
+	for (std::map<MODEL_RENDER_DATA*, EngineRendererModel*>::iterator it = m_xModels.begin();
+		it != m_xModels.end(); ++it) delete it->second;
+	m_xModels.clear();
+	m_pRenderer = NULL;
+	m_pMaterialProvider = NULL;
+}
+
+bool EngineRendererSceneAdapter::RegisterModel(MODEL_RENDER_DATA* pModelData)
+{
+	if (m_pRenderer == NULL || pModelData == NULL) return false;
+	if (m_xModels.find(pModelData) != m_xModels.end()) return true;
+	EngineRendererModel* pModel = new (std::nothrow) EngineRendererModel();
+	if (pModel == NULL) return false;
+	if (!pModel->Initialise(m_pRenderer, pModelData))
+	{
+		delete pModel;
+		return false;
+	}
+	m_xModels.insert(std::make_pair(pModelData, pModel));
+	return true;
+}
+
+void EngineRendererSceneAdapter::UnregisterModel(MODEL_RENDER_DATA* pModelData)
+{
+	std::map<MODEL_RENDER_DATA*, EngineRendererModel*>::iterator it = m_xModels.find(pModelData);
+	if (it == m_xModels.end()) return;
+	delete it->second;
+	m_xModels.erase(it);
+}
+
+bool EngineRendererSceneAdapter::DrawModel(MODEL_RENDER_DATA* pModelData, void* pDrawContext,
+	bool bShadowPass, bool bRefreshVertices)
+{
+	std::map<MODEL_RENDER_DATA*, EngineRendererModel*>::iterator it = m_xModels.find(pModelData);
+	return m_pMaterialProvider != NULL && pDrawContext != NULL && it != m_xModels.end() &&
+		it->second->Draw(pModelData, m_pMaterialProvider, pDrawContext, bShadowPass, bRefreshVertices);
 }
