@@ -18,11 +18,43 @@ namespace
 		float uv[2];
 		float tangent[3];
 	};
+
+	bool ReadEngineVertices(EngineMesh* pMesh, std::vector<RendererEngineVertex>* pVertices)
+	{
+		if (pMesh == NULL || pVertices == NULL || pMesh->GetNumVertices() <= 0) return false;
+		const uint32_t vertexCount = static_cast<uint32_t>(pMesh->GetNumVertices());
+		pVertices->resize(vertexCount);
+		unsigned char* pVertexData = NULL;
+		pMesh->LockVertexBuffer(kLock_ReadOnly, &pVertexData);
+		if (pVertexData == NULL) return false;
+		const CUSTOMVERTEX* pSourceVertices = reinterpret_cast<const CUSTOMVERTEX*>(pVertexData);
+		for (uint32_t i = 0; i < vertexCount; ++i)
+		{
+			RendererEngineVertex& vertex = (*pVertices)[i];
+			vertex.position[0] = pSourceVertices[i].position.x;
+			vertex.position[1] = pSourceVertices[i].position.y;
+			vertex.position[2] = pSourceVertices[i].position.z;
+			vertex.normal[0] = pSourceVertices[i].normal.x;
+			vertex.normal[1] = pSourceVertices[i].normal.y;
+			vertex.normal[2] = pSourceVertices[i].normal.z;
+			const uint32_t color = pSourceVertices[i].color;
+			vertex.colorRGBA = ((color >> 16) & 0xff) | (color & 0xff00) |
+				((color & 0xff) << 16) | (color & 0xff000000);
+			vertex.uv[0] = pSourceVertices[i].tu;
+			vertex.uv[1] = pSourceVertices[i].tv;
+			vertex.tangent[0] = pSourceVertices[i].tangent.x;
+			vertex.tangent[1] = pSourceVertices[i].tangent.y;
+			vertex.tangent[2] = pSourceVertices[i].tangent.z;
+		}
+		pMesh->UnlockVertexBuffer();
+		return true;
+	}
 }
 
 EngineRendererMesh::EngineRendererMesh()
 	: m_pRenderer(NULL)
 	, m_ulBoundSubsetIndex((std::numeric_limits<uint32_t>::max)())
+	, m_ulVertexCount(0)
 {
 	std::memset(&m_xVertexBuffer, 0, sizeof(m_xVertexBuffer));
 	std::memset(&m_xIndexBuffer, 0, sizeof(m_xIndexBuffer));
@@ -42,33 +74,10 @@ bool EngineRendererMesh::Initialise(IRendererBackend* pRenderer, EngineMesh* pMe
 	const uint32_t faceCount = static_cast<uint32_t>(pMesh->GetNumFaces());
 	if (vertexCount > (std::numeric_limits<size_t>::max)() / sizeof(RendererEngineVertex) ||
 		faceCount > (std::numeric_limits<size_t>::max)() / (3 * sizeof(uint32_t))) return false;
-	std::vector<RendererEngineVertex> vertices(vertexCount);
+	std::vector<RendererEngineVertex> vertices;
+	if (!ReadEngineVertices(pMesh, &vertices)) return false;
 	std::vector<uint32_t> sourceIndices(static_cast<size_t>(faceCount) * 3);
 	std::map<uint32_t, std::vector<uint32_t> > subsetIndices;
-
-	unsigned char* pVertexData = NULL;
-	pMesh->LockVertexBuffer(kLock_ReadOnly, &pVertexData);
-	if (pVertexData == NULL) return false;
-	const CUSTOMVERTEX* pSourceVertices = reinterpret_cast<const CUSTOMVERTEX*>(pVertexData);
-	for (uint32_t i = 0; i < vertexCount; ++i)
-	{
-		RendererEngineVertex& vertex = vertices[i];
-		vertex.position[0] = pSourceVertices[i].position.x;
-		vertex.position[1] = pSourceVertices[i].position.y;
-		vertex.position[2] = pSourceVertices[i].position.z;
-		vertex.normal[0] = pSourceVertices[i].normal.x;
-		vertex.normal[1] = pSourceVertices[i].normal.y;
-		vertex.normal[2] = pSourceVertices[i].normal.z;
-		const uint32_t color = pSourceVertices[i].color;
-		vertex.colorRGBA = ((color >> 16) & 0xff) | (color & 0xff00) |
-			((color & 0xff) << 16) | (color & 0xff000000);
-		vertex.uv[0] = pSourceVertices[i].tu;
-		vertex.uv[1] = pSourceVertices[i].tv;
-		vertex.tangent[0] = pSourceVertices[i].tangent.x;
-		vertex.tangent[1] = pSourceVertices[i].tangent.y;
-		vertex.tangent[2] = pSourceVertices[i].tangent.z;
-	}
-	pMesh->UnlockVertexBuffer();
 
 	unsigned char* pIndexData = NULL;
 	pMesh->LockIndexBuffer(kLock_ReadOnly, &pIndexData);
@@ -118,7 +127,7 @@ bool EngineRendererMesh::Initialise(IRendererBackend* pRenderer, EngineMesh* pMe
 
 	RendererBufferCreateInfo bufferInfo = {};
 	bufferInfo.ullSizeBytes = static_cast<uint64_t>(vertices.size()) * sizeof(RendererEngineVertex);
-	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_VERTEX;
+	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_VERTEX | RENDERER_BUFFER_USAGE_DYNAMIC;
 	bufferInfo.ullInitialDataSizeBytes = bufferInfo.ullSizeBytes;
 	bufferInfo.pInitialData = &vertices[0];
 	if (!pRenderer->CreateBuffer(bufferInfo, &m_xVertexBuffer)) return false;
@@ -134,6 +143,7 @@ bool EngineRendererMesh::Initialise(IRendererBackend* pRenderer, EngineMesh* pMe
 	}
 	m_pRenderer = pRenderer;
 	m_xSubsets.swap(subsets);
+	m_ulVertexCount = vertexCount;
 	return true;
 }
 
@@ -146,6 +156,7 @@ void EngineRendererMesh::Shutdown()
 	}
 	m_pRenderer = NULL;
 	m_ulBoundSubsetIndex = (std::numeric_limits<uint32_t>::max)();
+	m_ulVertexCount = 0;
 	std::memset(&m_xVertexBuffer, 0, sizeof(m_xVertexBuffer));
 	std::memset(&m_xIndexBuffer, 0, sizeof(m_xIndexBuffer));
 	m_xSubsets.clear();
@@ -160,6 +171,15 @@ uint32_t EngineRendererMesh::GetSubsetMaterialId(uint32_t ulSubsetIndex) const
 {
 	return ulSubsetIndex < m_xSubsets.size() ? m_xSubsets[ulSubsetIndex].ulMaterialId :
 		(std::numeric_limits<uint32_t>::max)();
+}
+
+bool EngineRendererMesh::UpdateVertices(EngineMesh* pMesh)
+{
+	if (m_pRenderer == NULL || pMesh == NULL || pMesh->GetNumVertices() != static_cast<int>(m_ulVertexCount)) return false;
+	std::vector<RendererEngineVertex> vertices;
+	if (!ReadEngineVertices(pMesh, &vertices)) return false;
+	return m_pRenderer->UpdateBuffer(m_xVertexBuffer, 0, &vertices[0],
+		static_cast<uint64_t>(vertices.size()) * sizeof(RendererEngineVertex));
 }
 
 uint32_t EngineRendererMesh::GetVertexStrideBytes()

@@ -8,8 +8,9 @@
 
 #include <vector>
 
-// Immutable renderer-buffer snapshot of an EngineMesh. The renderer must outlive this object.
-// The caller binds material state after BindSubset and before DrawSubset. Recreate after mesh edits.
+// Renderer-buffer snapshot of an EngineMesh. The renderer must outlive this object.
+// Refresh changed vertices with UpdateVertices; recreate after topology or attribute edits.
+// The caller binds material state after BindSubset and before DrawSubset.
 class EngineRendererMesh
 {
 public:
@@ -21,6 +22,7 @@ public:
 
 	uint32_t GetSubsetCount() const;
 	uint32_t GetSubsetMaterialId(uint32_t ulSubsetIndex) const;
+	bool UpdateVertices(EngineMesh* pMesh);
 	static uint32_t GetVertexStrideBytes();
 	static void GetVertexAttributes(RendererVertexAttribute* pAttributes, uint32_t ulAttributeCount);
 	bool BindSubset(RendererPipelineHandle xPipeline, uint32_t ulSubsetIndex);
@@ -39,6 +41,7 @@ private:
 	RendererBufferHandle m_xIndexBuffer;
 	std::vector<Subset> m_xSubsets;
 	uint32_t m_ulBoundSubsetIndex;
+	uint32_t m_ulVertexCount;
 };
 
 #endif // ENGINE_RENDERER_MESH_H
