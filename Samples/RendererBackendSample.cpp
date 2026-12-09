@@ -127,6 +127,63 @@ static bool DrawEngineModelSample(EngineRendererModel* model, MODEL_RENDER_DATA*
 	return false;
 }
 
+static bool DrawEngineBlendModeSamples(EngineRendererModel* model, MODEL_RENDER_DATA* pModelData,
+	EngineRendererBasicMaterialProvider* pMaterialProvider, EngineRendererBasicMaterialDrawContext* pDrawContext,
+	ModelMaterialData* pBaseMaterial, ModelMaterialData* pOverlayMaterial, bool bShadowPass)
+{
+	static const ModelMaterialData::eBLEND_TYPES blendTypes[] = {
+		ModelMaterialData::NONE,
+		ModelMaterialData::ALPHABLEND,
+		ModelMaterialData::ADDITIVE_ALPHA,
+		ModelMaterialData::SUBTRACTIVE_ALPHA,
+		ModelMaterialData::COLOURBLEND,
+		ModelMaterialData::ADDITIVE_COLOUR,
+		ModelMaterialData::SUBTRACTIVE_COLOUR,
+		ModelMaterialData::ALPHABLEND_NOCUTOFF
+	};
+	if (model == NULL || pModelData == NULL || pMaterialProvider == NULL || pDrawContext == NULL ||
+		pBaseMaterial == NULL || pOverlayMaterial == NULL) return false;
+	const ModelMaterialData::eBLEND_TYPES baseBlend = pBaseMaterial->GetBlendType();
+	const ModelMaterialData::eBLEND_TYPES overlayBlend = pOverlayMaterial->GetBlendType();
+	const ENGINEMATRIX* pPreviousWorld = pDrawContext->pWorld;
+	const ENGINEMATRIX* pPreviousNormal = pDrawContext->pNormalTransform;
+	ENGINEMATRIX world = {};
+	ENGINEMATRIX normal = {};
+	const float scaleX = 0.11f;
+	const float scaleY = 0.48f;
+	normal._11 = 1.0f / scaleX;
+	normal._22 = 1.0f / scaleY;
+	normal._33 = normal._44 = 1.0f;
+	pDrawContext->bShadowPass = bShadowPass;
+	pBaseMaterial->SetBlendType(blendTypes[0]);
+	pOverlayMaterial->SetBlendType(blendTypes[0]);
+	for (uint32_t i = 0; i < sizeof(blendTypes) / sizeof(blendTypes[0]); ++i)
+	{
+		world = {};
+		world._11 = scaleX;
+		world._22 = scaleY;
+		world._33 = world._44 = 1.0f;
+		world._41 = -0.86f + 0.245f * static_cast<float>(i);
+		pBaseMaterial->SetBlendType(blendTypes[i]);
+		pOverlayMaterial->SetBlendType(blendTypes[i]);
+		pDrawContext->pWorld = &world;
+		pDrawContext->pNormalTransform = &normal;
+		if (!DrawEngineModelSample(model, pModelData, pMaterialProvider, pDrawContext, bShadowPass))
+		{
+			pBaseMaterial->SetBlendType(baseBlend);
+			pOverlayMaterial->SetBlendType(overlayBlend);
+			pDrawContext->pWorld = pPreviousWorld;
+			pDrawContext->pNormalTransform = pPreviousNormal;
+			return false;
+		}
+	}
+	pBaseMaterial->SetBlendType(baseBlend);
+	pOverlayMaterial->SetBlendType(overlayBlend);
+	pDrawContext->pWorld = pPreviousWorld;
+	pDrawContext->pNormalTransform = pPreviousNormal;
+	return true;
+}
+
 ModelMaterialData* FindMaterial(MODEL_RENDER_DATA* pModelData, int nAttrib)
 {
 	if (pModelData == NULL) return NULL;
@@ -213,16 +270,30 @@ int main(int argc, char** argv)
 		return 2;
 	}
 	const char* atmModelPath = RENDERER_SAMPLE_ATM_PATH;
+	const bool blendTest = argc > 2 && std::strcmp(argv[2], "blend-test") == 0;
 	if (argc > 2)
 	{
+		bool knownSampleMode = blendTest;
 #if defined(RENDERER_SAMPLE_ATM_V1_PATH)
-		if (std::strcmp(argv[2], "atm-v1") == 0) atmModelPath = RENDERER_SAMPLE_ATM_V1_PATH;
-		else if (std::strcmp(argv[2], "atm-textured") == 0) atmModelPath = RENDERER_SAMPLE_TEXTURED_ATM_PATH;
-		else if (std::strcmp(argv[2], "atm-multimaterial") == 0) atmModelPath = RENDERER_SAMPLE_MULTIMATERIAL_ATM_PATH;
-		else
-#endif
+		if (std::strcmp(argv[2], "atm-v1") == 0)
 		{
-			std::fprintf(stderr, "Usage: RendererBackendSample [vulkan|dx12] [atm-v1|atm-textured|atm-multimaterial]\n");
+			atmModelPath = RENDERER_SAMPLE_ATM_V1_PATH;
+			knownSampleMode = true;
+		}
+		else if (std::strcmp(argv[2], "atm-textured") == 0)
+		{
+			atmModelPath = RENDERER_SAMPLE_TEXTURED_ATM_PATH;
+			knownSampleMode = true;
+		}
+		else if (std::strcmp(argv[2], "atm-multimaterial") == 0)
+		{
+			atmModelPath = RENDERER_SAMPLE_MULTIMATERIAL_ATM_PATH;
+			knownSampleMode = true;
+		}
+#endif
+		if (!knownSampleMode)
+		{
+			std::fprintf(stderr, "Usage: RendererBackendSample [vulkan|dx12] [atm-v1|atm-textured|atm-multimaterial|blend-test]\n");
 			return 2;
 		}
 	}
@@ -701,8 +772,11 @@ int main(int argc, char** argv)
 				!renderer->SetUniformBuffer(uniformBuffer) ||
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
-				!DrawEngineModelSample(&engineRendererModel, &engineModelData, &engineMaterialProvider, &engineMaterialContext, true) ||
-				!DrawEngineModelSample(&atmRendererModel, &atmModelData, &engineMaterialProvider, &atmMaterialContext, true) ||
+				!(blendTest ? DrawEngineBlendModeSamples(&engineRendererModel, &engineModelData, &engineMaterialProvider,
+					&engineMaterialContext, &engineMaterial, &engineCasterMaterial, true) :
+					DrawEngineModelSample(&engineRendererModel, &engineModelData, &engineMaterialProvider, &engineMaterialContext, true)) ||
+				(blendTest ? false : !DrawEngineModelSample(&atmRendererModel, &atmModelData,
+					&engineMaterialProvider, &atmMaterialContext, true)) ||
 				(hasR32FloatTarget && (!renderer->SetRenderTarget(linearDepthTarget, 1.0f, 1.0f, 1.0f, 1.0f) ||
 					!renderer->SetGraphicsPipeline(linearDepthPipeline) ||
 					!renderer->SetViewport(targetViewport) ||
@@ -739,8 +813,11 @@ int main(int argc, char** argv)
 				!renderer->SetRenderTargetDepthTexture(renderTarget, 5, RENDERER_TEXTURE_FILTER_POINT,
 					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 				!renderer->DrawIndexed(3, 0, 0) ||
-				!DrawEngineModelSample(&engineRendererModel, &engineModelData, &engineMaterialProvider, &engineMaterialContext, false) ||
-				!DrawEngineModelSample(&atmRendererModel, &atmModelData, &engineMaterialProvider, &atmMaterialContext, false) ||
+				!(blendTest ? DrawEngineBlendModeSamples(&engineRendererModel, &engineModelData, &engineMaterialProvider,
+					&engineMaterialContext, &engineMaterial, &engineCasterMaterial, false) :
+					DrawEngineModelSample(&engineRendererModel, &engineModelData, &engineMaterialProvider, &engineMaterialContext, false)) ||
+				(blendTest ? false : !DrawEngineModelSample(&atmRendererModel, &atmModelData,
+					&engineMaterialProvider, &atmMaterialContext, false)) ||
 				!BindSampleDrawResources(renderer, alphaPipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
 					linearDepthTarget, renderTarget, hasR32FloatTarget, hasStencil, transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
