@@ -84,17 +84,20 @@ int main(int argc, char** argv)
 	createInfo.ulHeight = static_cast<uint32_t>(height);
 	if (backendType == RENDERER_BACKEND_VULKAN)
 	{
+		createInfo.eNativeWindowType = RENDERER_NATIVE_WINDOW_SDL3;
 		createInfo.pNativeWindow = window;
 	}
 #if defined(_WIN32)
 	else
 	{
+		createInfo.eNativeWindowType = RENDERER_NATIVE_WINDOW_WIN32_HWND;
 		SDL_PropertiesID properties = SDL_GetWindowProperties(window);
 		createInfo.pNativeWindow = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
 	}
 #endif
 	IRendererBackend* renderer = RendererBackendCreate(backendType);
-	if (renderer == NULL || createInfo.pNativeWindow == NULL || !renderer->Initialise(createInfo))
+	if (renderer == NULL || createInfo.eNativeWindowType == RENDERER_NATIVE_WINDOW_NONE ||
+		createInfo.pNativeWindow == NULL || !renderer->Initialise(createInfo))
 	{
 		std::fprintf(stderr, "Renderer initialization failed: %s\n", SDL_GetError());
 		RendererBackendDestroy(renderer);

@@ -59,6 +59,10 @@ RendererBackendType VulkanDevice::GetBackendType() const
 bool VulkanDevice::Initialise(const RendererDeviceCreateInfo& createInfo)
 {
 	Shutdown();
+	if (createInfo.eNativeWindowType != RENDERER_NATIVE_WINDOW_SDL3)
+	{
+		return false;
+	}
 	m_pWindow = static_cast<SDL_Window*>(createInfo.pNativeWindow);
 	m_width = createInfo.ulWidth;
 	m_height = createInfo.ulHeight;

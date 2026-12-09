@@ -19,8 +19,16 @@ enum RendererCapabilityFlag
 	RENDERER_CAPABILITY_COMPUTE = 1 << 4,
 };
 
+enum RendererNativeWindowType
+{
+	RENDERER_NATIVE_WINDOW_NONE = 0,
+	RENDERER_NATIVE_WINDOW_SDL3 = 1,
+	RENDERER_NATIVE_WINDOW_WIN32_HWND = 2,
+};
+
 struct RendererDeviceCreateInfo
 {
+	RendererNativeWindowType eNativeWindowType;
 	void* pNativeWindow;
 	void* pNativeDisplay;
 	uint32_t ulWidth;
@@ -191,7 +199,7 @@ public:
 };
 
 // Returns a new backend instance when that backend was compiled for the target.
-// Vulkan windows are SDL_Window*; DX12 windows are Win32 HWND values.
+// pNativeWindow's type must match eNativeWindowType (SDL_Window* or Win32 HWND).
 IRendererBackend* RendererBackendCreate(RendererBackendType eBackend);
 void RendererBackendDestroy(IRendererBackend* pBackend);
 

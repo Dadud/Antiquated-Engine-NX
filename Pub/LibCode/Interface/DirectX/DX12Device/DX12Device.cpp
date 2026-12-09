@@ -35,6 +35,11 @@ RendererBackendType DX12Device::GetBackendType() const
 
 bool DX12Device::Initialise(const RendererDeviceCreateInfo& createInfo)
 {
+	if (createInfo.eNativeWindowType != RENDERER_NATIVE_WINDOW_WIN32_HWND)
+	{
+		Shutdown();
+		return false;
+	}
 	return SUCCEEDED(Initialise(static_cast<HWND>(createInfo.pNativeWindow), createInfo.ulWidth, createInfo.ulHeight));
 }
 
