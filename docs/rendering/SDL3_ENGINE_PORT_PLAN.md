@@ -90,6 +90,13 @@ Per-slot sampler state now supports point or linear filtering and wrap or clamp 
 
 The sample uses a first draw to write an offset occluder into the target depth attachment, then a second draw samples a 3×3 neighborhood and compares light-space receiver depth with a small bias. UV conversion accounts for Vulkan and D3D viewport conventions. This is a basic PCF shadow demonstration; it does not provide depth-only targets, cascades, or the legacy Engine shadow/material integration. The target still carries a color attachment because the current seam creates paired color/depth targets.
 
+Next renderer additions, before claiming Engine shadow parity:
+
+1. Add depth-only render targets with a compatible graphics-pipeline path so shadow passes do not allocate or write an unused color attachment.
+2. Add reusable shadow-pass helpers for light-space transforms, bias and filtering, then validate the same shader path on DX12 and Vulkan.
+3. Map the Engine's existing light, mesh, material and shadow data into those passes through an internal adapter while keeping the shipped `Engine.h` interface and layouts unchanged.
+4. Build and run the renderer sample on both backends before promoting this prototype to a supported renderer path.
+
 ### After the seam: SDL3 application and legacy rendering
 
 With low-level targets and a sample PCF shadow pass implemented, the SDL3 host spike and Interface 2D path are the next integration workstreams in the order above. Do not treat this renderer milestone as whole-engine SDL3 support: platform event translation, engine build selection, direct D3D9 call sites, Engine mesh/material parity and shadow integration, and CodeUtil OS services remain separate planned work.
