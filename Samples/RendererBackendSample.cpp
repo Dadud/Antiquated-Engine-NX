@@ -325,6 +325,7 @@ int main(int argc, char** argv)
 	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(alphaPipelineInfo, &alphaPipeline);
 	RendererGraphicsPipelineCreateInfo additivePipelineInfo = alphaPipelineInfo;
 	additivePipelineInfo.eBlendMode = RENDERER_BLEND_ADDITIVE;
+	additivePipelineInfo.bStencilTest = 0;
 	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(additivePipelineInfo, &additivePipeline);
 	RendererGraphicsPipelineCreateInfo shadowPipelineInfo = pipelineInfo;
 	shadowPipelineInfo.pPixelShader = NULL;
