@@ -41,6 +41,29 @@ static bool LoadFile(const char* pPath, std::vector<unsigned char>* pBytes)
 	return success;
 }
 
+static bool BindSampleDrawResources(IRendererBackend* renderer, RendererPipelineHandle pipeline,
+	RendererBufferHandle vertexBuffer, RendererBufferHandle indexBuffer, RendererBufferHandle uniformBuffer,
+	const RendererTextureHandle* textures, RendererTextureHandle linearDepthTarget, RendererTextureHandle depthTarget,
+	bool hasR32FloatTarget, const float* transform, size_t transformSize)
+{
+	if (!renderer->SetGraphicsPipeline(pipeline) || !renderer->SetVertexBuffer(vertexBuffer, 0) ||
+		!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
+		!renderer->SetUniformBuffer(uniformBuffer) || !renderer->SetPushConstants(transform, transformSize)) return false;
+	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
+	{
+		if (i == 4 || i == 5) continue;
+		const RendererTextureHandle texture = i == 1 ? textures[0] : textures[i];
+		const RendererTextureFilter filter = i == 0 ? RENDERER_TEXTURE_FILTER_POINT : RENDERER_TEXTURE_FILTER_LINEAR;
+		const RendererTextureAddressMode address = i == 0 ? RENDERER_TEXTURE_ADDRESS_CLAMP : RENDERER_TEXTURE_ADDRESS_WRAP;
+		if (!renderer->SetTexture(texture, i, filter, address)) return false;
+	}
+	if (hasR32FloatTarget ?
+		!renderer->SetTexture(linearDepthTarget, 4, RENDERER_TEXTURE_FILTER_POINT, RENDERER_TEXTURE_ADDRESS_CLAMP) :
+		!renderer->SetRenderTargetDepthTexture(depthTarget, 4, RENDERER_TEXTURE_FILTER_POINT, RENDERER_TEXTURE_ADDRESS_CLAMP)) return false;
+	return renderer->SetRenderTargetDepthTexture(depthTarget, 5, RENDERER_TEXTURE_FILTER_POINT,
+		RENDERER_TEXTURE_ADDRESS_CLAMP);
+}
+
 int main(int argc, char** argv)
 {
 #if defined(RENDERER_SAMPLE_HAS_VULKAN)
@@ -144,9 +167,9 @@ int main(int argc, char** argv)
 		{ { 0.0f, 0.65f, 0.6f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.5f, 0.0f } },
 		{ { 0.65f, -0.55f, 0.6f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f } },
 		{ { -0.65f, -0.55f, 0.6f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.0f, 1.0f } },
-		{ { -0.25f, 0.65f, 0.2f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.5f, 0.0f } },
-		{ { 0.4f, -0.55f, 0.2f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f } },
-		{ { -0.9f, -0.55f, 0.2f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.0f, 1.0f } },
+		{ { -0.25f, 0.65f, 0.2f }, { 1.0f, 1.0f, 1.0f, 0.45f }, { 0.5f, 0.0f } },
+		{ { 0.4f, -0.55f, 0.2f }, { 1.0f, 1.0f, 1.0f, 0.45f }, { 1.0f, 1.0f } },
+		{ { -0.9f, -0.55f, 0.2f }, { 1.0f, 1.0f, 1.0f, 0.45f }, { 0.0f, 1.0f } },
 	};
 	const uint16_t indices[] = { 0, 1, 2, 3, 4, 5 };
 	const unsigned char pixels[RENDERER_TEXTURE_SLOT_COUNT][16] = {
@@ -165,6 +188,8 @@ int main(int argc, char** argv)
 	RendererTextureHandle renderTarget = {};
 	RendererTextureHandle linearDepthTarget = {};
 	RendererPipelineHandle pipeline = {};
+	RendererPipelineHandle alphaPipeline = {};
+	RendererPipelineHandle additivePipeline = {};
 	RendererPipelineHandle shadowPipeline = {};
 	RendererPipelineHandle linearDepthPipeline = {};
 	bool resourcesReady = LoadFile(vertexShaderPath, &vertexShader) && LoadFile(pixelShaderPath, &pixelShader) &&
@@ -233,6 +258,14 @@ int main(int argc, char** argv)
 	pipelineInfo.ulPushConstantSizeBytes = 64;
 	pipelineInfo.eCullMode = RENDERER_CULL_NONE;
 	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(pipelineInfo, &pipeline);
+	RendererGraphicsPipelineCreateInfo alphaPipelineInfo = pipelineInfo;
+	alphaPipelineInfo.eBlendMode = RENDERER_BLEND_ALPHA;
+	alphaPipelineInfo.ulDepthFlags = RENDERER_DEPTH_TEST;
+	alphaPipelineInfo.eDepthCompare = RENDERER_DEPTH_LESS_EQUAL;
+	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(alphaPipelineInfo, &alphaPipeline);
+	RendererGraphicsPipelineCreateInfo additivePipelineInfo = alphaPipelineInfo;
+	additivePipelineInfo.eBlendMode = RENDERER_BLEND_ADDITIVE;
+	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(additivePipelineInfo, &additivePipeline);
 	RendererGraphicsPipelineCreateInfo shadowPipelineInfo = pipelineInfo;
 	shadowPipelineInfo.pPixelShader = NULL;
 	shadowPipelineInfo.ullPixelShaderSizeBytes = 0;
@@ -253,6 +286,8 @@ int main(int argc, char** argv)
 	{
 		std::fprintf(stderr, "Renderer sample resource setup failed.\n");
 		renderer->DestroyGraphicsPipeline(pipeline);
+		renderer->DestroyGraphicsPipeline(alphaPipeline);
+		renderer->DestroyGraphicsPipeline(additivePipeline);
 		renderer->DestroyGraphicsPipeline(shadowPipeline);
 		renderer->DestroyGraphicsPipeline(linearDepthPipeline);
 		renderer->DestroyTexture(renderTarget);
@@ -365,7 +400,13 @@ int main(int argc, char** argv)
 					!renderer->SetRenderTargetDepthTexture(renderTarget, 4, RENDERER_TEXTURE_FILTER_POINT, RENDERER_TEXTURE_ADDRESS_CLAMP)) ||
 				!renderer->SetRenderTargetDepthTexture(renderTarget, 5, RENDERER_TEXTURE_FILTER_POINT,
 					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
-				!renderer->DrawIndexed(3, 0, 0) || !renderer->EndRenderFrame())
+				!renderer->DrawIndexed(3, 0, 0) ||
+				!BindSampleDrawResources(renderer, alphaPipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
+					linearDepthTarget, renderTarget, hasR32FloatTarget, transform, sizeof(transform)) ||
+				!renderer->DrawIndexed(3, 3, 0) ||
+				!BindSampleDrawResources(renderer, additivePipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
+					linearDepthTarget, renderTarget, hasR32FloatTarget, transform, sizeof(transform)) ||
+				!renderer->DrawIndexed(3, 3, 0) || !renderer->EndRenderFrame())
 			{
 				std::fprintf(stderr, "Renderer frame submission failed.\n");
 				running = false;
@@ -375,6 +416,8 @@ int main(int argc, char** argv)
 	}
 
 	renderer->DestroyGraphicsPipeline(pipeline);
+	renderer->DestroyGraphicsPipeline(alphaPipeline);
+	renderer->DestroyGraphicsPipeline(additivePipeline);
 	renderer->DestroyGraphicsPipeline(shadowPipeline);
 	renderer->DestroyGraphicsPipeline(linearDepthPipeline);
 	renderer->DestroyTexture(renderTarget);
