@@ -5,7 +5,7 @@
 #include "../Pub/LibCode/Renderer/IRendererBackend.h"
 #include "../Pub/LibCode/Renderer/Renderer2DBatch.h"
 #include "../Pub/LibCode/Engine/EngineMesh.h"
-#include "../Pub/LibCode/Engine/Renderer/EngineRendererMesh.h"
+#include "../Pub/LibCode/Engine/Renderer/EngineRendererModel.h"
 
 #include <cstdio>
 #include <cstddef>
@@ -90,14 +90,69 @@ static bool BindSampleDrawResources(IRendererBackend* renderer, RendererPipeline
 		RENDERER_TEXTURE_ADDRESS_CLAMP);
 }
 
-static bool BindEngineModelSampleDrawResources(IRendererBackend* renderer, RendererPipelineHandle pipeline,
-	EngineRendererMesh* mesh, uint32_t subset, RendererBufferHandle uniformBuffer,
-	const RendererTextureHandle* textures)
+class RendererSampleMaterialProvider : public EngineRendererMaterialProvider
 {
-	if (mesh == NULL || !mesh->BindSubset(pipeline, subset) || !renderer->SetUniformBuffer(uniformBuffer)) return false;
-	for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot)
-		if (!renderer->SetTexture(textures[slot], slot, RENDERER_TEXTURE_FILTER_LINEAR, RENDERER_TEXTURE_ADDRESS_WRAP)) return false;
-	return mesh->DrawSubset(subset);
+public:
+	RendererSampleMaterialProvider(RendererPipelineHandle mainPipeline, RendererPipelineHandle shadowPipeline,
+		RendererBufferHandle uniformBuffer, const RendererTextureHandle* textures)
+		: m_xMainPipeline(mainPipeline), m_xShadowPipeline(shadowPipeline), m_xUniformBuffer(uniformBuffer), m_pTextures(textures) {}
+
+	bool ResolvePipeline(MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterial, uint32_t ulMaterialId,
+		bool bShadowPass, RendererPipelineHandle* pPipeline, bool* pbSkip)
+	{
+		(void)pModelData;
+		(void)pMaterial;
+		(void)ulMaterialId;
+		if (pPipeline == NULL || pbSkip == NULL) return false;
+		*pPipeline = bShadowPass ? m_xShadowPipeline : m_xMainPipeline;
+		*pbSkip = false;
+		return true;
+	}
+
+	bool BindMaterial(IRendererBackend* pRenderer, MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterial,
+		uint32_t ulMaterialId, void* pDrawContext)
+	{
+		(void)pModelData;
+		(void)pMaterial;
+		(void)ulMaterialId;
+		(void)pDrawContext;
+		if (pRenderer == NULL || m_pTextures == NULL || !pRenderer->SetUniformBuffer(m_xUniformBuffer)) return false;
+		for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot)
+			if (!pRenderer->SetTexture(m_pTextures[slot], slot, RENDERER_TEXTURE_FILTER_LINEAR,
+				RENDERER_TEXTURE_ADDRESS_WRAP)) return false;
+		return true;
+	}
+
+private:
+	RendererPipelineHandle m_xMainPipeline;
+	RendererPipelineHandle m_xShadowPipeline;
+	RendererBufferHandle m_xUniformBuffer;
+	const RendererTextureHandle* m_pTextures;
+};
+
+static bool DrawEngineModelSample(EngineRendererModel* model, MODEL_RENDER_DATA* pModelData,
+	EngineRendererMaterialProvider* pMaterialProvider, bool bShadowPass)
+{
+	return model != NULL && pModelData != NULL && pMaterialProvider != NULL &&
+		model->Draw(pModelData, pMaterialProvider, NULL, bShadowPass, false);
+}
+
+// The standalone sample keeps Engine model storage out of this target while exercising the wrapper's lookup flow.
+ModelMaterialData* FindMaterial(MODEL_RENDER_DATA* pModelData, int nAttrib)
+{
+	return pModelData != NULL && nAttrib == 0 ? pModelData->pMaterialData : NULL;
+}
+
+MATERIAL_COLOUR ModelMaterialData::GetColour(eCOLOUR_CHANNELS channel)
+{
+	(void)channel;
+	const MATERIAL_COLOUR color = { 1.0f, 1.0f, 1.0f, 1.0f };
+	return color;
+}
+
+bool ModelMaterialData::IsActiveGlass(void)
+{
+	return false;
 }
 
 static bool PopulateSampleEngineMesh(EngineMesh* mesh)
@@ -311,7 +366,8 @@ int main(int argc, char** argv)
 	RendererBufferHandle uniformBuffer = {};
 	RendererBufferHandle engineModelUniformBuffer = {};
 	EngineMesh engineMesh;
-	EngineRendererMesh engineRendererMesh;
+	EngineRendererModel engineRendererModel;
+	MODEL_RENDER_DATA engineModelData = {};
 	bool engineMeshCreated = false;
 	RendererTextureHandle textures[RENDERER_TEXTURE_SLOT_COUNT] = {};
 	RendererTextureHandle fontAtlasTexture = {};
@@ -334,6 +390,8 @@ int main(int argc, char** argv)
 	{
 		engineMeshCreated = true;
 		resourcesReady = PopulateSampleEngineMesh(&engineMesh);
+		engineModelData.pxBaseMesh = &engineMesh;
+		engineModelData.bModelType = ASSETTYPE_STATIC_MESH;
 	}
 	Renderer2DBatch uiBatch;
 	RendererBufferCreateInfo bufferInfo = {};
@@ -379,7 +437,7 @@ int main(int argc, char** argv)
 	bufferInfo.ullInitialDataSizeBytes = sizeof(engineModelConstants);
 	bufferInfo.pInitialData = &engineModelConstants;
 	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &engineModelUniformBuffer);
-	resourcesReady = resourcesReady && engineRendererMesh.Initialise(renderer, &engineMesh);
+	resourcesReady = resourcesReady && engineRendererModel.Initialise(renderer, &engineModelData);
 	RendererTextureCreateInfo textureInfo = {};
 	textureInfo.ulWidth = 2;
 	textureInfo.ulHeight = 2;
@@ -450,6 +508,8 @@ int main(int argc, char** argv)
 	engineModelShadowPipelineInfo.ullPixelShaderSizeBytes = engineModelShadowPixelShader.size();
 	engineModelShadowPipelineInfo.bDepthOnly = 1;
 	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(engineModelShadowPipelineInfo, &engineModelShadowPipeline);
+	RendererSampleMaterialProvider sampleMaterialProvider(engineModelPipeline, engineModelShadowPipeline,
+		engineModelUniformBuffer, textures);
 	RendererGraphicsPipelineCreateInfo alphaPipelineInfo = pipelineInfo;
 	alphaPipelineInfo.eBlendMode = RENDERER_BLEND_ALPHA;
 	alphaPipelineInfo.ulDepthFlags = RENDERER_DEPTH_TEST;
@@ -495,7 +555,7 @@ int main(int argc, char** argv)
 	{
 		std::fprintf(stderr, "Renderer sample resource setup failed.\n");
 		uiBatch.Shutdown();
-		engineRendererMesh.Shutdown();
+		engineRendererModel.Shutdown();
 		if (engineMeshCreated) engineMesh.Release();
 		renderer->DestroyGraphicsPipeline(pipeline);
 		renderer->DestroyGraphicsPipeline(alphaPipeline);
@@ -581,8 +641,7 @@ int main(int argc, char** argv)
 				!renderer->SetUniformBuffer(uniformBuffer) ||
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
-				!BindEngineModelSampleDrawResources(renderer, engineModelShadowPipeline, &engineRendererMesh, 0,
-					engineModelUniformBuffer, textures) ||
+				!DrawEngineModelSample(&engineRendererModel, &engineModelData, &sampleMaterialProvider, true) ||
 				(hasR32FloatTarget && (!renderer->SetRenderTarget(linearDepthTarget, 1.0f, 1.0f, 1.0f, 1.0f) ||
 					!renderer->SetGraphicsPipeline(linearDepthPipeline) ||
 					!renderer->SetViewport(targetViewport) ||
@@ -619,8 +678,7 @@ int main(int argc, char** argv)
 				!renderer->SetRenderTargetDepthTexture(renderTarget, 5, RENDERER_TEXTURE_FILTER_POINT,
 					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 				!renderer->DrawIndexed(3, 0, 0) ||
-				!BindEngineModelSampleDrawResources(renderer, engineModelPipeline, &engineRendererMesh, 0,
-					engineModelUniformBuffer, textures) ||
+				!DrawEngineModelSample(&engineRendererModel, &engineModelData, &sampleMaterialProvider, false) ||
 				!BindSampleDrawResources(renderer, alphaPipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
 					linearDepthTarget, renderTarget, hasR32FloatTarget, hasStencil, transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
@@ -654,7 +712,7 @@ int main(int argc, char** argv)
 	}
 
 	uiBatch.Shutdown();
-	engineRendererMesh.Shutdown();
+	engineRendererModel.Shutdown();
 	if (engineMeshCreated) engineMesh.Release();
 	renderer->DestroyGraphicsPipeline(pipeline);
 	renderer->DestroyGraphicsPipeline(alphaPipeline);

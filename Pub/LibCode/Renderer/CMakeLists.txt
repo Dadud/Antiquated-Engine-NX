@@ -143,6 +143,7 @@ add_executable(RendererBackendSample
 	../../../Samples/RendererSampleBaseMesh.cpp
 	../Engine/EngineMesh.cpp
 	../Engine/Renderer/EngineRendererMesh.cpp
+	../Engine/Renderer/EngineRendererModel.cpp
 )
 target_link_libraries(RendererBackendSample PRIVATE AntiquatedRendererBackend)
 add_dependencies(RendererBackendSample RendererBackendSampleShaders)
