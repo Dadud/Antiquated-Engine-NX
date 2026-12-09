@@ -34,6 +34,7 @@ public:
 	bool SetGraphicsPipeline(RendererPipelineHandle handle) override;
 	bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) override;
 	bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) override;
+	bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) override;
 	bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) override;
 	bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) override;
 
@@ -73,6 +74,7 @@ private:
 		VkPipeline pipeline;
 		VkPrimitiveTopology topology;
 		uint32_t vertexStride;
+		uint32_t pushConstantSize;
 		uint32_t generation;
 	};
 

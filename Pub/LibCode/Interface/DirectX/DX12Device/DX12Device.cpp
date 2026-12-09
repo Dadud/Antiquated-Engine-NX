@@ -216,7 +216,8 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 		createInfo.pPixelShader == NULL || createInfo.ullPixelShaderSizeBytes == 0 ||
 		createInfo.ullVertexShaderSizeBytes > std::numeric_limits<SIZE_T>::max() ||
 		createInfo.ullPixelShaderSizeBytes > std::numeric_limits<SIZE_T>::max() ||
-		createInfo.ulVertexStrideBytes == 0 || createInfo.pVertexAttributes == NULL || createInfo.ulVertexAttributeCount == 0)
+		createInfo.ulVertexStrideBytes == 0 || createInfo.pVertexAttributes == NULL || createInfo.ulVertexAttributeCount == 0 ||
+		createInfo.ulPushConstantSizeBytes > 128 || (createInfo.ulPushConstantSizeBytes & 3) != 0)
 	{
 		return false;
 	}
@@ -251,6 +252,17 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 	}
 
 	D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc = {};
+	D3D12_ROOT_PARAMETER rootParameter = {};
+	if (createInfo.ulPushConstantSizeBytes > 0)
+	{
+		rootParameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+		rootParameter.Constants.ShaderRegister = 0;
+		rootParameter.Constants.RegisterSpace = 0;
+		rootParameter.Constants.Num32BitValues = createInfo.ulPushConstantSizeBytes / 4;
+		rootParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+		rootSignatureDesc.NumParameters = 1;
+		rootSignatureDesc.pParameters = &rootParameter;
+	}
 	rootSignatureDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 	Microsoft::WRL::ComPtr<ID3DBlob> serializedRootSignature;
 	Microsoft::WRL::ComPtr<ID3DBlob> errorBlob;
@@ -322,6 +334,7 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 	if (FAILED(hr)) return false;
 	resource.topologyType = pipelineDesc.PrimitiveTopologyType;
 	resource.ulVertexStrideBytes = createInfo.ulVertexStrideBytes;
+	resource.ulPushConstantSizeBytes = createInfo.ulPushConstantSizeBytes;
 	if (m_pipelines.size() >= std::numeric_limits<uint32_t>::max()) return false;
 	uint32_t index = 0;
 	for (; index < m_pipelines.size(); ++index)
@@ -417,6 +430,14 @@ bool DX12Device::SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat
 	m_commandList->IASetIndexBuffer(&m_indexBufferView);
 	m_indexBufferBound = true;
 	m_boundIndexCount = m_indexBufferView.SizeInBytes / stride;
+	return true;
+}
+
+bool DX12Device::SetPushConstants(const void* pData, uint32_t ulSizeBytes)
+{
+	if (!m_frameOpen || m_boundPipeline < 0 || pData == NULL || ulSizeBytes == 0 || (ulSizeBytes & 3) != 0 ||
+		ulSizeBytes != m_pipelines[m_boundPipeline].ulPushConstantSizeBytes) return false;
+	m_commandList->SetGraphicsRoot32BitConstants(0, ulSizeBytes / 4, pData, 0);
 	return true;
 }
 

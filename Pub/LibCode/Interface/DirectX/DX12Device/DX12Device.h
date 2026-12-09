@@ -39,6 +39,7 @@ public:
 	bool SetGraphicsPipeline(RendererPipelineHandle handle) override;
 	bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) override;
 	bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) override;
+	bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) override;
 	bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) override;
 	bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) override;
 
@@ -73,6 +74,7 @@ private:
 		Microsoft::WRL::ComPtr<ID3D12PipelineState> pPipelineState;
 		D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType;
 		uint32_t ulVertexStrideBytes;
+		uint32_t ulPushConstantSizeBytes;
 		uint32_t ulGeneration;
 	};
 

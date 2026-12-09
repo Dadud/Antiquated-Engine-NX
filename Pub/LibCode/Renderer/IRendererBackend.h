@@ -88,6 +88,7 @@ struct RendererGraphicsPipelineCreateInfo
 	uint32_t ulVertexStrideBytes;
 	RendererPrimitiveTopology eTopology;
 	uint32_t ulDepthFlags;
+	uint32_t ulPushConstantSizeBytes;
 };
 
 struct RendererPipelineHandle
@@ -137,6 +138,7 @@ public:
 	virtual bool SetGraphicsPipeline(RendererPipelineHandle handle) = 0;
 	virtual bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) = 0;
 	virtual bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) = 0;
+	virtual bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) = 0;
 	virtual bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) = 0;
 	virtual bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) = 0;
 };

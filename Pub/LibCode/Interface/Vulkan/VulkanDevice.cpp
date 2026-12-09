@@ -503,6 +503,7 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 		createInfo.ullPixelShaderSizeBytes > std::numeric_limits<size_t>::max() ||
 		(createInfo.ullVertexShaderSizeBytes & 3) != 0 || (createInfo.ullPixelShaderSizeBytes & 3) != 0 ||
 		createInfo.ulVertexStrideBytes == 0 || createInfo.pVertexAttributes == NULL || createInfo.ulVertexAttributeCount == 0 ||
+		createInfo.ulPushConstantSizeBytes > 128 || (createInfo.ulPushConstantSizeBytes & 3) != 0 ||
 		m_renderPass == VK_NULL_HANDLE)
 	{
 		return false;
@@ -622,6 +623,15 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	dynamicState.pDynamicStates = dynamicStates;
 	VkPipelineLayoutCreateInfo layoutInfo = {};
 	layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+	VkPushConstantRange pushConstantRange = {};
+	if (createInfo.ulPushConstantSizeBytes > 0)
+	{
+		pushConstantRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+		pushConstantRange.offset = 0;
+		pushConstantRange.size = createInfo.ulPushConstantSizeBytes;
+		layoutInfo.pushConstantRangeCount = 1;
+		layoutInfo.pPushConstantRanges = &pushConstantRange;
+	}
 	PipelineResource resource = {};
 	VkResult result = vkCreatePipelineLayout(m_device, &layoutInfo, NULL, &resource.layout);
 	if (result == VK_SUCCESS)
@@ -654,6 +664,7 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	}
 	resource.topology = topology;
 	resource.vertexStride = createInfo.ulVertexStrideBytes;
+	resource.pushConstantSize = createInfo.ulPushConstantSizeBytes;
 	if (m_pipelines.size() >= std::numeric_limits<uint32_t>::max())
 	{
 		vkDestroyPipeline(m_device, resource.pipeline, NULL);
@@ -746,6 +757,15 @@ bool VulkanDevice::SetIndexBuffer(RendererBufferHandle handle, RendererIndexForm
 	vkCmdBindIndexBuffer(m_commandBuffers[m_frameIndex], m_buffers[index].buffer, ullOffsetBytes, type);
 	m_indexBufferBound = true;
 	m_boundIndexCount = (m_buffers[index].size - ullOffsetBytes) / stride;
+	return true;
+}
+
+bool VulkanDevice::SetPushConstants(const void* pData, uint32_t ulSizeBytes)
+{
+	if (!m_frameOpen || m_boundPipeline < 0 || pData == NULL || ulSizeBytes == 0 || (ulSizeBytes & 3) != 0 ||
+		ulSizeBytes != m_pipelines[m_boundPipeline].pushConstantSize) return false;
+	vkCmdPushConstants(m_commandBuffers[m_frameIndex], m_pipelines[m_boundPipeline].layout,
+		VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, ulSizeBytes, pData);
 	return true;
 }
 
