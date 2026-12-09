@@ -11,6 +11,18 @@
 #include <cstring>
 #include <limits>
 
+EngineRendererSDL3ImageDecoder::EngineRendererSDL3ImageDecoder()
+	: m_pFileReadCallback( NULL )
+	, m_pFileReadContext( NULL )
+{
+}
+
+void EngineRendererSDL3ImageDecoder::SetFileReadCallback(FileReadCallback pCallback, void* pContext)
+{
+	m_pFileReadCallback = pCallback;
+	m_pFileReadContext = pContext;
+}
+
 bool EngineRendererSDL3ImageDecoder::DecodeRGBA8(const byte* pbEncodedData, uint32_t ulEncodedSize,
 	const char* szFilename, uint32_t* pulWidth, uint32_t* pulHeight, std::vector<unsigned char>* pPixels)
 {
@@ -23,6 +35,7 @@ unsigned char* pucDestination;
 uint64_t ullBytesPerRow;
 uint64_t ullRequiredBytes;
 uint32_t ulRow;
+std::vector<unsigned char> xFileData;
 #ifdef ENGINE_RENDERER_USE_ENGINE_FILE_IO
 BYTE* pbFileData;
 int nFileSize;
@@ -43,6 +56,13 @@ int nFileSize;
 	}
 	else if ( szFilename != NULL && szFilename[0] != 0 )
 	{
+		if ( m_pFileReadCallback != NULL )
+		{
+			if ( !m_pFileReadCallback( m_pFileReadContext, szFilename, &xFileData ) || xFileData.empty() )	return( false );
+			pInput = SDL_IOFromConstMem( xFileData.data(), xFileData.size() );
+		}
+		else
+		{
 #ifdef ENGINE_RENDERER_USE_ENGINE_FILE_IO
 		pbFileData = SysFileAllocateAndLoad( szFilename, &nFileSize );
 		if ( pbFileData != NULL && nFileSize > 0 )
@@ -52,6 +72,7 @@ int nFileSize;
 #else
 		pInput = SDL_IOFromFile( szFilename, "rb" );
 #endif
+		}
 	}
 	if ( pInput == NULL )
 	{
