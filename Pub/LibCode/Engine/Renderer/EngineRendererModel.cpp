@@ -374,10 +374,30 @@ byte* pbReliefSource;
 
 void EngineRendererTextureCache::InvalidateTexture(TEXTURE_HANDLE hEngineTexture)
 {
+	if ( hEngineTexture == NOTFOUND ) return;
 	std::map<TEXTURE_HANDLE, RendererTextureHandle>::iterator it = m_xTextures.find(hEngineTexture);
-	if (it == m_xTextures.end()) return;
-	if (m_pRenderer != NULL) m_pRenderer->DestroyTexture(it->second);
-	m_xTextures.erase(it);
+	if ( it != m_xTextures.end() )
+	{
+		if ( m_pRenderer != NULL ) m_pRenderer->DestroyTexture(it->second);
+		m_xTextures.erase(it);
+	}
+	std::map<std::pair<ModelMaterialData*, int>, RendererTextureHandle>::iterator materialIt = m_xMaterialTextures.begin();
+	while ( materialIt != m_xMaterialTextures.end() )
+	{
+		ModelMaterialData* pMaterial = materialIt->first.first;
+		const int nCacheChannel = materialIt->first.second;
+		const TEXTURE_HANDLE hMaterialTexture = nCacheChannel == MAX_NUM_TEX_CHANNELS ?
+			pMaterial->GetReliefTextureHandle() : pMaterial->GetTexture(nCacheChannel);
+		if ( hMaterialTexture == hEngineTexture )
+		{
+			if ( m_pRenderer != NULL ) m_pRenderer->DestroyTexture(materialIt->second);
+			materialIt = m_xMaterialTextures.erase(materialIt);
+		}
+		else
+		{
+			++materialIt;
+		}
+	}
 }
 
 void EngineRendererTextureCache::InvalidateMaterialTexture(ModelMaterialData* pMaterial, int nTextureChannel, bool bRelief)
