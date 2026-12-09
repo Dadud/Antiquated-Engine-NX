@@ -416,7 +416,8 @@ RendererCapabilities VulkanDevice::GetCapabilities() const
 		capabilities.ulMaxTextureDimension = m_physicalDeviceProperties.limits.maxImageDimension2D;
 		capabilities.ulMaxRenderTargets = 1;
 		capabilities.ulFeatureFlags = RENDERER_CAPABILITY_TEXTURES | RENDERER_CAPABILITY_SHADERS |
-			RENDERER_CAPABILITY_DEPTH_STENCIL | (m_targetRenderPass != VK_NULL_HANDLE ?
+			(m_depthFormat == VK_FORMAT_D24_UNORM_S8_UINT || m_depthFormat == VK_FORMAT_D32_SFLOAT_S8_UINT ?
+			RENDERER_CAPABILITY_DEPTH_STENCIL : 0) | (m_targetRenderPass != VK_NULL_HANDLE ?
 			(RENDERER_CAPABILITY_RENDER_TARGETS | RENDERER_CAPABILITY_SAMPLEABLE_DEPTH) : 0);
 		std::strncpy(capabilities.szDeviceName, m_physicalDeviceProperties.deviceName,
 			sizeof(capabilities.szDeviceName) - 1);
@@ -692,6 +693,8 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 		static_cast<uint32_t>(createInfo.eCullMode) > RENDERER_CULL_FRONT ||
 		static_cast<uint32_t>(createInfo.eBlendMode) > RENDERER_BLEND_ADDITIVE ||
 		static_cast<uint32_t>(createInfo.eDepthCompare) > RENDERER_DEPTH_ALWAYS ||
+		createInfo.bStencilTest > 1 || createInfo.ulStencilReadMask > 0xff || createInfo.ulStencilWriteMask > 0xff ||
+		createInfo.ulStencilReference > 0xff ||
 		static_cast<uint32_t>(createInfo.eRenderTargetFormat) > RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ||
 		(createInfo.eRenderTargetFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT &&
 		createInfo.eBlendMode != RENDERER_BLEND_OPAQUE) ||
@@ -703,6 +706,8 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	{
 		return false;
 	}
+	if (createInfo.bStencilTest && m_depthFormat != VK_FORMAT_D24_UNORM_S8_UINT &&
+		m_depthFormat != VK_FORMAT_D32_SFLOAT_S8_UINT) return false;
 
 	std::vector<VkVertexInputAttributeDescription> attributes;
 	attributes.reserve(createInfo.ulVertexAttributeCount);
@@ -802,6 +807,55 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	}
 	VkPipelineDepthStencilStateCreateInfo depthStencil = {};
 	depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+	depthStencil.stencilTestEnable = createInfo.bStencilTest ? VK_TRUE : VK_FALSE;
+	depthStencil.front.compareMask = createInfo.ulStencilReadMask;
+	depthStencil.front.writeMask = createInfo.ulStencilWriteMask;
+	depthStencil.front.reference = createInfo.ulStencilReference;
+	depthStencil.back = depthStencil.front;
+	auto mapStencilCompare = [](RendererStencilCompare compare, VkCompareOp* pResult) -> bool
+	{
+		switch (compare)
+		{
+		case RENDERER_STENCIL_NEVER: *pResult = VK_COMPARE_OP_NEVER; return true;
+		case RENDERER_STENCIL_LESS: *pResult = VK_COMPARE_OP_LESS; return true;
+		case RENDERER_STENCIL_EQUAL: *pResult = VK_COMPARE_OP_EQUAL; return true;
+		case RENDERER_STENCIL_LESS_EQUAL: *pResult = VK_COMPARE_OP_LESS_OR_EQUAL; return true;
+		case RENDERER_STENCIL_GREATER: *pResult = VK_COMPARE_OP_GREATER; return true;
+		case RENDERER_STENCIL_NOT_EQUAL: *pResult = VK_COMPARE_OP_NOT_EQUAL; return true;
+		case RENDERER_STENCIL_GREATER_EQUAL: *pResult = VK_COMPARE_OP_GREATER_OR_EQUAL; return true;
+		case RENDERER_STENCIL_ALWAYS: *pResult = VK_COMPARE_OP_ALWAYS; return true;
+		default: return false;
+		}
+	};
+	auto mapStencilOperation = [](RendererStencilOperation operation, VkStencilOp* pResult) -> bool
+	{
+		switch (operation)
+		{
+		case RENDERER_STENCIL_KEEP: *pResult = VK_STENCIL_OP_KEEP; return true;
+		case RENDERER_STENCIL_ZERO: *pResult = VK_STENCIL_OP_ZERO; return true;
+		case RENDERER_STENCIL_REPLACE: *pResult = VK_STENCIL_OP_REPLACE; return true;
+		case RENDERER_STENCIL_INCREMENT_SATURATE: *pResult = VK_STENCIL_OP_INCREMENT_AND_CLAMP; return true;
+		case RENDERER_STENCIL_DECREMENT_SATURATE: *pResult = VK_STENCIL_OP_DECREMENT_AND_CLAMP; return true;
+		case RENDERER_STENCIL_INVERT: *pResult = VK_STENCIL_OP_INVERT; return true;
+		case RENDERER_STENCIL_INCREMENT_WRAP: *pResult = VK_STENCIL_OP_INCREMENT_AND_WRAP; return true;
+		case RENDERER_STENCIL_DECREMENT_WRAP: *pResult = VK_STENCIL_OP_DECREMENT_AND_WRAP; return true;
+		default: return false;
+		}
+	};
+	auto mapStencilFace = [&](const RendererStencilFaceState& source, VkStencilOpState* pResult) -> bool
+	{
+		return mapStencilCompare(source.eCompare, &pResult->compareOp) &&
+			mapStencilOperation(source.eFail, &pResult->failOp) &&
+			mapStencilOperation(source.eDepthFail, &pResult->depthFailOp) &&
+			mapStencilOperation(source.ePass, &pResult->passOp);
+	};
+	if (!mapStencilFace(createInfo.xFrontStencil, &depthStencil.front) ||
+		!mapStencilFace(createInfo.xBackStencil, &depthStencil.back))
+	{
+		if (pixelModule != VK_NULL_HANDLE) vkDestroyShaderModule(m_device, pixelModule, NULL);
+		vkDestroyShaderModule(m_device, vertexModule, NULL);
+		return false;
+	}
 	depthStencil.depthTestEnable = (createInfo.ulDepthFlags & RENDERER_DEPTH_TEST) != 0 ? VK_TRUE : VK_FALSE;
 	depthStencil.depthWriteEnable = (createInfo.ulDepthFlags & RENDERER_DEPTH_WRITE) != 0 ? VK_TRUE : VK_FALSE;
 	switch (createInfo.eDepthCompare)
@@ -836,10 +890,10 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	colorBlend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
 	colorBlend.attachmentCount = createInfo.bDepthOnly ? 0 : 1;
 	colorBlend.pAttachments = createInfo.bDepthOnly ? NULL : &colorBlendAttachment;
-	VkDynamicState dynamicStates[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+	VkDynamicState dynamicStates[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_STENCIL_REFERENCE };
 	VkPipelineDynamicStateCreateInfo dynamicState = {};
 	dynamicState.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-	dynamicState.dynamicStateCount = 2;
+	dynamicState.dynamicStateCount = 3;
 	dynamicState.pDynamicStates = dynamicStates;
 	VkPipelineLayoutCreateInfo layoutInfo = {};
 	layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -897,6 +951,8 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	resource.colorFormat = createInfo.eRenderTargetFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ?
 		VK_FORMAT_R32_SFLOAT : m_swapChainFormat;
 	resource.depthOnly = createInfo.bDepthOnly != 0;
+	resource.stencilReference = createInfo.ulStencilReference;
+	resource.stencilTest = createInfo.bStencilTest != 0;
 	if (m_pipelines.size() >= std::numeric_limits<uint32_t>::max())
 	{
 		vkDestroyPipeline(m_device, resource.pipeline, NULL);
@@ -955,6 +1011,8 @@ bool VulkanDevice::SetGraphicsPipeline(RendererPipelineHandle handle)
 	if (m_activeRenderTarget >= 0 && !m_textures[m_activeRenderTarget].depthOnly && !m_pipelines[index].depthOnly &&
 		m_pipelines[index].colorFormat != m_textures[m_activeRenderTarget].colorFormat) return false;
 	vkCmdBindPipeline(m_commandBuffers[m_frameIndex], VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelines[index].pipeline);
+	vkCmdSetStencilReference(m_commandBuffers[m_frameIndex], VK_STENCIL_FACE_FRONT_AND_BACK,
+		m_pipelines[index].stencilReference);
 	m_boundPipeline = index;
 	m_vertexBufferBound = false;
 	m_boundVertexCount = 0;
@@ -965,6 +1023,13 @@ bool VulkanDevice::SetGraphicsPipeline(RendererPipelineHandle handle)
 		m_boundSamplers[i] = 2;
 		m_boundDepthTextures[i] = false;
 	}
+	return true;
+}
+
+bool VulkanDevice::SetStencilReference(uint32_t ulReference)
+{
+	if (!m_frameOpen || m_boundPipeline < 0 || !m_pipelines[m_boundPipeline].stencilTest || ulReference > 0xff) return false;
+	vkCmdSetStencilReference(m_commandBuffers[m_frameIndex], VK_STENCIL_FACE_FRONT_AND_BACK, ulReference);
 	return true;
 }
 
@@ -1539,7 +1604,8 @@ bool VulkanDevice::CreateRenderTarget(const RendererRenderTargetCreateInfo& crea
 	depthInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
 	depthInfo.format = m_depthFormat;
 	depthInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-	if (m_depthFormat == VK_FORMAT_D24_UNORM_S8_UINT) depthInfo.subresourceRange.aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
+	if (m_depthFormat == VK_FORMAT_D24_UNORM_S8_UINT || m_depthFormat == VK_FORMAT_D32_SFLOAT_S8_UINT)
+		depthInfo.subresourceRange.aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
 	depthInfo.subresourceRange.levelCount = 1;
 	depthInfo.subresourceRange.layerCount = 1;
 	depthInfo.image = depthImage;
@@ -1715,6 +1781,8 @@ bool VulkanDevice::ClearRenderTargetRegion(RendererTextureHandle handle, const R
 		++attachmentCount;
 	}
 	attachments[attachmentCount].aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+	if (m_depthFormat == VK_FORMAT_D24_UNORM_S8_UINT || m_depthFormat == VK_FORMAT_D32_SFLOAT_S8_UINT)
+		attachments[attachmentCount].aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
 	attachments[attachmentCount].clearValue.depthStencil.depth = depth;
 	++attachmentCount;
 	VkClearRect clearRect = {};
@@ -2288,7 +2356,8 @@ bool VulkanDevice::CreateSwapChain()
 		if (vkCreateImageView(m_device, &viewInfo, NULL, &m_swapChainImageViews[i]) != VK_SUCCESS) return false;
 	}
 
-	const VkFormat depthCandidates[] = { VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D16_UNORM };
+	const VkFormat depthCandidates[] = { VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT,
+		VK_FORMAT_D32_SFLOAT, VK_FORMAT_D16_UNORM };
 	m_depthFormat = VK_FORMAT_UNDEFINED;
 	for (size_t i = 0; i < sizeof(depthCandidates) / sizeof(depthCandidates[0]); ++i)
 	{
@@ -2341,7 +2410,8 @@ bool VulkanDevice::CreateSwapChain()
 		depthViewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
 		depthViewInfo.format = m_depthFormat;
 		depthViewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-		if (m_depthFormat == VK_FORMAT_D24_UNORM_S8_UINT) depthViewInfo.subresourceRange.aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
+		if (m_depthFormat == VK_FORMAT_D24_UNORM_S8_UINT || m_depthFormat == VK_FORMAT_D32_SFLOAT_S8_UINT)
+			depthViewInfo.subresourceRange.aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
 		depthViewInfo.subresourceRange.levelCount = 1;
 		depthViewInfo.subresourceRange.layerCount = 1;
 		if (vkCreateImageView(m_device, &depthViewInfo, NULL, &m_depthImageViews[i]) != VK_SUCCESS) return false;
@@ -2360,8 +2430,8 @@ bool VulkanDevice::CreateSwapChain()
 	attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
 	attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
 	attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-	attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-	attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+	attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+	attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE;
 	attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 	attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 	VkAttachmentReference colorReference = {};
@@ -2395,6 +2465,7 @@ bool VulkanDevice::CreateSwapChain()
 	loadAttachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 	loadAttachments[0].initialLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 	loadAttachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+	loadAttachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 	loadAttachments[1].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 	loadAttachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 	VkRenderPassCreateInfo loadPassInfo = renderPassInfo;

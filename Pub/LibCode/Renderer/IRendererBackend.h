@@ -109,6 +109,38 @@ enum RendererDepthCompare
 	RENDERER_DEPTH_ALWAYS = 4,
 };
 
+enum RendererStencilCompare
+{
+	RENDERER_STENCIL_NEVER = 0,
+	RENDERER_STENCIL_LESS = 1,
+	RENDERER_STENCIL_EQUAL = 2,
+	RENDERER_STENCIL_LESS_EQUAL = 3,
+	RENDERER_STENCIL_GREATER = 4,
+	RENDERER_STENCIL_NOT_EQUAL = 5,
+	RENDERER_STENCIL_GREATER_EQUAL = 6,
+	RENDERER_STENCIL_ALWAYS = 7,
+};
+
+enum RendererStencilOperation
+{
+	RENDERER_STENCIL_KEEP = 0,
+	RENDERER_STENCIL_ZERO = 1,
+	RENDERER_STENCIL_REPLACE = 2,
+	RENDERER_STENCIL_INCREMENT_SATURATE = 3,
+	RENDERER_STENCIL_DECREMENT_SATURATE = 4,
+	RENDERER_STENCIL_INVERT = 5,
+	RENDERER_STENCIL_INCREMENT_WRAP = 6,
+	RENDERER_STENCIL_DECREMENT_WRAP = 7,
+};
+
+struct RendererStencilFaceState
+{
+	RendererStencilCompare eCompare;
+	RendererStencilOperation eFail;
+	RendererStencilOperation eDepthFail;
+	RendererStencilOperation ePass;
+};
+
 struct RendererVertexAttribute
 {
 	uint32_t ulLocation;
@@ -136,6 +168,12 @@ struct RendererGraphicsPipelineCreateInfo
 	RendererDepthCompare eDepthCompare;
 	// Must match the active color target. Ignored for depth-only pipelines.
 	RendererRenderTargetFormat eRenderTargetFormat;
+	uint32_t bStencilTest;
+	uint32_t ulStencilReadMask;
+	uint32_t ulStencilWriteMask;
+	uint32_t ulStencilReference;
+	RendererStencilFaceState xFrontStencil;
+	RendererStencilFaceState xBackStencil;
 };
 
 struct RendererPipelineHandle
@@ -253,6 +291,8 @@ public:
 	virtual bool CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle) = 0;
 	virtual void DestroyGraphicsPipeline(RendererPipelineHandle handle) = 0;
 	virtual bool SetGraphicsPipeline(RendererPipelineHandle handle) = 0;
+	// Updates the reference used by stencil-enabled pipelines for subsequent draws in this frame.
+	virtual bool SetStencilReference(uint32_t ulReference) = 0;
 	virtual bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) = 0;
 	virtual bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) = 0;
 	// Resource bindings start empty each frame. Select these again after changing pipelines.

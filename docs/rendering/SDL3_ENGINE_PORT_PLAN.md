@@ -73,7 +73,7 @@ The SDL3 host, platform services, and legacy renderer bridge are separate workst
 
 ### Offscreen color/depth targets (implemented; Vulkan and DX12 smoke verified)
 
-`RENDERER_CAPABILITY_RENDER_TARGETS` and `RENDERER_CAPABILITY_SAMPLEABLE_DEPTH` are available when the relevant backend paths are initialized. The internal API has paired color/depth and depth-only target creation, matching color and depth-only pipeline modes, target selection, and depth-attachment binding. DX12 implements RGBA8 color targets and typeless R32 depth attachments, explicit depth-write/shader-read transitions, and depth sampling after switching away. Vulkan implements format-compatible paired/depth-only targets, read-only depth layouts for sampling, and render-pass switching that preserves the window image for compositing. Both backends reject feedback from the active target. Destroying a target waits for GPU use and invalidates its handle.
+`RENDERER_CAPABILITY_RENDER_TARGETS` and `RENDERER_CAPABILITY_SAMPLEABLE_DEPTH` are available when the relevant backend paths are initialized. The internal API has paired color/depth and depth-only target creation, matching color and depth-only pipeline modes, target selection, and depth-attachment binding. DX12 implements RGBA8 color targets and typeless R24G8 depth/stencil attachments, explicit depth-write/shader-read transitions, and depth sampling after switching away. Vulkan implements format-compatible paired/depth-only targets, read-only depth layouts for sampling, and render-pass switching that preserves the window image for compositing. Both backends reject feedback from the active target. Destroying a target waits for GPU use and invalidates its handle.
 
 Backend completion criteria:
 
@@ -85,6 +85,10 @@ Backend completion criteria:
 ### Texture sampling (implemented; Vulkan and DX12 smoke verified)
 
 Per-slot sampler state supports point or linear filtering and wrap or clamp addressing. The sample binds the same image with point/clamp in one slot and linear/wrap in another. DX12 uses four prebuilt shader-visible samplers; Vulkan selects from four sampler objects when it snapshots each draw's descriptor set. RGBA8 textures can opt into a requested mip count; a shared CPU box filter builds the chain from level zero on creation and every full-image update, and the sampled image view/SRV exposes the levels. A zero mip count preserves one-level behavior. Mipmap generation is not gamma-correct and compressed formats are not supported. Upload/update and destruction synchronization stay governed by the existing outside-frame resource rules.
+
+### Stencil state (implemented; build and smoke verified)
+
+The internal pipeline description now carries independent front/back compare and stencil-fail/depth-fail/pass operations, 8-bit read/write masks, and a reference value. Both backends support changing the reference after binding a stencil-enabled pipeline. DX12 uses D24_UNORM_S8 attachments and depth SRVs through R24_UNORM_X8_TYPELESS; Vulkan prefers D32_SFLOAT_S8_UINT or D24_UNORM_S8_UINT and falls back to depth-only formats when needed. Vulkan advertises `RENDERER_CAPABILITY_DEPTH_STENCIL` only when the selected format includes stencil. The Windows Debug build succeeds with both backends, and short Vulkan/DX12 sample launches reached the frame loop. The sample does not yet exercise stencil operations visually, and the legacy Engine shadow-volume path still needs a mesh/material adapter and pass-state integration.
 
 ### Initial batched 2D submission
 

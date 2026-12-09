@@ -299,6 +299,8 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 		static_cast<uint32_t>(createInfo.eCullMode) > RENDERER_CULL_FRONT ||
 		static_cast<uint32_t>(createInfo.eBlendMode) > RENDERER_BLEND_ADDITIVE ||
 		static_cast<uint32_t>(createInfo.eDepthCompare) > RENDERER_DEPTH_ALWAYS ||
+		createInfo.bStencilTest > 1 || createInfo.ulStencilReadMask > 0xff || createInfo.ulStencilWriteMask > 0xff ||
+		createInfo.ulStencilReference > 0xff ||
 		static_cast<uint32_t>(createInfo.eRenderTargetFormat) > RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT ||
 		(createInfo.eRenderTargetFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT &&
 		createInfo.eBlendMode != RENDERER_BLEND_OPAQUE) ||
@@ -444,17 +446,49 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 	case RENDERER_DEPTH_ALWAYS: pipelineDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS; break;
 	default: return false;
 	}
-	pipelineDesc.DepthStencilState.StencilEnable = FALSE;
-	pipelineDesc.DepthStencilState.StencilReadMask = D3D12_DEFAULT_STENCIL_READ_MASK;
-	pipelineDesc.DepthStencilState.StencilWriteMask = D3D12_DEFAULT_STENCIL_WRITE_MASK;
-	D3D12_DEPTH_STENCILOP_DESC stencilFace = {};
-	stencilFace.StencilFailOp = D3D12_STENCIL_OP_KEEP;
-	stencilFace.StencilDepthFailOp = D3D12_STENCIL_OP_KEEP;
-	stencilFace.StencilPassOp = D3D12_STENCIL_OP_KEEP;
-	stencilFace.StencilFunc = D3D12_COMPARISON_FUNC_ALWAYS;
-	pipelineDesc.DepthStencilState.FrontFace = stencilFace;
-	pipelineDesc.DepthStencilState.BackFace = stencilFace;
-	pipelineDesc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
+	pipelineDesc.DepthStencilState.StencilEnable = createInfo.bStencilTest ? TRUE : FALSE;
+	pipelineDesc.DepthStencilState.StencilReadMask = static_cast<UINT8>(createInfo.ulStencilReadMask);
+	pipelineDesc.DepthStencilState.StencilWriteMask = static_cast<UINT8>(createInfo.ulStencilWriteMask);
+	auto mapStencilCompare = [](RendererStencilCompare compare, D3D12_COMPARISON_FUNC* pResult) -> bool
+	{
+		switch (compare)
+		{
+		case RENDERER_STENCIL_NEVER: *pResult = D3D12_COMPARISON_FUNC_NEVER; return true;
+		case RENDERER_STENCIL_LESS: *pResult = D3D12_COMPARISON_FUNC_LESS; return true;
+		case RENDERER_STENCIL_EQUAL: *pResult = D3D12_COMPARISON_FUNC_EQUAL; return true;
+		case RENDERER_STENCIL_LESS_EQUAL: *pResult = D3D12_COMPARISON_FUNC_LESS_EQUAL; return true;
+		case RENDERER_STENCIL_GREATER: *pResult = D3D12_COMPARISON_FUNC_GREATER; return true;
+		case RENDERER_STENCIL_NOT_EQUAL: *pResult = D3D12_COMPARISON_FUNC_NOT_EQUAL; return true;
+		case RENDERER_STENCIL_GREATER_EQUAL: *pResult = D3D12_COMPARISON_FUNC_GREATER_EQUAL; return true;
+		case RENDERER_STENCIL_ALWAYS: *pResult = D3D12_COMPARISON_FUNC_ALWAYS; return true;
+		default: return false;
+		}
+	};
+	auto mapStencilOperation = [](RendererStencilOperation operation, D3D12_STENCIL_OP* pResult) -> bool
+	{
+		switch (operation)
+		{
+		case RENDERER_STENCIL_KEEP: *pResult = D3D12_STENCIL_OP_KEEP; return true;
+		case RENDERER_STENCIL_ZERO: *pResult = D3D12_STENCIL_OP_ZERO; return true;
+		case RENDERER_STENCIL_REPLACE: *pResult = D3D12_STENCIL_OP_REPLACE; return true;
+		case RENDERER_STENCIL_INCREMENT_SATURATE: *pResult = D3D12_STENCIL_OP_INCR_SAT; return true;
+		case RENDERER_STENCIL_DECREMENT_SATURATE: *pResult = D3D12_STENCIL_OP_DECR_SAT; return true;
+		case RENDERER_STENCIL_INVERT: *pResult = D3D12_STENCIL_OP_INVERT; return true;
+		case RENDERER_STENCIL_INCREMENT_WRAP: *pResult = D3D12_STENCIL_OP_INCR; return true;
+		case RENDERER_STENCIL_DECREMENT_WRAP: *pResult = D3D12_STENCIL_OP_DECR; return true;
+		default: return false;
+		}
+	};
+	auto mapStencilFace = [&](const RendererStencilFaceState& source, D3D12_DEPTH_STENCILOP_DESC* pResult) -> bool
+	{
+		return mapStencilCompare(source.eCompare, &pResult->StencilFunc) &&
+			mapStencilOperation(source.eFail, &pResult->StencilFailOp) &&
+			mapStencilOperation(source.eDepthFail, &pResult->StencilDepthFailOp) &&
+			mapStencilOperation(source.ePass, &pResult->StencilPassOp);
+	};
+	if (!mapStencilFace(createInfo.xFrontStencil, &pipelineDesc.DepthStencilState.FrontFace) ||
+		!mapStencilFace(createInfo.xBackStencil, &pipelineDesc.DepthStencilState.BackFace)) return false;
+	pipelineDesc.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
 	pipelineDesc.InputLayout.pInputElementDescs = inputElements.data();
 	pipelineDesc.InputLayout.NumElements = static_cast<UINT>(inputElements.size());
 	pipelineDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
@@ -476,6 +510,8 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 	resource.ulPushConstantSizeBytes = createInfo.ulPushConstantSizeBytes;
 	resource.eRenderTargetFormat = createInfo.eRenderTargetFormat;
 	resource.bDepthOnly = createInfo.bDepthOnly != 0;
+	resource.ulStencilReference = createInfo.ulStencilReference;
+	resource.bStencilTest = createInfo.bStencilTest != 0;
 	if (m_pipelines.size() >= std::numeric_limits<uint32_t>::max()) return false;
 	uint32_t index = 0;
 	for (; index < m_pipelines.size(); ++index)
@@ -530,6 +566,7 @@ bool DX12Device::SetGraphicsPipeline(RendererPipelineHandle handle)
 		pipeline.eRenderTargetFormat != m_textures[m_activeRenderTarget].eColorFormat) return false;
 	m_commandList->SetGraphicsRootSignature(pipeline.pRootSignature.Get());
 	m_commandList->SetPipelineState(pipeline.pPipelineState.Get());
+	m_commandList->OMSetStencilRef(pipeline.ulStencilReference);
 	ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get(), m_samplerHeap.Get() };
 	m_commandList->SetDescriptorHeaps(2, heaps);
 	D3D12_GPU_DESCRIPTOR_HANDLE defaultSampler = m_samplerHeap->GetGPUDescriptorHandleForHeapStart();
@@ -549,6 +586,14 @@ bool DX12Device::SetGraphicsPipeline(RendererPipelineHandle handle)
 	m_vertexBufferBound = false;
 	m_boundVertexCount = 0;
 	for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot) m_boundTextures[slot] = -1;
+	return true;
+}
+
+bool DX12Device::SetStencilReference(uint32_t ulReference)
+{
+	if (!m_frameOpen || !m_commandList || m_boundPipeline < 0 || !m_pipelines[m_boundPipeline].bStencilTest || ulReference > 0xff)
+		return false;
+	m_commandList->OMSetStencilRef(ulReference);
 	return true;
 }
 
@@ -834,10 +879,10 @@ bool DX12Device::CreateRenderTarget(const RendererRenderTargetCreateInfo& create
 		if (FAILED(hr)) return false;
 	}
 	D3D12_RESOURCE_DESC depthDesc = colorDesc;
-	depthDesc.Format = DXGI_FORMAT_R32_TYPELESS;
+	depthDesc.Format = DXGI_FORMAT_R24G8_TYPELESS;
 	depthDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 	D3D12_CLEAR_VALUE depthClear = {};
-	depthClear.Format = DXGI_FORMAT_D32_FLOAT;
+	depthClear.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
 	depthClear.DepthStencil.Depth = 1.0f;
 	Microsoft::WRL::ComPtr<ID3D12Resource> depth;
 	hr = m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &depthDesc,
@@ -866,7 +911,7 @@ bool DX12Device::CreateRenderTarget(const RendererRenderTargetCreateInfo& create
 	if (color.Get() != NULL) m_device->CreateShaderResourceView(color.Get(), &srv, descriptor);
 	D3D12_SHADER_RESOURCE_VIEW_DESC depthSrv = {};
 	depthSrv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	depthSrv.Format = DXGI_FORMAT_R32_FLOAT;
+	depthSrv.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
 	depthSrv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
 	depthSrv.Texture2D.MipLevels = 1;
 	D3D12_CPU_DESCRIPTOR_HANDLE depthDescriptor = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -879,7 +924,7 @@ bool DX12Device::CreateRenderTarget(const RendererRenderTargetCreateInfo& create
 	D3D12_CPU_DESCRIPTOR_HANDLE dsv = m_dsvHeap->GetCPUDescriptorHandleForHeapStart();
 	dsv.ptr += static_cast<SIZE_T>(kFrameCount + index) * m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
 	D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
-	dsvDesc.Format = DXGI_FORMAT_D32_FLOAT;
+	dsvDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
 	dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
 	m_device->CreateDepthStencilView(depth.Get(), &dsvDesc, dsv);
 	pHandle->ulIndex = index;
@@ -929,7 +974,7 @@ bool DX12Device::SetRenderTarget(RendererTextureHandle handle, float red, float 
 	m_commandList->RSSetScissorRects(1, &m_scissorRect);
 	const float clear[] = { red, green, blue, alpha };
 	if (!target.bDepthOnly) m_commandList->ClearRenderTargetView(rtv, clear, 0, NULL);
-	m_commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, NULL);
+	m_commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, 1.0f, 0, 0, NULL);
 	m_activeRenderTarget = index;
 	return true;
 }
@@ -1006,7 +1051,7 @@ bool DX12Device::ClearRenderTargetRegion(RendererTextureHandle handle, const Ren
 	}
 	D3D12_CPU_DESCRIPTOR_HANDLE dsv = m_dsvHeap->GetCPUDescriptorHandleForHeapStart();
 	dsv.ptr += static_cast<SIZE_T>(kFrameCount + index) * m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
-	m_commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, depth, 0, 1, &clearRect);
+	m_commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, depth, 0, 1, &clearRect);
 	return true;
 }
 
@@ -1388,7 +1433,7 @@ HRESULT DX12Device::BeginFrame(float red, float green, float blue, float alpha)
 	m_commandList->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
 	const float clearColour[] = { red, green, blue, alpha };
 	m_commandList->ClearRenderTargetView(rtv, clearColour, 0, NULL);
-	m_commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, NULL);
+	m_commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, 1.0f, 0, 0, NULL);
 	m_boundPipeline = -1;
 	m_vertexBufferBound = false;
 	m_indexBufferBound = false;
@@ -1536,18 +1581,18 @@ HRESULT DX12Device::CreateRenderTargets()
 		depthDesc.Height = m_height;
 		depthDesc.DepthOrArraySize = 1;
 		depthDesc.MipLevels = 1;
-		depthDesc.Format = DXGI_FORMAT_D32_FLOAT;
+		depthDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
 		depthDesc.SampleDesc.Count = 1;
 		depthDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 		depthDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 		D3D12_CLEAR_VALUE clearValue = {};
-		clearValue.Format = DXGI_FORMAT_D32_FLOAT;
+		clearValue.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
 		clearValue.DepthStencil.Depth = 1.0f;
 		hr = m_device->CreateCommittedResource(&heapProperties, D3D12_HEAP_FLAG_NONE, &depthDesc,
 			D3D12_RESOURCE_STATE_DEPTH_WRITE, &clearValue, IID_PPV_ARGS(&m_depthStencil[i]));
 		if (FAILED(hr)) return hr;
 		D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
-		dsvDesc.Format = DXGI_FORMAT_D32_FLOAT;
+		dsvDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
 		dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
 		m_device->CreateDepthStencilView(m_depthStencil[i].Get(), &dsvDesc, dsv);
 		rtv.ptr += increment;

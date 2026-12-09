@@ -43,6 +43,7 @@ public:
 	bool CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle) override;
 	void DestroyGraphicsPipeline(RendererPipelineHandle handle) override;
 	bool SetGraphicsPipeline(RendererPipelineHandle handle) override;
+	bool SetStencilReference(uint32_t ulReference) override;
 	bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) override;
 	bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) override;
 	bool SetUniformBuffer(RendererBufferHandle handle) override;
@@ -100,9 +101,11 @@ private:
 		D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType;
 		uint32_t ulVertexStrideBytes;
 		uint32_t ulPushConstantSizeBytes;
+	uint32_t ulStencilReference;
 		uint32_t ulGeneration;
 		RendererRenderTargetFormat eRenderTargetFormat;
 		bool bDepthOnly;
+		bool bStencilTest;
 	};
 
 	struct TextureResource

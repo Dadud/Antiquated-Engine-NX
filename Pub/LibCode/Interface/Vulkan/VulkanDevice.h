@@ -34,6 +34,7 @@ public:
 	bool CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle) override;
 	void DestroyGraphicsPipeline(RendererPipelineHandle handle) override;
 	bool SetGraphicsPipeline(RendererPipelineHandle handle) override;
+	bool SetStencilReference(uint32_t ulReference) override;
 	bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) override;
 	bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) override;
 	bool SetUniformBuffer(RendererBufferHandle handle) override;
@@ -108,9 +109,11 @@ private:
 		VkPrimitiveTopology topology;
 		uint32_t vertexStride;
 		uint32_t pushConstantSize;
+	uint32_t stencilReference;
 		uint32_t generation;
 		VkFormat colorFormat;
 		bool depthOnly;
+	bool stencilTest;
 	};
 
 	struct TextureResource
