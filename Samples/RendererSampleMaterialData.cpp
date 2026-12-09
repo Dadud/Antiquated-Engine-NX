@@ -3,6 +3,9 @@
 #include <Rendering.h>
 #include "../Pub/LibCode/Engine/ModelMaterialData.h"
 
+#include <cstdlib>
+#include <cstring>
+
 // Standalone renderer fixture: mirrors ModelMaterialData defaults and adds synthetic Engine texture IDs for the sample resolver.
 ModelMaterialData::ModelMaterialData()
 	: m_bMaterialPropertiesActive(false)
@@ -48,6 +51,12 @@ ModelMaterialData::ModelMaterialData()
 
 ModelMaterialData::~ModelMaterialData()
 {
+	for (int i = 0; i < MAX_NUM_TEX_CHANNELS; ++i)
+	{
+		std::free(m_aTexChannels[i].mszFilename);
+		std::free(m_aTexChannels[i].m_pSourceData);
+	}
+	std::free(m_pReliefSource);
 }
 
 MATERIAL_COLOUR ModelMaterialData::GetColour(eCOLOUR_CHANNELS channel)
@@ -69,4 +78,17 @@ byte* ModelMaterialData::GetSourceData(int texnum, int* pnSize)
 {
 	if (pnSize != NULL) *pnSize = m_aTexChannels[texnum].m_nSizeOfSourceData;
 	return m_aTexChannels[texnum].m_pSourceData;
+}
+
+void ModelMaterialData::SetFilename(int texnum, const char* szFilename)
+{
+	std::free(m_aTexChannels[texnum].mszFilename);
+	m_aTexChannels[texnum].mszFilename = NULL;
+	if (szFilename != NULL)
+	{
+		const size_t size = std::strlen(szFilename) + 1;
+		m_aTexChannels[texnum].mszFilename = static_cast<char*>(std::malloc(size));
+		if (m_aTexChannels[texnum].mszFilename != NULL)
+			std::memcpy(m_aTexChannels[texnum].mszFilename, szFilename, size);
+	}
 }

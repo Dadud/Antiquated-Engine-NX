@@ -137,6 +137,9 @@
     <ClInclude Include="..\LibCode\Engine\Renderer\EngineRendererModel.h">
       <Filter>Renderer</Filter>
     </ClInclude>
+    <ClInclude Include="..\LibCode\Engine\Renderer\EngineRendererSDL3ImageDecoder.h">
+      <Filter>Renderer</Filter>
+    </ClInclude>
     <ClInclude Include="..\LibCode\Engine\ModelArchive.h" />
     <ClInclude Include="..\LibCode\Engine\ModelFiles.h" />
     <ClInclude Include="..\LibCode\Engine\ModelMaterialData.h" />
@@ -729,6 +732,9 @@
       <Filter>Renderer</Filter>
     </ClCompile>
     <ClCompile Include="..\LibCode\Engine\Renderer\EngineRendererModel.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\LibCode\Engine\Renderer\EngineRendererSDL3ImageDecoder.cpp">
       <Filter>Renderer</Filter>
     </ClCompile>
     <ClCompile Include="..\LibCode\Engine\Renderer\EngineRendererModelDX9.cpp">

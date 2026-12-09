@@ -6,6 +6,7 @@
 #include "../Pub/LibCode/Renderer/Renderer2DBatch.h"
 #include "../Pub/LibCode/Engine/EngineMesh.h"
 #include "../Pub/LibCode/Engine/Renderer/EngineRendererModel.h"
+#include "../Pub/LibCode/Engine/Renderer/EngineRendererSDL3ImageDecoder.h"
 
 #include <cstdio>
 #include <cstddef>
@@ -73,16 +74,19 @@ static bool BindSampleDrawResources(IRendererBackend* renderer, RendererPipeline
 class RendererSampleTextureSource : public EngineRendererTextureSource
 {
 public:
-	RendererSampleTextureSource() { std::memset(m_apPixels, 0, sizeof(m_apPixels)); }
+	RendererSampleTextureSource() : m_pATMTextureSource(NULL) { std::memset(m_apPixels, 0, sizeof(m_apPixels)); }
 	void Initialise(const unsigned char (*pPixels)[16])
 	{
 		for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) m_apPixels[i] = pPixels[i];
 	}
+	void SetATMTextureSource(EngineRendererTextureSource* pSource) { m_pATMTextureSource = pSource; }
 
 	bool ReadRGBA8(TEXTURE_HANDLE hEngineTexture, uint32_t* pWidth, uint32_t* pHeight,
 		std::vector<unsigned char>* pPixels)
 	{
 		if (pWidth == NULL || pHeight == NULL || pPixels == NULL) return false;
+		if (hEngineTexture == 100 && m_pATMTextureSource != NULL)
+			return m_pATMTextureSource->ReadRGBA8(hEngineTexture, pWidth, pHeight, pPixels);
 		uint32_t textureIndex = RENDERER_TEXTURE_SLOT_COUNT;
 		switch (hEngineTexture)
 		{
@@ -101,6 +105,7 @@ public:
 
 private:
 	const unsigned char* m_apPixels[RENDERER_TEXTURE_SLOT_COUNT];
+	EngineRendererTextureSource* m_pATMTextureSource;
 };
 
 static bool DrawEngineModelSample(EngineRendererModel* model, MODEL_RENDER_DATA* pModelData,
@@ -345,6 +350,8 @@ int main(int argc, char** argv)
 	ModelMaterialData engineMaterial;
 	ModelMaterialData engineCasterMaterial;
 	EngineRendererBasicMaterialProvider engineMaterialProvider;
+	EngineRendererSDL3ImageDecoder engineImageDecoder;
+	EngineRendererATMTextureSource engineATMTextureSource;
 	RendererSampleTextureSource engineTextureSource;
 	EngineRendererTextureCache engineTextureCache;
 	EngineRendererBasicMaterialDrawContext engineMaterialContext = {};
@@ -387,6 +394,9 @@ int main(int argc, char** argv)
 		engineMaterial.SetSpecularPower(16.0f);
 		const MATERIAL_COLOUR sampleSpecular = { 0.25f, 0.25f, 0.25f, 1.0f };
 		engineMaterial.SetColour(ModelMaterialData::SPECULAR, &sampleSpecular);
+#ifdef RENDERER_SAMPLE_TEXTURE_PATH
+		engineMaterial.SetFilename(DIFFUSEMAP, RENDERER_SAMPLE_TEXTURE_PATH);
+#endif
 		engineModelData.pMaterialData = &engineMaterial;
 	}
 	engineIdentity._11 = engineIdentity._22 = engineIdentity._33 = engineIdentity._44 = 1.0f;
@@ -447,6 +457,9 @@ int main(int argc, char** argv)
 		resourcesReady = resourcesReady && renderer->CreateTexture(textureInfo, &textures[i]);
 	}
 	engineTextureSource.Initialise(pixels);
+	engineATMTextureSource.Initialise(&engineImageDecoder);
+	resourcesReady = resourcesReady && engineATMTextureSource.RegisterModel(&engineModelData);
+	engineTextureSource.SetATMTextureSource(&engineATMTextureSource);
 	resourcesReady = resourcesReady && engineTextureCache.Initialise(renderer, &engineTextureSource);
 	RendererTextureCreateInfo fontTextureInfo = {};
 	fontTextureInfo.ulWidth = 20;

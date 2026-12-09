@@ -261,8 +261,14 @@ decoder, using retained encoded channel bytes when available or delegating file-
 path/archive loader. Models must be unregistered before their render data is released. ATM diffuse/normal/specular and
 relief bytes are retained only when `ModelFiles.cpp` is compiled with
 `ENGINE_RENDERER_RETAIN_CPU_ASSETS` (the legacy DX9 configurations leave it off). This keeps the decoder and archive
-policy outside the renderer, but the SDL3 image decoder and opt-in application build are not implemented yet; the sample
-continues to use synthetic material handles and pixels.
+policy outside the renderer. `EngineRendererSDL3ImageDecoder` converts SDL3_image surfaces to tightly packed RGBA8, and
+the standalone sample routes its fixture diffuse handle through this source using a repository PNG. CMake/vcpkg enable
+SDL3_image with PNG and JPEG support; the existing Engine Visual Studio target compiles the decoder's disabled stub and
+does not link SDL3_image. The Windows CMake sample target builds with the decoder, and vcpkg app-local deployment copies
+SDL3_image and its PNG/JPEG DLLs beside the executable. The sample still uses a synthetic material record and handles,
+and runtime decode, archive loading, and full ATM model parsing are unverified. A full app can enable
+`ENGINE_RENDERER_USE_ENGINE_FILE_IO` so file paths use `SysFileAllocateAndLoad` and retain the engine's path/archive
+behavior.
 
 
 Known quirks / gotchas

@@ -6,6 +6,7 @@ else()
 endif()
 
 find_package(SDL3 CONFIG REQUIRED)
+find_package(SDL3_image CONFIG REQUIRED)
 find_program(DXC_EXECUTABLE NAMES dxc REQUIRED)
 
 if(ANTIQUE_ENABLE_VULKAN)
@@ -145,11 +146,13 @@ add_executable(RendererBackendSample
 	../Engine/EngineMesh.cpp
 	../Engine/Renderer/EngineRendererMesh.cpp
 	../Engine/Renderer/EngineRendererModel.cpp
+	../Engine/Renderer/EngineRendererSDL3ImageDecoder.cpp
 )
-target_link_libraries(RendererBackendSample PRIVATE AntiquatedRendererBackend)
+target_link_libraries(RendererBackendSample PRIVATE AntiquatedRendererBackend SDL3_image::SDL3_image)
 add_dependencies(RendererBackendSample RendererBackendSampleShaders)
 target_compile_definitions(RendererBackendSample PRIVATE ANTIQUE_RENDERER_SAMPLE NOMINMAX
-	RENDERER_SAMPLE_SHADER_DIR="${RENDERER_SAMPLE_SHADER_DIR}")
+	ENGINE_RENDERER_USE_SDL3_IMAGE RENDERER_SAMPLE_SHADER_DIR="${RENDERER_SAMPLE_SHADER_DIR}"
+	RENDERER_SAMPLE_TEXTURE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/Samples/ballsprite2.png")
 target_include_directories(RendererBackendSample PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/../../Include
 	${CMAKE_CURRENT_SOURCE_DIR}/../Engine

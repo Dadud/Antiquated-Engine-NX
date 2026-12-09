@@ -26,6 +26,14 @@
       ]
     },
     {
+      "name": "sdl3-image",
+      "default-features": false,
+      "features": [
+        "jpeg",
+        "png"
+      ]
+    },
+    {
       "name": "vulkan-loader",
       "features": [
         {
