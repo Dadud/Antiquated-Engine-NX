@@ -42,6 +42,67 @@ bool EngineRendererSceneAdapter::DrawModel(int nModelHandle, void* pDrawContext,
 	return DrawModel(EngineRendererGetLoadedModelData(nModelHandle), pDrawContext, bShadowPass, bRefreshVertices);
 }
 
+EngineRendererLoadedModel::EngineRendererLoadedModel()
+	: m_pAssetBridge(NULL)
+	, m_pSceneAdapter(NULL)
+	, m_nModelHandle(NOTFOUND)
+{
+}
+
+EngineRendererLoadedModel::~EngineRendererLoadedModel()
+{
+	Free();
+}
+
+bool EngineRendererLoadedModel::Load(const char* szFilename, uint32 ulLoadFlags, float fScale,
+	EngineRendererATMAssetBridge* pAssetBridge, EngineRendererSceneAdapter* pSceneAdapter)
+{
+	Free();
+	if (szFilename == NULL || szFilename[0] == 0 || pAssetBridge == NULL || pSceneAdapter == NULL) return false;
+
+	const int modelHandle = ModelLoad(szFilename, ulLoadFlags, fScale);
+	if (modelHandle == NOTFOUND) return false;
+	if (!pAssetBridge->RegisterModel(modelHandle))
+	{
+		ModelFree(modelHandle);
+		return false;
+	}
+	if (!pSceneAdapter->RegisterModel(modelHandle))
+	{
+		pAssetBridge->UnregisterModel(modelHandle);
+		ModelFree(modelHandle);
+		return false;
+	}
+
+	m_pAssetBridge = pAssetBridge;
+	m_pSceneAdapter = pSceneAdapter;
+	m_nModelHandle = modelHandle;
+	return true;
+}
+
+void EngineRendererLoadedModel::Free()
+{
+	if (m_nModelHandle == NOTFOUND) return;
+	// Remove renderer references while the Engine model and all of its materials remain alive.
+	m_pSceneAdapter->UnregisterModel(m_nModelHandle);
+	m_pAssetBridge->UnregisterModel(m_nModelHandle);
+	ModelFree(m_nModelHandle);
+	m_pSceneAdapter = NULL;
+	m_pAssetBridge = NULL;
+	m_nModelHandle = NOTFOUND;
+}
+
+bool EngineRendererLoadedModel::Draw(void* pDrawContext, bool bShadowPass, bool bRefreshVertices)
+{
+	return m_pSceneAdapter != NULL && m_nModelHandle != NOTFOUND &&
+		m_pSceneAdapter->DrawModel(m_nModelHandle, pDrawContext, bShadowPass, bRefreshVertices);
+}
+
+int EngineRendererLoadedModel::GetHandle() const
+{
+	return m_nModelHandle;
+}
+
 bool EngineRendererDX9TextureSource::ReadRGBA8(TEXTURE_HANDLE hEngineTexture, uint32_t* pulWidth,
 	uint32_t* pulHeight, std::vector<unsigned char>* pPixels)
 {

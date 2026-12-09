@@ -256,4 +256,26 @@ private:
 	std::map<MODEL_RENDER_DATA*, EngineRendererModel*> m_xModels;
 };
 
+// Opt-in Engine-owned model lifetime. Loads through ModelLoad, registers both renderer adapters,
+// and unregisters GPU/model references before ModelFree. Adapters must outlive this object;
+// Load/Free must run with the backend frame closed.
+class EngineRendererLoadedModel
+{
+public:
+	EngineRendererLoadedModel();
+	~EngineRendererLoadedModel();
+	bool Load(const char* szFilename, uint32 ulLoadFlags, float fScale,
+		EngineRendererATMAssetBridge* pAssetBridge, EngineRendererSceneAdapter* pSceneAdapter);
+	void Free();
+	bool Draw(void* pDrawContext, bool bShadowPass, bool bRefreshVertices);
+	int GetHandle() const;
+
+private:
+	EngineRendererLoadedModel(const EngineRendererLoadedModel&);
+	EngineRendererLoadedModel& operator=(const EngineRendererLoadedModel&);
+	EngineRendererATMAssetBridge* m_pAssetBridge;
+	EngineRendererSceneAdapter* m_pSceneAdapter;
+	int m_nModelHandle;
+};
+
 #endif // ENGINE_RENDERER_MODEL_H
