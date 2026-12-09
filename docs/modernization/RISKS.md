@@ -10,7 +10,7 @@
 | Third-party license or SDK redistributability unknown | High / high | SBOM and counsel/owner review before shipping binaries. |
 | Cross-platform renderer mapping is larger than planned | High / high | Golden scene prototype, no flag-day migration, maintain DX9. |
 | Async/concurrency refactor adds races or deadlocks | Medium / high | explicit ownership, stress/sanitizer tests, single-thread baseline adapters. |
-| Legacy 32-bit thread API truncates handles on x64 | Confirmed / high | Keep `SysCreateThread` unchanged for compatibility; new code should use pointer-width `SysCreateThreadEx`/`SysJoinThread`. Audit and migrate internal callers, characterize external consumers, and retain a Marmalade lifecycle gate. |
+| Legacy thread interfaces truncate handles or callback pointers on x64 | Confirmed / high | Keep `SysCreateThread` and its callback ABI unchanged for compatibility. `SysCreateThreadEx` fixes handle width only; its `long (*)(long)` callback still truncates pointer arguments on Win64. Add an additive pointer-safe callback API, migrate internal callers only with explicit ownership/join behavior, characterize external consumers, and retain a Marmalade lifecycle gate. |
 | Asset modernization loses undocumented ATM semantics | Medium / high | real corpus, semantic fixtures, roundtrip and unsupported-feature errors. |
 | Browser/mobile sandbox conflicts with sync file/network/process assumptions | High / high | isolate async/virtual FS behavior and prove one narrow target early. |
 | AI tools leak project data or apply harmful edits | Medium / high | opt-in provider, scopes, approvals, sandbox, redaction, audit trail. |
