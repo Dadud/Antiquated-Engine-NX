@@ -2,7 +2,7 @@
 
 ## Initial findings
 
-The detailed source-backed findings, linked licensing references, unresolved provenance questions and SHA-256 manifest for every tracked library/shared object are now in [THIRD_PARTY_INVENTORY.md](THIRD_PARTY_INVENTORY.md), [THIRD_PARTY_BINARY_HASHES.csv](THIRD_PARTY_BINARY_HASHES.csv) and the schema-validated [binary SPDX draft](THIRD_PARTY_BINARY_SPDX_DRAFT.json). The SPDX draft covers tracked binary files only; it does not establish package source or license clearance. The summary below records the earlier discovery notes; treat any unverified package identity or license statement as provisional.
+The detailed source-backed findings, linked licensing references, unresolved provenance questions and file hash manifests are in [THIRD_PARTY_INVENTORY.md](THIRD_PARTY_INVENTORY.md), [THIRD_PARTY_BINARY_HASHES.csv](THIRD_PARTY_BINARY_HASHES.csv), [THIRD_PARTY_HEADER_HASHES.csv](THIRD_PARTY_HEADER_HASHES.csv) and the schema-validated [file-level SPDX draft](THIRD_PARTY_SPDX_DRAFT.json). The SPDX draft covers 53 tracked binary files and 875 vendored headers, but does not establish package sources or license clearance. The summary below records the earlier discovery notes; treat any unverified package identity or license statement as provisional.
 
 | Component | Observed version/evidence | Follow-up |
 |---|---|---|
