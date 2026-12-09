@@ -21,12 +21,10 @@ endif()
 set(RENDERER_SAMPLE_SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/renderer_sample_shaders")
 file(MAKE_DIRECTORY "${RENDERER_SAMPLE_SHADER_DIR}")
 set(RENDERER_SAMPLE_SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../../Samples/RendererBackendSample.hlsl")
+set(RENDERER_2D_SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../../Samples/Renderer2DBatch.hlsl")
 set(RENDERER_SAMPLE_SHADOW_SHADER_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/../../../Samples/RendererShadowSampling.hlsli")
 
-set(RENDERER_SAMPLE_BACKENDS)
-if(ANTIQUE_ENABLE_DX12)
-	list(APPEND RENDERER_SAMPLE_BACKENDS dxil)
-endif()
+set(RENDERER_SAMPLE_BACKENDS dxil)
 if(ANTIQUE_ENABLE_VULKAN)
 	list(APPEND RENDERER_SAMPLE_BACKENDS spirv)
 endif()
@@ -57,10 +55,34 @@ foreach(SHADER_BACKEND IN LISTS RENDERER_SAMPLE_BACKENDS)
 		list(APPEND RENDERER_SAMPLE_SHADERS "${SHADER_OUTPUT}")
 	endforeach()
 endforeach()
+foreach(SHADER_BACKEND IN LISTS RENDERER_SAMPLE_BACKENDS)
+	if(SHADER_BACKEND STREQUAL "dxil")
+		set(SHADER_ARGS -DRENDERER_DX12=1)
+	else()
+		set(SHADER_ARGS -DRENDERER_VULKAN=1 -spirv -fspv-target-env=vulkan1.0 -fspv-entrypoint-name=main)
+	endif()
+	foreach(SHADER_STAGE IN ITEMS VS PS)
+		if(SHADER_STAGE STREQUAL "VS")
+			set(ENTRY_POINT "VSMain")
+			set(STAGE_PROFILE "vs_6_0")
+		else()
+			set(ENTRY_POINT "PSMain")
+			set(STAGE_PROFILE "ps_6_0")
+		endif()
+		set(SHADER_OUTPUT "${RENDERER_SAMPLE_SHADER_DIR}/${SHADER_BACKEND}_2D_${SHADER_STAGE}.bin")
+		add_custom_command(OUTPUT "${SHADER_OUTPUT}"
+			COMMAND "${DXC_EXECUTABLE}" -T ${STAGE_PROFILE} -E ${ENTRY_POINT} ${SHADER_ARGS}
+				-Fo "${SHADER_OUTPUT}" "${RENDERER_2D_SHADER_SOURCE}"
+			DEPENDS "${RENDERER_2D_SHADER_SOURCE}"
+			VERBATIM)
+		list(APPEND RENDERER_SAMPLE_SHADERS "${SHADER_OUTPUT}")
+	endforeach()
+endforeach()
 add_custom_target(RendererBackendSampleShaders DEPENDS ${RENDERER_SAMPLE_SHADERS})
 
 add_library(AntiquatedRendererBackend STATIC
 	RendererBackendFactory.cpp
+	Renderer2DBatch.cpp
 )
 
 if(ANTIQUE_ENABLE_VULKAN)

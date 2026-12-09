@@ -1,6 +1,7 @@
 #include <SDL3/SDL.h>
 
 #include "../Pub/LibCode/Renderer/IRendererBackend.h"
+#include "../Pub/LibCode/Renderer/Renderer2DBatch.h"
 
 #include <cstdio>
 #include <cstddef>
@@ -157,12 +158,18 @@ int main(int argc, char** argv)
 	char vertexShaderPath[1024];
 	char pixelShaderPath[1024];
 	char shadowPixelShaderPath[1024];
+	char vertex2DShaderPath[1024];
+	char pixel2DShaderPath[1024];
 	std::snprintf(vertexShaderPath, sizeof(vertexShaderPath), "%s/%s_VS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
 	std::snprintf(pixelShaderPath, sizeof(pixelShaderPath), "%s/%s_PS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
 	std::snprintf(shadowPixelShaderPath, sizeof(shadowPixelShaderPath), "%s/%s_SHADOW_PS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
+	std::snprintf(vertex2DShaderPath, sizeof(vertex2DShaderPath), "%s/%s_2D_VS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
+	std::snprintf(pixel2DShaderPath, sizeof(pixel2DShaderPath), "%s/%s_2D_PS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
 	std::vector<unsigned char> vertexShader;
 	std::vector<unsigned char> pixelShader;
 	std::vector<unsigned char> shadowPixelShader;
+	std::vector<unsigned char> vertex2DShader;
+	std::vector<unsigned char> pixel2DShader;
 	const SampleVertex vertices[] = {
 		{ { 0.0f, 0.65f, 0.6f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.5f, 0.0f } },
 		{ { 0.65f, -0.55f, 0.6f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f } },
@@ -193,7 +200,9 @@ int main(int argc, char** argv)
 	RendererPipelineHandle shadowPipeline = {};
 	RendererPipelineHandle linearDepthPipeline = {};
 	bool resourcesReady = LoadFile(vertexShaderPath, &vertexShader) && LoadFile(pixelShaderPath, &pixelShader) &&
-		LoadFile(shadowPixelShaderPath, &shadowPixelShader);
+		LoadFile(shadowPixelShaderPath, &shadowPixelShader) && LoadFile(vertex2DShaderPath, &vertex2DShader) &&
+		LoadFile(pixel2DShaderPath, &pixel2DShader);
+	Renderer2DBatch uiBatch;
 	RendererBufferCreateInfo bufferInfo = {};
 	bufferInfo.ullSizeBytes = sizeof(vertices);
 	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_VERTEX | RENDERER_BUFFER_USAGE_DYNAMIC;
@@ -276,6 +285,8 @@ int main(int argc, char** argv)
 	linearDepthPipelineInfo.ullPixelShaderSizeBytes = shadowPixelShader.size();
 	linearDepthPipelineInfo.eRenderTargetFormat = RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT;
 	if (hasR32FloatTarget) resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(linearDepthPipelineInfo, &linearDepthPipeline);
+	resourcesReady = resourcesReady && uiBatch.Initialise(renderer, vertex2DShader.data(), vertex2DShader.size(),
+		pixel2DShader.data(), pixel2DShader.size(), 1024);
 	const float transform[16] = {
 		1.0f, 0.0f, 0.0f, 0.0f,
 		0.0f, 1.0f, 0.0f, 0.0f,
@@ -285,6 +296,7 @@ int main(int argc, char** argv)
 	if (!resourcesReady)
 	{
 		std::fprintf(stderr, "Renderer sample resource setup failed.\n");
+		uiBatch.Shutdown();
 		renderer->DestroyGraphicsPipeline(pipeline);
 		renderer->DestroyGraphicsPipeline(alphaPipeline);
 		renderer->DestroyGraphicsPipeline(additivePipeline);
@@ -406,7 +418,19 @@ int main(int argc, char** argv)
 				!renderer->DrawIndexed(3, 3, 0) ||
 				!BindSampleDrawResources(renderer, additivePipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
 					linearDepthTarget, renderTarget, hasR32FloatTarget, transform, sizeof(transform)) ||
-				!renderer->DrawIndexed(3, 3, 0) || !renderer->EndRenderFrame())
+				!renderer->DrawIndexed(3, 3, 0) ||
+				!uiBatch.Begin(static_cast<uint32_t>(width), static_cast<uint32_t>(height), surfaceScissor) ||
+				!uiBatch.AddQuad(24.0f, 24.0f, 260.0f, 132.0f, 0x12233DC8, 0.0f, 0.0f, 1.0f, 1.0f,
+					RendererTextureHandle(), RENDERER_BLEND_ALPHA) ||
+				!uiBatch.AddQuad(40.0f, 40.0f, 228.0f, 10.0f, 0x34B7F1FF, 0.0f, 0.0f, 1.0f, 1.0f,
+					RendererTextureHandle(), RENDERER_BLEND_OPAQUE) ||
+				!uiBatch.AddQuad(40.0f, 64.0f, 72.0f, 72.0f, 0xFFFFFFFF, 0.0f, 0.0f, 1.0f, 1.0f,
+					textures[0], RENDERER_BLEND_OPAQUE) ||
+				!uiBatch.AddQuad(132.0f, 64.0f, 56.0f, 56.0f, 0xFF8C40A0, 0.0f, 0.0f, 1.0f, 1.0f,
+					RendererTextureHandle(), RENDERER_BLEND_ALPHA) ||
+				!uiBatch.AddQuad(196.0f, 64.0f, 56.0f, 56.0f, 0x50CFFFFF, 0.0f, 0.0f, 1.0f, 1.0f,
+					RendererTextureHandle(), RENDERER_BLEND_ADDITIVE) ||
+				!uiBatch.Flush() || !renderer->EndRenderFrame())
 			{
 				std::fprintf(stderr, "Renderer frame submission failed.\n");
 				running = false;
@@ -415,6 +439,7 @@ int main(int argc, char** argv)
 		SDL_Delay(1);
 	}
 
+	uiBatch.Shutdown();
 	renderer->DestroyGraphicsPipeline(pipeline);
 	renderer->DestroyGraphicsPipeline(alphaPipeline);
 	renderer->DestroyGraphicsPipeline(additivePipeline);

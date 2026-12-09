@@ -126,6 +126,9 @@
     <ClCompile Include="..\LibCode\Renderer\RendererBackendFactory.cpp">
       <Filter>Renderer</Filter>
     </ClCompile>
+    <ClCompile Include="..\LibCode\Renderer\Renderer2DBatch.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
     <ClCompile Include="..\LibCode\Interface\Common\Font\FontCommon.cpp">
       <Filter>Common\Font</Filter>
     </ClCompile>
@@ -201,6 +204,9 @@
       <Filter>Vulkan</Filter>
     </ClInclude>
     <ClInclude Include="..\LibCode\Renderer\IRendererBackend.h">
+      <Filter>Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="..\LibCode\Renderer\Renderer2DBatch.h">
       <Filter>Renderer</Filter>
     </ClInclude>
     <ClInclude Include="..\LibCode\Renderer\RendererTextureMips.h">
