@@ -92,10 +92,12 @@ The sample uses a first draw with a depth-only pipeline and target to write an o
 
 Next renderer additions, before claiming Engine shadow parity:
 
-1. Add target-region clear/load operations so atlas passes can clear one cascade or spot-light tile without erasing the other tiles. Scissor currently limits draws, while `SetRenderTarget` clears the full target.
+1. Add render-target format selection, including a sampleable R32F color target for the Engine spot-shadow linear-depth shader.
 2. Extend the shadow helpers from clip-to-UV and depth comparison to reusable light-space transforms, bias, PCF filtering and atlas coordinate mapping. Keep D3D and Vulkan clip conventions explicit, then validate the same shader path on both backends.
 3. Build the internal Engine adapter only after the replacement mesh/material draw path can submit Engine casters. Keep the shipped `Engine.h` interface and layouts unchanged.
 4. Build and run the renderer sample on both backends before promoting this prototype to a supported renderer path.
+
+Target-region clear is now part of the internal seam. While the matching target is active, both backends clip the requested rectangle to the target and clear its color (if present) and depth attachments without leaving the render pass. The sample exercises this operation on its depth-only shadow target. This supports preserving other atlas tiles, but remains pending backend build/runtime verification.
 
 #### Legacy shadow behavior the adapter must preserve
 

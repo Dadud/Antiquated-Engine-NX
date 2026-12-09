@@ -226,7 +226,7 @@ public:
 	// Shader bytes are backend-native: DXIL for DX12, SPIR-V for Vulkan. A sampled
 	// RGBA8 texture slot N maps to tN/sN on DX12 and set 0/binding N on Vulkan.
 	// One uniform buffer (up to 64 KiB) maps to b1 on DX12 or set 0/binding 7 on Vulkan. Sampling supports
-	// point/linear filtering and wrap/clamp addressing per slot; textures currently have one mip. Push constants map to b0 or a Vulkan
+	// point/linear filtering and wrap/clamp addressing per slot; textures may have an opt-in mip chain. Push constants map to b0 or a Vulkan
 	// push-constant range. Pipelines use one color target and the backend depth target by default. Depth-only pipelines omit the pixel shader.
 	virtual bool CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle) = 0;
 	virtual void DestroyGraphicsPipeline(RendererPipelineHandle handle) = 0;
@@ -240,6 +240,9 @@ public:
 	virtual bool CreateRenderTarget(const RendererRenderTargetCreateInfo& createInfo, RendererTextureHandle* pHandle) { (void)createInfo; (void)pHandle; return false; }
 	// Call only during an open frame. The target is cleared when selected. Restoring the default surface preserves its frame-start contents.
 	virtual bool SetRenderTarget(RendererTextureHandle handle, float red, float green, float blue, float alpha) { (void)handle; (void)red; (void)green; (void)blue; (void)alpha; return false; }
+	// Clears color (when present) and depth in a target-local rectangle without changing the active render target.
+	virtual bool ClearRenderTargetRegion(RendererTextureHandle handle, const RendererScissorRect& rect,
+		float red, float green, float blue, float alpha, float depth) { (void)handle; (void)rect; (void)red; (void)green; (void)blue; (void)alpha; (void)depth; return false; }
 	// Switches back to the default surface without clearing it.
 	virtual bool SetDefaultRenderTarget() { return false; }
 	// Selects an initialized target's depth attachment as a sampled texture in this slot.
@@ -253,7 +256,7 @@ public:
 	virtual bool UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes) = 0;
 	virtual void DestroyTexture(RendererTextureHandle handle) = 0;
 	// Selects a texture and sampler for this slot on subsequent draws. The default is linear filtering with wrap addressing.
-	// A render target must have been rendered and left active first. Textures currently have one mip level.
+	// A render target must have been rendered and left active first. Sampled RGBA8 textures expose all requested mip levels.
 	virtual bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot,
 		RendererTextureFilter eFilter = RENDERER_TEXTURE_FILTER_LINEAR,
 		RendererTextureAddressMode eAddressMode = RENDERER_TEXTURE_ADDRESS_WRAP) = 0;

@@ -47,6 +47,8 @@ public:
 	bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) override;
 	bool CreateRenderTarget(const RendererRenderTargetCreateInfo& createInfo, RendererTextureHandle* pHandle) override;
 	bool SetRenderTarget(RendererTextureHandle handle, float red, float green, float blue, float alpha) override;
+	bool ClearRenderTargetRegion(RendererTextureHandle handle, const RendererScissorRect& rect,
+		float red, float green, float blue, float alpha, float depth) override;
 	bool SetDefaultRenderTarget() override;
 	bool SetRenderTargetDepthTexture(RendererTextureHandle handle, uint32_t ulSlot,
 		RendererTextureFilter eFilter, RendererTextureAddressMode eAddressMode) override;

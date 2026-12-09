@@ -1631,6 +1631,48 @@ bool VulkanDevice::SetDefaultRenderTarget()
 	return BeginSurfaceRenderPass(false, 0.0f, 0.0f, 0.0f, 1.0f);
 }
 
+bool VulkanDevice::ClearRenderTargetRegion(RendererTextureHandle handle, const RendererScissorRect& rect,
+	float red, float green, float blue, float alpha, float depth)
+{
+	const int index = FindTexture(handle);
+	if (!m_frameOpen || !m_renderPassOpen || m_commandBuffers[m_frameIndex] == VK_NULL_HANDLE ||
+		index < 0 || index != m_activeRenderTarget || !m_textures[index].renderTarget || depth != depth || depth < 0.0f || depth > 1.0f) return false;
+	const TextureResource& target = m_textures[index];
+	const int64_t right = static_cast<int64_t>(rect.lX) + rect.ulWidth;
+	const int64_t bottom = static_cast<int64_t>(rect.lY) + rect.ulHeight;
+	const int64_t leftClipped = rect.lX < 0 ? 0 : (rect.lX > static_cast<int64_t>(target.width) ? target.width : rect.lX);
+	const int64_t topClipped = rect.lY < 0 ? 0 : (rect.lY > static_cast<int64_t>(target.height) ? target.height : rect.lY);
+	int64_t rightClipped = right < 0 ? 0 : (right > static_cast<int64_t>(target.width) ? target.width : right);
+	int64_t bottomClipped = bottom < 0 ? 0 : (bottom > static_cast<int64_t>(target.height) ? target.height : bottom);
+	if (rightClipped < leftClipped) rightClipped = leftClipped;
+	if (bottomClipped < topClipped) bottomClipped = topClipped;
+	if (rightClipped == leftClipped || bottomClipped == topClipped) return true;
+	VkClearAttachment attachments[2] = {};
+	uint32_t attachmentCount = 0;
+	if (!target.depthOnly)
+	{
+		attachments[attachmentCount].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		attachments[attachmentCount].colorAttachment = 0;
+		attachments[attachmentCount].clearValue.color.float32[0] = red;
+		attachments[attachmentCount].clearValue.color.float32[1] = green;
+		attachments[attachmentCount].clearValue.color.float32[2] = blue;
+		attachments[attachmentCount].clearValue.color.float32[3] = alpha;
+		++attachmentCount;
+	}
+	attachments[attachmentCount].aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+	attachments[attachmentCount].clearValue.depthStencil.depth = depth;
+	++attachmentCount;
+	VkClearRect clearRect = {};
+	clearRect.rect.offset.x = static_cast<int32_t>(leftClipped);
+	clearRect.rect.offset.y = static_cast<int32_t>(topClipped);
+	clearRect.rect.extent.width = static_cast<uint32_t>(rightClipped - leftClipped);
+	clearRect.rect.extent.height = static_cast<uint32_t>(bottomClipped - topClipped);
+	clearRect.baseArrayLayer = 0;
+	clearRect.layerCount = 1;
+	vkCmdClearAttachments(m_commandBuffers[m_frameIndex], attachmentCount, attachments, 1, &clearRect);
+	return true;
+}
+
 bool VulkanDevice::UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes)
 {
 	const int index = FindTexture(handle);

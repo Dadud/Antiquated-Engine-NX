@@ -931,6 +931,40 @@ bool DX12Device::SetDefaultRenderTarget()
 	return true;
 }
 
+bool DX12Device::ClearRenderTargetRegion(RendererTextureHandle handle, const RendererScissorRect& rect,
+	float red, float green, float blue, float alpha, float depth)
+{
+	const int index = FindTexture(handle);
+	if (!m_frameOpen || !m_commandList || index < 0 || index != m_activeRenderTarget || !m_textures[index].bRenderTarget ||
+		depth != depth || depth < 0.0f || depth > 1.0f) return false;
+	const TextureResource& target = m_textures[index];
+	const int64_t right = static_cast<int64_t>(rect.lX) + rect.ulWidth;
+	const int64_t bottom = static_cast<int64_t>(rect.lY) + rect.ulHeight;
+	const int64_t leftClipped = rect.lX < 0 ? 0 : (rect.lX > target.ulWidth ? target.ulWidth : rect.lX);
+	const int64_t topClipped = rect.lY < 0 ? 0 : (rect.lY > target.ulHeight ? target.ulHeight : rect.lY);
+	int64_t rightClipped = right < 0 ? 0 : (right > target.ulWidth ? target.ulWidth : right);
+	int64_t bottomClipped = bottom < 0 ? 0 : (bottom > target.ulHeight ? target.ulHeight : bottom);
+	if (rightClipped < leftClipped) rightClipped = leftClipped;
+	if (bottomClipped < topClipped) bottomClipped = topClipped;
+	if (rightClipped == leftClipped || bottomClipped == topClipped) return true;
+	D3D12_RECT clearRect = {};
+	clearRect.left = static_cast<LONG>(leftClipped);
+	clearRect.top = static_cast<LONG>(topClipped);
+	clearRect.right = static_cast<LONG>(rightClipped);
+	clearRect.bottom = static_cast<LONG>(bottomClipped);
+	if (!target.bDepthOnly)
+	{
+		D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_rtvHeap->GetCPUDescriptorHandleForHeapStart();
+		rtv.ptr += static_cast<SIZE_T>(kFrameCount + index) * m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+		const float clearColour[] = { red, green, blue, alpha };
+		m_commandList->ClearRenderTargetView(rtv, clearColour, 1, &clearRect);
+	}
+	D3D12_CPU_DESCRIPTOR_HANDLE dsv = m_dsvHeap->GetCPUDescriptorHandleForHeapStart();
+	dsv.ptr += static_cast<SIZE_T>(kFrameCount + index) * m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+	m_commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, depth, 0, 1, &clearRect);
+	return true;
+}
+
 bool DX12Device::SetRenderTargetDepthTexture(RendererTextureHandle handle, uint32_t ulSlot,
 	RendererTextureFilter eFilter, RendererTextureAddressMode eAddressMode)
 {
