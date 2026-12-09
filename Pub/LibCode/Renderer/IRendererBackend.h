@@ -148,7 +148,7 @@ struct RendererTextureHandle
 
 enum
 {
-	RENDERER_TEXTURE_SLOT_COUNT = 4,
+	RENDERER_TEXTURE_SLOT_COUNT = 7,
 };
 
 // Initial pixels are tightly packed row-major RGBA8 UNORM and copied before return.
@@ -188,7 +188,7 @@ public:
 	virtual void DestroyBuffer(RendererBufferHandle handle) = 0;
 	// Shader bytes are backend-native: DXIL for DX12, SPIR-V for Vulkan. A sampled
 	// RGBA8 texture slot N maps to tN/sN on DX12 and set N/binding 0 on Vulkan.
-	// One uniform buffer (up to 64 KiB) maps to b1 on DX12 or set 4/binding 0 on Vulkan. Sampling uses
+	// One uniform buffer (up to 64 KiB) maps to b1 on DX12 or set 7/binding 0 on Vulkan. Sampling uses
 	// linear filtering with repeat addressing. Push constants map to b0 or a Vulkan
 	// push-constant range. Pipelines use one color target and the backend depth target.
 	virtual bool CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle) = 0;
