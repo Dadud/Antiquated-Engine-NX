@@ -26,6 +26,7 @@
 extern void		UIXTestSetOptions( BOOL bUpdateRefs, BOOL bVerbose, BOOL bList, const char* szOnly, const char* szRefs, const char* szResults, int nPixelTolerance, int nMaxDiffPixels );
 extern void		UIXTestSetIconSheet( int hTexture );
 extern int		UIXTestRunAll( void );
+extern int		UIXTestMapParser( void );
 
 // Load the checked-in ATM compatibility corpus through the production DX9 model
 // loader. The Python corpus check covers file hashes and serialized structure;
@@ -421,6 +422,7 @@ HWND			hWnd;
 	nFailed += UIXTestRejectMalformedATM();
 	nFailed += UIXTestRejectMalformedArchive();
 	nFailed += UIXTestLoadValidArchive();
+	nFailed += UIXTestMapParser();
 	nFailed += UIXTestRunAll();
 
 	UIX::Shutdown();

@@ -1,5 +1,6 @@
 
 #include <stdio.h>
+#include <float.h>
 #include "StandardDef.h"
 #include "Engine.h"
 
@@ -193,6 +194,13 @@ int				nPacketSize;
 			return;
 		}
 		nBytesRead += nHeaderRemainder;
+		if ( ( xFileHeader.nVersion >= 5 ) &&
+			 ( ( !( xFileHeader.fMapScale > 0.0f ) ) || ( xFileHeader.fMapScale > FLT_MAX ) ||
+			   ( xFileHeader.wMapTileSize <= 0 ) || ( xFileHeader.bMapCoordSystem > 1 ) ) )
+		{
+			SysFileClose( (FILE*)pFile );
+			return;
+		}
 
 		if ( xFileHeader.nVersion >= 5 )
 		{
@@ -246,7 +254,7 @@ int				nPacketSize;
 				pxMsg->bPacketType = 0xFF;
 			}
 		}
-		SysFileClose( pFile );
+		SysFileClose( (FILE*)pFile );
 	}
 
 }

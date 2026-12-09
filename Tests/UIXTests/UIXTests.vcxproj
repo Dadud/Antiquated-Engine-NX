@@ -57,6 +57,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Source\UIXTestMain.cpp" />
+    <ClCompile Include="Source\UIXTestMapParser.cpp" />
     <ClCompile Include="Source\UIXTestAccess.cpp" />
     <ClCompile Include="Source\UIXTestCore.cpp" />
     <ClCompile Include="Source\UIXTests_Basic.cpp" />
@@ -94,6 +95,7 @@
     <ClCompile Include="..\..\GameCommon\UIX\UIXTabBar.cpp" />
     <ClCompile Include="..\..\GameCommon\UIX\UIXText.cpp" />
     <ClCompile Include="..\..\GameCommon\UIX\UIXTextBox.cpp" />
+    <ClCompile Include="..\..\GameCommon\Landscape\MapData\MapData.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Source\UIXTestAccess.h" />

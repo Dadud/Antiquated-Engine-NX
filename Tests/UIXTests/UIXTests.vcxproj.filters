@@ -13,6 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Source\UIXTestMain.cpp"><Filter>Harness</Filter></ClCompile>
+    <ClCompile Include="Source\UIXTestMapParser.cpp"><Filter>Harness</Filter></ClCompile>
     <ClCompile Include="Source\UIXTestAccess.cpp"><Filter>Harness</Filter></ClCompile>
     <ClCompile Include="Source\UIXTestCore.cpp"><Filter>Harness</Filter></ClCompile>
     <ClCompile Include="Source\UIXTests_Basic.cpp"><Filter>Tests</Filter></ClCompile>
@@ -49,6 +50,7 @@
     <ClCompile Include="..\..\GameCommon\UIX\UIXTabBar.cpp"><Filter>GameCommon</Filter></ClCompile>
     <ClCompile Include="..\..\GameCommon\UIX\UIXText.cpp"><Filter>GameCommon</Filter></ClCompile>
     <ClCompile Include="..\..\GameCommon\UIX\UIXTextBox.cpp"><Filter>GameCommon</Filter></ClCompile>
+    <ClCompile Include="..\..\GameCommon\Landscape\MapData\MapData.cpp"><Filter>GameCommon</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Source\UIXTestAccess.h"><Filter>Harness</Filter></ClInclude>
