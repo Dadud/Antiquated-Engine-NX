@@ -463,7 +463,7 @@ int main(int argc, char** argv)
 				!uiBatch.AddQuad(40.0f, 40.0f, 228.0f, 10.0f, 0x34B7F1FF, 0.0f, 0.0f, 1.0f, 1.0f,
 					RendererTextureHandle(), RENDERER_BLEND_OPAQUE) ||
 				!uiBatch.AddQuad(40.0f, 64.0f, 72.0f, 72.0f, 0xFFFFFFFF, 0.0f, 0.0f, 1.0f, 1.0f,
-					textures[0], RENDERER_BLEND_OPAQUE) ||
+					textures[0], RENDERER_BLEND_OPAQUE, RENDERER_TEXTURE_FILTER_POINT, RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 				!uiBatch.AddQuad(132.0f, 64.0f, 56.0f, 56.0f, 0xFF8C40A0, 0.0f, 0.0f, 1.0f, 1.0f,
 					RendererTextureHandle(), RENDERER_BLEND_ALPHA) ||
 				!uiBatch.AddQuad(196.0f, 64.0f, 56.0f, 56.0f, 0x50CFFFFF, 0.0f, 0.0f, 1.0f, 1.0f,

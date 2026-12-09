@@ -130,7 +130,8 @@ bool Renderer2DBatch::Begin(uint32_t width, uint32_t height, const RendererSciss
 }
 
 bool Renderer2DBatch::AddQuad(float x, float y, float width, float height, uint32_t rgba,
-	float u0, float v0, float u1, float v1, RendererTextureHandle texture, RendererBlendMode blendMode)
+	float u0, float v0, float u1, float v1, RendererTextureHandle texture, RendererBlendMode blendMode,
+	RendererTextureFilter filter, RendererTextureAddressMode addressMode)
 {
 	if (width <= 0.0f || height <= 0.0f ||
 		!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(width) || !std::isfinite(height) ||
@@ -153,7 +154,7 @@ bool Renderer2DBatch::AddQuad(float x, float y, float width, float height, uint3
 		vertices[i].u = texCoords[i][0];
 		vertices[i].v = texCoords[i][1];
 	}
-	return AppendPrimitive(vertices, 4, texture, blendMode, RENDERER_TOPOLOGY_TRIANGLE_LIST, true);
+	return AppendPrimitive(vertices, 4, texture, blendMode, RENDERER_TOPOLOGY_TRIANGLE_LIST, true, filter, addressMode);
 }
 
 bool Renderer2DBatch::AddTriangle(float x1, float y1, uint32_t rgba1, float x2, float y2, uint32_t rgba2,
@@ -196,7 +197,8 @@ bool Renderer2DBatch::AddLine(float x1, float y1, uint32_t rgba1, float x2, floa
 }
 
 bool Renderer2DBatch::AddText(float x, float baselineY, const char* text, const Renderer2DGlyph* glyphs,
-	float lineHeight, float scale, uint32_t rgba, RendererTextureHandle atlas, RendererBlendMode blendMode)
+	float lineHeight, float scale, uint32_t rgba, RendererTextureHandle atlas, RendererBlendMode blendMode,
+	RendererTextureFilter filter, RendererTextureAddressMode addressMode)
 {
 	if (!m_batchOpen || text == NULL || glyphs == NULL || !std::isfinite(x) || !std::isfinite(baselineY) ||
 		!std::isfinite(lineHeight) || lineHeight <= 0.0f || !std::isfinite(scale) || scale <= 0.0f ||
@@ -233,7 +235,7 @@ bool Renderer2DBatch::AddText(float x, float baselineY, const char* text, const 
 		if (glyph.width > 0.0f && glyph.height > 0.0f &&
 			!AddQuad(penX + glyph.offsetX * scale, penY + glyph.offsetY * scale,
 				glyph.width * scale, glyph.height * scale, rgba, glyph.u0, glyph.v0, glyph.u1, glyph.v1,
-				atlas, blendMode)) return false;
+				atlas, blendMode, filter, addressMode)) return false;
 		penX += glyph.advance * scale;
 		if (!std::isfinite(penX)) return false;
 	}
@@ -241,16 +243,21 @@ bool Renderer2DBatch::AddText(float x, float baselineY, const char* text, const 
 }
 
 bool Renderer2DBatch::AppendPrimitive(const Vertex* vertices, uint32_t vertexCount, RendererTextureHandle texture,
-	RendererBlendMode blendMode, RendererPrimitiveTopology topology, bool indexed)
+	RendererBlendMode blendMode, RendererPrimitiveTopology topology, bool indexed,
+	RendererTextureFilter filter, RendererTextureAddressMode addressMode)
 {
 	if (!m_batchOpen || m_drawItems.size() >= m_maxPrimitiveCount || m_vertices.size() >
 		static_cast<size_t>(m_maxPrimitiveCount) * 4 - vertexCount ||
 		static_cast<uint32_t>(blendMode) > RENDERER_BLEND_ADDITIVE ||
+		static_cast<uint32_t>(filter) > RENDERER_TEXTURE_FILTER_LINEAR ||
+		static_cast<uint32_t>(addressMode) > RENDERER_TEXTURE_ADDRESS_CLAMP ||
 		(texture.eBackend != RENDERER_BACKEND_NONE && texture.eBackend != m_renderer->GetBackendType())) return false;
 	if (texture.eBackend == RENDERER_BACKEND_NONE) texture = m_whiteTexture;
 	DrawItem item = {};
 	item.texture = texture;
 	item.blendMode = blendMode;
+	item.filter = filter;
+	item.addressMode = addressMode;
 	item.topology = topology;
 	item.firstVertex = static_cast<uint32_t>(m_vertices.size());
 	item.vertexCount = vertexCount;
@@ -282,13 +289,13 @@ bool Renderer2DBatch::Flush()
 			if (nextItem.texture.ulIndex != firstItem.texture.ulIndex ||
 				nextItem.texture.ulGeneration != firstItem.texture.ulGeneration ||
 				nextItem.texture.eBackend != firstItem.texture.eBackend || nextItem.blendMode != firstItem.blendMode ||
+				nextItem.filter != firstItem.filter || nextItem.addressMode != firstItem.addressMode ||
 				nextItem.topology != firstItem.topology || nextItem.indexed != firstItem.indexed) break;
 			++endQuad;
 		}
 		if (!m_renderer->SetGraphicsPipeline(GetPipeline(firstItem.blendMode, firstItem.topology)) ||
 			!m_renderer->SetVertexBuffer(m_vertexBuffer, 0) ||
-			!m_renderer->SetTexture(firstItem.texture, 0, RENDERER_TEXTURE_FILTER_LINEAR,
-				RENDERER_TEXTURE_ADDRESS_CLAMP) ||
+			!m_renderer->SetTexture(firstItem.texture, 0, firstItem.filter, firstItem.addressMode) ||
 			!m_renderer->SetPushConstants(projection, sizeof(projection))) return false;
 		if (firstItem.indexed)
 		{
