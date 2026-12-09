@@ -45,6 +45,8 @@ VulkanDevice::VulkanDevice()
 	, m_commandPool(VK_NULL_HANDLE)
 	, m_resourceSetLayout(VK_NULL_HANDLE)
 	, m_boundUniformBuffer(-1)
+	, m_boundUniformBufferOffset(0)
+	, m_boundUniformBufferRange(0)
 {
 	std::memset(m_textureSamplers, 0, sizeof(m_textureSamplers));
 	std::memset(m_commandBuffers, 0, sizeof(m_commandBuffers));
@@ -200,6 +202,8 @@ void VulkanDevice::Shutdown()
 	m_boundVertexCount = 0;
 	m_boundIndexCount = 0;
 	m_boundUniformBuffer = -1;
+	m_boundUniformBufferOffset = 0;
+	m_boundUniformBufferRange = 0;
 	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
 	{
 		m_boundTextures[i] = -1;
@@ -275,6 +279,8 @@ bool VulkanDevice::BeginRenderFrame(float red, float green, float blue, float al
 	m_vertexBufferBound = false;
 	m_indexBufferBound = false;
 	m_boundUniformBuffer = -1;
+	m_boundUniformBufferOffset = 0;
+	m_boundUniformBufferRange = 0;
 	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
 	{
 		m_boundTextures[i] = -1;
@@ -427,6 +433,12 @@ RendererCapabilities VulkanDevice::GetCapabilities() const
 	return capabilities;
 }
 
+uint64_t VulkanDevice::GetUniformBufferOffsetAlignment() const
+{
+	const VkDeviceSize alignment = m_physicalDeviceProperties.limits.minUniformBufferOffsetAlignment;
+	return alignment == 0 ? 1 : static_cast<uint64_t>(alignment);
+}
+
 bool VulkanDevice::CreateBuffer(const RendererBufferCreateInfo& createInfo, RendererBufferHandle* pHandle)
 {
 	if (pHandle == NULL) return false;
@@ -438,8 +450,6 @@ bool VulkanDevice::CreateBuffer(const RendererBufferCreateInfo& createInfo, Rend
 	const uint32_t resourceFlags = createInfo.ulUsageFlags & ~RENDERER_BUFFER_USAGE_DYNAMIC;
 	if (m_device == VK_NULL_HANDLE || m_frameOpen || createInfo.ullSizeBytes == 0 || resourceFlags == 0 ||
 		(createInfo.ulUsageFlags & ~validFlags) != 0 ||
-		((createInfo.ulUsageFlags & RENDERER_BUFFER_USAGE_UNIFORM) != 0 &&
-			(createInfo.ullSizeBytes > 65536 || createInfo.ullSizeBytes > m_physicalDeviceProperties.limits.maxUniformBufferRange)) ||
 		createInfo.ullInitialDataSizeBytes > createInfo.ullSizeBytes ||
 		(createInfo.ullInitialDataSizeBytes > 0 && createInfo.pInitialData == NULL) ||
 		createInfo.ullSizeBytes > static_cast<uint64_t>(std::numeric_limits<size_t>::max()))
@@ -900,20 +910,20 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	case RENDERER_BLEND_COLOR:
 		colorBlendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;
 		colorBlendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
-		colorBlendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;
-		colorBlendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+		colorBlendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+		colorBlendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
 		break;
 	case RENDERER_BLEND_ADDITIVE_COLOR:
 		colorBlendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;
 		colorBlendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
-		colorBlendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;
+		colorBlendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
 		colorBlendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
 		break;
 	case RENDERER_BLEND_SUBTRACTIVE_COLOR:
 		colorBlendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_ZERO;
 		colorBlendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
 		colorBlendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
-		colorBlendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+		colorBlendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
 		break;
 	default:
 		return false;
@@ -1160,16 +1170,22 @@ bool VulkanDevice::SetRenderTargetDepthTexture(RendererTextureHandle handle, uin
 	return true;
 }
 
-bool VulkanDevice::SetUniformBuffer(RendererBufferHandle handle)
+bool VulkanDevice::SetUniformBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, uint64_t ullRangeBytes)
 {
 	const int index = FindBuffer(handle);
 	if (!m_frameOpen || m_boundPipeline < 0 || index < 0 ||
 		(m_buffers[index].usageFlags & RENDERER_BUFFER_USAGE_UNIFORM) == 0 ||
-		m_buffers[index].mappedData != NULL)
+		m_buffers[index].mappedData != NULL || ullOffsetBytes > m_buffers[index].size)
 	{
 		return false;
 	}
+	const uint64_t range = ullRangeBytes == 0 ? m_buffers[index].size - ullOffsetBytes : ullRangeBytes;
+	if (range == 0 || range > 65536 || range > m_physicalDeviceProperties.limits.maxUniformBufferRange ||
+		range > m_buffers[index].size - ullOffsetBytes ||
+		ullOffsetBytes % GetUniformBufferOffsetAlignment() != 0) return false;
 	m_boundUniformBuffer = index;
+	m_boundUniformBufferOffset = static_cast<VkDeviceSize>(ullOffsetBytes);
+	m_boundUniformBufferRange = static_cast<VkDeviceSize>(range);
 	return true;
 }
 
@@ -1209,7 +1225,8 @@ bool VulkanDevice::BindDrawResources()
 		const BufferResource& buffer = m_buffers[m_boundUniformBuffer];
 		VkDescriptorBufferInfo bufferInfo = {};
 		bufferInfo.buffer = GetBufferResource(buffer);
-		bufferInfo.range = buffer.size;
+		bufferInfo.offset = m_boundUniformBufferOffset;
+		bufferInfo.range = m_boundUniformBufferRange;
 		bufferInfos.push_back(bufferInfo);
 		VkWriteDescriptorSet write = {};
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;

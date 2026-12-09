@@ -312,7 +312,8 @@ int main(int argc, char** argv)
 	}
 	SDL_WindowFlags windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 	if (backendType == RENDERER_BACKEND_VULKAN) windowFlags |= SDL_WINDOW_VULKAN;
-	SDL_Window* window = SDL_CreateWindow("Antiquated Engine Renderer", 960, 540, windowFlags);
+	const char* windowTitle = blendTest ? "Antiquated Engine Renderer - blend-test" : "Antiquated Engine Renderer";
+	SDL_Window* window = SDL_CreateWindow(windowTitle, 960, 540, windowFlags);
 	if (window == NULL)
 	{
 		std::fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
@@ -758,7 +759,8 @@ int main(int argc, char** argv)
 			RendererScissorRect surfaceScissor = { 0, 0, static_cast<uint32_t>(width), static_cast<uint32_t>(height) };
 			RendererViewport targetViewport = { 0, 0, renderTargetInfo.ulWidth, renderTargetInfo.ulHeight };
 			RendererViewport surfaceViewport = { 0, 0, static_cast<uint32_t>(width), static_cast<uint32_t>(height) };
-			bool frameReady = renderer->UpdateBuffer(vertexBuffer, 0, vertices, sizeof(vertices)) &&
+			bool frameReady = engineMaterialProvider.BeginRenderFrame() &&
+				renderer->UpdateBuffer(vertexBuffer, 0, vertices, sizeof(vertices)) &&
 				renderer->UpdateBuffer(indexBuffer, 0, indices, sizeof(indices)) &&
 				renderer->UpdateBuffer(uniformBuffer, 0, &material, sizeof(material)) &&
 				renderer->SetGraphicsPipeline(shadowPipeline) &&
@@ -771,7 +773,7 @@ int main(int argc, char** argv)
 				!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
 				!renderer->SetUniformBuffer(uniformBuffer) ||
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
-				!renderer->DrawIndexed(3, 3, 0) ||
+				(!blendTest && !renderer->DrawIndexed(3, 3, 0)) ||
 				!(blendTest ? DrawEngineBlendModeSamples(&engineRendererModel, &engineModelData, &engineMaterialProvider,
 					&engineMaterialContext, &engineMaterial, &engineCasterMaterial, true) :
 					DrawEngineModelSample(&engineRendererModel, &engineModelData, &engineMaterialProvider, &engineMaterialContext, true)) ||
@@ -785,7 +787,7 @@ int main(int argc, char** argv)
 					!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
 					!renderer->SetUniformBuffer(uniformBuffer) ||
 					!renderer->SetPushConstants(transform, sizeof(transform)) ||
-					!renderer->DrawIndexed(3, 3, 0))) ||
+					(!blendTest && !renderer->DrawIndexed(3, 3, 0)))) ||
 				!renderer->SetDefaultRenderTarget() ||
 				!renderer->SetViewport(surfaceViewport) ||
 				!renderer->SetScissorRect(surfaceScissor) ||
@@ -812,7 +814,7 @@ int main(int argc, char** argv)
 					!renderer->SetRenderTargetDepthTexture(renderTarget, 4, RENDERER_TEXTURE_FILTER_POINT, RENDERER_TEXTURE_ADDRESS_CLAMP)) ||
 				!renderer->SetRenderTargetDepthTexture(renderTarget, 5, RENDERER_TEXTURE_FILTER_POINT,
 					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
-				!renderer->DrawIndexed(3, 0, 0) ||
+				(!blendTest && !renderer->DrawIndexed(3, 0, 0)) ||
 				!(blendTest ? DrawEngineBlendModeSamples(&engineRendererModel, &engineModelData, &engineMaterialProvider,
 					&engineMaterialContext, &engineMaterial, &engineCasterMaterial, false) :
 					DrawEngineModelSample(&engineRendererModel, &engineModelData, &engineMaterialProvider, &engineMaterialContext, false)) ||
@@ -820,11 +822,11 @@ int main(int argc, char** argv)
 					&engineMaterialProvider, &atmMaterialContext, false)) ||
 				!BindSampleDrawResources(renderer, alphaPipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
 					linearDepthTarget, renderTarget, hasR32FloatTarget, hasStencil, transform, sizeof(transform)) ||
-				!renderer->DrawIndexed(3, 3, 0) ||
+				(!blendTest && !renderer->DrawIndexed(3, 3, 0)) ||
 				!BindSampleDrawResources(renderer, additivePipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
 					linearDepthTarget, renderTarget, hasR32FloatTarget, false, transform, sizeof(transform)) ||
-				!renderer->DrawIndexed(3, 3, 0) ||
-				!uiBatch.Begin(static_cast<uint32_t>(width), static_cast<uint32_t>(height), surfaceScissor) ||
+				(!blendTest && !renderer->DrawIndexed(3, 3, 0)) ||
+				(!blendTest && (!uiBatch.Begin(static_cast<uint32_t>(width), static_cast<uint32_t>(height), surfaceScissor) ||
 				!uiBatch.AddQuad(24.0f, 24.0f, 260.0f, 132.0f, 0x12233DC8, 0.0f, 0.0f, 1.0f, 1.0f,
 					RendererTextureHandle(), RENDERER_BLEND_ALPHA) ||
 				!uiBatch.AddQuad(40.0f, 40.0f, 228.0f, 10.0f, 0x34B7F1FF, 0.0f, 0.0f, 1.0f, 1.0f,
@@ -841,7 +843,7 @@ int main(int argc, char** argv)
 					20.0f, 210.0f, 0x50CFFFFF, RENDERER_BLEND_ALPHA) ||
 				!uiBatch.AddText(40.0f, 250.0f, "2D", glyphs, 10.0f, 1.0f, 0xE8F8FFFF,
 					fontAtlasTexture, RENDERER_BLEND_ALPHA) ||
-				!uiBatch.Flush() || !renderer->EndRenderFrame())
+				!uiBatch.Flush())) || !renderer->EndRenderFrame())
 			{
 				std::fprintf(stderr, "Renderer frame submission failed.\n");
 				running = false;

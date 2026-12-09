@@ -112,7 +112,6 @@ bool DX12Device::CreateBuffer(const RendererBufferCreateInfo& createInfo, Render
 	const uint32_t resourceFlags = createInfo.ulUsageFlags & ~RENDERER_BUFFER_USAGE_DYNAMIC;
 	if (!m_device || m_frameOpen || createInfo.ullSizeBytes == 0 || resourceFlags == 0 ||
 		(createInfo.ulUsageFlags & ~validFlags) != 0 ||
-		((createInfo.ulUsageFlags & RENDERER_BUFFER_USAGE_UNIFORM) != 0 && createInfo.ullSizeBytes > 65536) ||
 		createInfo.ullInitialDataSizeBytes > createInfo.ullSizeBytes ||
 		(createInfo.ullInitialDataSizeBytes > 0 && createInfo.pInitialData == NULL) ||
 		createInfo.ullSizeBytes > static_cast<uint64_t>(std::numeric_limits<SIZE_T>::max()))
@@ -440,20 +439,20 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 		case RENDERER_BLEND_COLOR:
 			blend.SrcBlend = D3D12_BLEND_SRC_COLOR;
 			blend.DestBlend = D3D12_BLEND_INV_SRC_COLOR;
-			blend.SrcBlendAlpha = D3D12_BLEND_SRC_COLOR;
-			blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_COLOR;
+			blend.SrcBlendAlpha = D3D12_BLEND_SRC_ALPHA;
+			blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
 			break;
 		case RENDERER_BLEND_ADDITIVE_COLOR:
 			blend.SrcBlend = D3D12_BLEND_SRC_COLOR;
 			blend.DestBlend = D3D12_BLEND_ONE;
-			blend.SrcBlendAlpha = D3D12_BLEND_SRC_COLOR;
+			blend.SrcBlendAlpha = D3D12_BLEND_SRC_ALPHA;
 			blend.DestBlendAlpha = D3D12_BLEND_ONE;
 			break;
 		case RENDERER_BLEND_SUBTRACTIVE_COLOR:
 			blend.SrcBlend = D3D12_BLEND_ZERO;
 			blend.DestBlend = D3D12_BLEND_INV_SRC_COLOR;
 			blend.SrcBlendAlpha = D3D12_BLEND_ZERO;
-			blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_COLOR;
+			blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
 			break;
 		default:
 			return false;
@@ -679,17 +678,26 @@ bool DX12Device::SetPushConstants(const void* pData, uint32_t ulSizeBytes)
 	return true;
 }
 
-bool DX12Device::SetUniformBuffer(RendererBufferHandle handle)
+uint64_t DX12Device::GetUniformBufferOffsetAlignment() const
+{
+	return 256;
+}
+
+bool DX12Device::SetUniformBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, uint64_t ullRangeBytes)
 {
 	const int index = FindBuffer(handle);
 	if (!m_frameOpen || m_boundPipeline < 0 || index < 0 ||
-		(m_buffers[index].ulUsageFlags & RENDERER_BUFFER_USAGE_UNIFORM) == 0 || m_buffers[index].pMappedData != NULL)
+		(m_buffers[index].ulUsageFlags & RENDERER_BUFFER_USAGE_UNIFORM) == 0 || m_buffers[index].pMappedData != NULL ||
+		ullOffsetBytes > m_buffers[index].ullSizeBytes || ullOffsetBytes % 256 != 0)
 	{
 		return false;
 	}
+	const uint64_t range = ullRangeBytes == 0 ? m_buffers[index].ullSizeBytes - ullOffsetBytes : ullRangeBytes;
+	if (range == 0 || range > 65536 || range > m_buffers[index].ullSizeBytes - ullOffsetBytes) return false;
 	ID3D12Resource* pResource = GetBufferResource(m_buffers[index]);
 	if (pResource == NULL) return false;
-	m_commandList->SetGraphicsRootConstantBufferView(RENDERER_TEXTURE_SLOT_COUNT * 2, pResource->GetGPUVirtualAddress());
+	m_commandList->SetGraphicsRootConstantBufferView(RENDERER_TEXTURE_SLOT_COUNT * 2,
+		pResource->GetGPUVirtualAddress() + ullOffsetBytes);
 	return true;
 }
 

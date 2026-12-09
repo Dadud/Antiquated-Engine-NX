@@ -165,6 +165,8 @@ public:
 		const void* pShadowVertexShader, uint64_t ullShadowVertexShaderSizeBytes,
 		const void* pShadowPixelShader, uint64_t ullShadowPixelShaderSizeBytes,
 		const void* pPixelShader, uint64_t ullPixelShaderSizeBytes, EngineRendererTextureResolver* pTextureResolver);
+	// Call once after the backend begins each render frame; material constants are allocated from a per-frame ring.
+	bool BeginRenderFrame();
 	void Shutdown();
 	bool ResolvePipeline(MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterial,
 		uint32_t ulMaterialId, bool bShadowPass, RendererPipelineHandle* pPipeline, bool* pbSkip);
@@ -175,6 +177,9 @@ private:
 	IRendererBackend* m_pRenderer;
 	EngineRendererTextureResolver* m_pTextureResolver;
 	RendererBufferHandle m_xConstantsBuffer;
+	uint64_t m_ullConstantsCapacity;
+	uint64_t m_ullConstantsOffset;
+	uint64_t m_ullUniformAlignment;
 	RendererTextureHandle m_xWhiteTexture;
 	RendererTextureHandle m_xFlatNormalTexture;
 	RendererPipelineHandle m_axPipelines[16];

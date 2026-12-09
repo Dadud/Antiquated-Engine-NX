@@ -37,7 +37,8 @@ public:
 	bool SetStencilReference(uint32_t ulReference) override;
 	bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) override;
 	bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) override;
-	bool SetUniformBuffer(RendererBufferHandle handle) override;
+	uint64_t GetUniformBufferOffsetAlignment() const override;
+	bool SetUniformBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes = 0, uint64_t ullRangeBytes = 0) override;
 	bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) override;
 	bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) override;
 	bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) override;
@@ -178,6 +179,8 @@ private:
 	bool m_boundDepthTextures[RENDERER_TEXTURE_SLOT_COUNT];
 	uint32_t m_boundSamplers[RENDERER_TEXTURE_SLOT_COUNT];
 	int m_boundUniformBuffer;
+	VkDeviceSize m_boundUniformBufferOffset;
+	VkDeviceSize m_boundUniformBufferRange;
 	RendererTextureHandle m_fallbackTexture;
 	VkSampler m_textureSamplers[4];
 	std::vector<VkImage> m_swapChainImages;

@@ -46,7 +46,8 @@ public:
 	bool SetStencilReference(uint32_t ulReference) override;
 	bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) override;
 	bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) override;
-	bool SetUniformBuffer(RendererBufferHandle handle) override;
+	uint64_t GetUniformBufferOffsetAlignment() const override;
+	bool SetUniformBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes = 0, uint64_t ullRangeBytes = 0) override;
 	bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) override;
 	bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) override;
 	bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) override;

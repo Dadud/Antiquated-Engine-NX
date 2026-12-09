@@ -433,6 +433,9 @@ ModelMaterialData* pMaterial;
 EngineRendererBasicMaterialProvider::EngineRendererBasicMaterialProvider()
 	: m_pRenderer(NULL)
 	, m_pTextureResolver(NULL)
+	, m_ullConstantsCapacity(0)
+	, m_ullConstantsOffset(0)
+	, m_ullUniformAlignment(0)
 {
 	std::memset(&m_xConstantsBuffer, 0, sizeof(m_xConstantsBuffer));
 	std::memset(&m_xWhiteTexture, 0, sizeof(m_xWhiteTexture));
@@ -476,7 +479,14 @@ bool EngineRendererBasicMaterialProvider::Initialise(IRendererBackend* pRenderer
 		return false;
 	}
 	RendererBufferCreateInfo bufferInfo = {};
-	bufferInfo.ullSizeBytes = sizeof(EngineRendererBasicMaterialConstants);
+	m_ullUniformAlignment = m_pRenderer->GetUniformBufferOffsetAlignment();
+	if (m_ullUniformAlignment == 0)
+	{
+		Shutdown();
+		return false;
+	}
+	m_ullConstantsCapacity = 4 * 1024 * 1024;
+	bufferInfo.ullSizeBytes = m_ullConstantsCapacity;
 	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_UNIFORM | RENDERER_BUFFER_USAGE_DYNAMIC;
 	if (!m_pRenderer->CreateBuffer(bufferInfo, &m_xConstantsBuffer))
 	{
@@ -531,6 +541,13 @@ bool EngineRendererBasicMaterialProvider::Initialise(IRendererBackend* pRenderer
 	return true;
 }
 
+bool EngineRendererBasicMaterialProvider::BeginRenderFrame()
+{
+	if (m_pRenderer == NULL || m_xConstantsBuffer.ulGeneration == 0 || m_ullUniformAlignment == 0) return false;
+	m_ullConstantsOffset = 0;
+	return true;
+}
+
 void EngineRendererBasicMaterialProvider::Shutdown()
 {
 	if (m_pRenderer != NULL)
@@ -545,6 +562,9 @@ void EngineRendererBasicMaterialProvider::Shutdown()
 		if (m_xFlatNormalTexture.ulGeneration != 0) m_pRenderer->DestroyTexture(m_xFlatNormalTexture);
 	}
 	std::memset(&m_xConstantsBuffer, 0, sizeof(m_xConstantsBuffer));
+	m_ullConstantsCapacity = 0;
+	m_ullConstantsOffset = 0;
+	m_ullUniformAlignment = 0;
 	std::memset(&m_xWhiteTexture, 0, sizeof(m_xWhiteTexture));
 	std::memset(&m_xFlatNormalTexture, 0, sizeof(m_xFlatNormalTexture));
 	m_pTextureResolver = NULL;
@@ -615,6 +635,11 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 	const EngineRendererBasicMaterialDrawContext* pContext =
 		static_cast<const EngineRendererBasicMaterialDrawContext*>(pDrawContext);
 	EngineRendererBasicMaterialConstants constants = {};
+	const uint64_t remainder = m_ullConstantsOffset % m_ullUniformAlignment;
+	const uint64_t constantsOffset = remainder == 0 ? m_ullConstantsOffset :
+		m_ullConstantsOffset + (m_ullUniformAlignment - remainder);
+	if (constantsOffset > m_ullConstantsCapacity || sizeof(constants) > m_ullConstantsCapacity - constantsOffset)
+		return false;
 	float fAlphaCutoff = pContext->fAlphaCutoff;
 	if (pMaterial->GetBlendType() == ModelMaterialData::ALPHABLEND_NOCUTOFF) fAlphaCutoff = 1.0f / 255.0f;
 	if (pContext->bShadowPass)
@@ -644,8 +669,9 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 	constants.shadowParams[2] = !pContext->bShadowPass && pContext->bEnableShadows &&
 		pContext->hShadowMapTarget.ulGeneration != 0 ? 1.0f : 0.0f;
 	constants.shadowParams[3] = pContext->fShadowFloor;
-	if (!m_pRenderer->UpdateBuffer(m_xConstantsBuffer, 0, &constants, sizeof(constants)) ||
-		!m_pRenderer->SetUniformBuffer(m_xConstantsBuffer)) return false;
+	if (!m_pRenderer->UpdateBuffer(m_xConstantsBuffer, constantsOffset, &constants, sizeof(constants)) ||
+		!m_pRenderer->SetUniformBuffer(m_xConstantsBuffer, constantsOffset, sizeof(constants))) return false;
+	m_ullConstantsOffset = constantsOffset + sizeof(constants);
 	RendererTextureHandle textures[RENDERER_TEXTURE_SLOT_COUNT];
 	for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot) textures[slot] = m_xWhiteTexture;
 	textures[2] = m_xFlatNormalTexture;

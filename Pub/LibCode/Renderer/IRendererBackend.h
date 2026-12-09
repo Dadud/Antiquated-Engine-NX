@@ -290,7 +290,8 @@ public:
 	virtual void DestroyBuffer(RendererBufferHandle handle) = 0;
 	// Shader bytes are backend-native: DXIL for DX12, SPIR-V for Vulkan. A sampled
 	// RGBA8 texture slot N maps to tN/sN on DX12 and set 0/binding N on Vulkan.
-	// One uniform buffer (up to 64 KiB) maps to b1 on DX12 or set 0/binding 7 on Vulkan. Sampling supports
+	// One uniform-buffer range (up to 64 KiB) maps to b1 on DX12 or set 0/binding 7 on Vulkan. The backing buffer may
+	// contain multiple aligned per-draw ranges. Sampling supports
 	// point/linear filtering and wrap/clamp addressing per slot; textures may have an opt-in mip chain. Push constants map to b0 or a Vulkan
 	// push-constant range. Pipelines use one color target and the backend depth target by default. Depth-only pipelines may omit the pixel shader or use one that writes no color.
 	virtual bool CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle) = 0;
@@ -301,7 +302,8 @@ public:
 	virtual bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) = 0;
 	virtual bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) = 0;
 	// Resource bindings start empty each frame. Select these again after changing pipelines.
-	virtual bool SetUniformBuffer(RendererBufferHandle handle) = 0;
+	virtual uint64_t GetUniformBufferOffsetAlignment() const { return 256; }
+	virtual bool SetUniformBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes = 0, uint64_t ullRangeBytes = 0) = 0;
 	virtual bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) = 0;
 	virtual bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) = 0;
 	virtual bool CreateRenderTarget(const RendererRenderTargetCreateInfo& createInfo, RendererTextureHandle* pHandle) { (void)createInfo; (void)pHandle; return false; }
