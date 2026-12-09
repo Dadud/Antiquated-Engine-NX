@@ -45,11 +45,12 @@ static bool LoadFile(const char* pPath, std::vector<unsigned char>* pBytes)
 static bool BindSampleDrawResources(IRendererBackend* renderer, RendererPipelineHandle pipeline,
 	RendererBufferHandle vertexBuffer, RendererBufferHandle indexBuffer, RendererBufferHandle uniformBuffer,
 	const RendererTextureHandle* textures, RendererTextureHandle linearDepthTarget, RendererTextureHandle depthTarget,
-	bool hasR32FloatTarget, const float* transform, size_t transformSize)
+	bool hasR32FloatTarget, bool writeStencil, const float* transform, size_t transformSize)
 {
 	if (!renderer->SetGraphicsPipeline(pipeline) || !renderer->SetVertexBuffer(vertexBuffer, 0) ||
 		!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
 		!renderer->SetUniformBuffer(uniformBuffer) || !renderer->SetPushConstants(transform, transformSize)) return false;
+	if (writeStencil && !renderer->SetStencilReference(1)) return false;
 	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
 	{
 		if (i == 4 || i == 5) continue;
@@ -154,6 +155,7 @@ int main(int argc, char** argv)
 		return 1;
 	}
 	const RendererCapabilities rendererCapabilities = renderer->GetCapabilities();
+	const bool hasStencil = (rendererCapabilities.ulFeatureFlags & RENDERER_CAPABILITY_DEPTH_STENCIL) != 0;
 	const char* backendName = backendType == RENDERER_BACKEND_DX12 ? "Direct3D 12" : "Vulkan";
 	std::fprintf(stderr, "%s device: %s\n", backendName,
 		rendererCapabilities.szDeviceName[0] != 0 ? rendererCapabilities.szDeviceName : "unknown");
@@ -309,6 +311,17 @@ int main(int argc, char** argv)
 	alphaPipelineInfo.eBlendMode = RENDERER_BLEND_ALPHA;
 	alphaPipelineInfo.ulDepthFlags = RENDERER_DEPTH_TEST;
 	alphaPipelineInfo.eDepthCompare = RENDERER_DEPTH_LESS_EQUAL;
+	if (hasStencil)
+	{
+		alphaPipelineInfo.bStencilTest = 1;
+		alphaPipelineInfo.ulStencilReadMask = 0xff;
+		alphaPipelineInfo.ulStencilWriteMask = 0xff;
+		alphaPipelineInfo.xFrontStencil.eCompare = RENDERER_STENCIL_ALWAYS;
+		alphaPipelineInfo.xFrontStencil.eFail = RENDERER_STENCIL_KEEP;
+		alphaPipelineInfo.xFrontStencil.eDepthFail = RENDERER_STENCIL_KEEP;
+		alphaPipelineInfo.xFrontStencil.ePass = RENDERER_STENCIL_REPLACE;
+		alphaPipelineInfo.xBackStencil = alphaPipelineInfo.xFrontStencil;
+	}
 	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(alphaPipelineInfo, &alphaPipeline);
 	RendererGraphicsPipelineCreateInfo additivePipelineInfo = alphaPipelineInfo;
 	additivePipelineInfo.eBlendMode = RENDERER_BLEND_ADDITIVE;
@@ -456,10 +469,10 @@ int main(int argc, char** argv)
 					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 				!renderer->DrawIndexed(3, 0, 0) ||
 				!BindSampleDrawResources(renderer, alphaPipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
-					linearDepthTarget, renderTarget, hasR32FloatTarget, transform, sizeof(transform)) ||
+					linearDepthTarget, renderTarget, hasR32FloatTarget, hasStencil, transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
 				!BindSampleDrawResources(renderer, additivePipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
-					linearDepthTarget, renderTarget, hasR32FloatTarget, transform, sizeof(transform)) ||
+					linearDepthTarget, renderTarget, hasR32FloatTarget, false, transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
 				!uiBatch.Begin(static_cast<uint32_t>(width), static_cast<uint32_t>(height), surfaceScissor) ||
 				!uiBatch.AddQuad(24.0f, 24.0f, 260.0f, 132.0f, 0x12233DC8, 0.0f, 0.0f, 1.0f, 1.0f,
