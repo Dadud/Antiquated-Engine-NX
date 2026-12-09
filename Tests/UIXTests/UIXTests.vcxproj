@@ -63,6 +63,7 @@
     <ClCompile Include="Source\UIXTests_Input.cpp" />
     <ClCompile Include="Source\UIXTests_Containers.cpp" />
     <ClCompile Include="Source\UIXTests_System.cpp" />
+    <ClCompile Include="Source\UIXTests_Renderer.cpp" />
     <ClCompile Include="..\..\GameCommon\Console\Console.cpp" />
     <ClCompile Include="..\..\GameCommon\Platform\PlatformWin32.cpp" />
     <ClCompile Include="..\..\GameCommon\Platform\PlatformWin32Hardware.cpp" />

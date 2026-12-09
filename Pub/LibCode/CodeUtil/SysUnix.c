@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <time.h>
 #include <sys/time.h>
 #include <sys/types.h>
@@ -47,35 +48,46 @@ void SysCopyFolderContents( const char* szSrcFolder, const char* szDestFolder )
 {
 DIR* dirp;
 struct dirent* dp = NULL;
-char	acString[256];
-char	acString2[256];
-BOOL boFinished = FALSE; 
+size_t nSourceFolderLength;
+size_t nDestinationFolderLength;
 
+	if ( szSrcFolder == NULL || szDestFolder == NULL ) return;
 	dirp = opendir(szSrcFolder);
-	if (dirp != NULL)
-	{
-		dp = readdir(dirp);
-	}
-	
-	if (dp == NULL)
+	if (dirp == NULL)
 	{
 		return;
 	}
+	nSourceFolderLength = strlen( szSrcFolder );
+	nDestinationFolderLength = strlen( szDestFolder );
 
-	while ( !boFinished )
-	{ 
+	while ( ( dp = readdir( dirp ) ) != NULL )
+	{
 		if ( ( dp->d_name[0] != '.' ) &&
 			 ( dp->d_type != DT_DIR ) )
 		{
-			sprintf( acString, "%s/%s", szSrcFolder,  dp->d_name );
-			sprintf( acString2, "%s/%s", szDestFolder, dp->d_name );
-			SysCopyFile( acString, acString2, FALSE );
-		}
-	 
-	    dp = readdir(dirp);
-	    if (dp == NULL)
-		{
-		    boFinished = TRUE; 
+		size_t nFilenameLength = strlen( dp->d_name );
+		char* pcSourcePath = NULL;
+		char* pcDestinationPath = NULL;
+
+			if ( nFilenameLength <= (size_t)-1 - 2 &&
+				 nSourceFolderLength <= (size_t)-1 - nFilenameLength - 2 &&
+				 nDestinationFolderLength <= (size_t)-1 - nFilenameLength - 2 )
+			{
+				pcSourcePath = (char*)malloc( nSourceFolderLength + nFilenameLength + 2 );
+				pcDestinationPath = (char*)malloc( nDestinationFolderLength + nFilenameLength + 2 );
+			}
+			if ( pcSourcePath && pcDestinationPath )
+			{
+				memcpy( pcSourcePath, szSrcFolder, nSourceFolderLength );
+				pcSourcePath[nSourceFolderLength] = '/';
+				memcpy( pcSourcePath + nSourceFolderLength + 1, dp->d_name, nFilenameLength + 1 );
+				memcpy( pcDestinationPath, szDestFolder, nDestinationFolderLength );
+				pcDestinationPath[nDestinationFolderLength] = '/';
+				memcpy( pcDestinationPath + nDestinationFolderLength + 1, dp->d_name, nFilenameLength + 1 );
+				SysCopyFile( pcSourcePath, pcDestinationPath, FALSE );
+			}
+			free( pcSourcePath );
+			free( pcDestinationPath );
 		}
 	}
 	closedir(dirp);
@@ -208,19 +220,14 @@ void		SysPanicIf( int condition, const char* text, ... )
 	{
 	char		acString[1024];
 	va_list		marker;
-	uint32*		pArgs;
-	int			nLen;
-		pArgs = (uint32*)( &text ) + 1;
 
-		va_start( marker, text );     
-		vsprintf( acString, text, marker );
+		va_start( marker, text );
+		vsnprintf( acString, sizeof( acString ), text ? text : "Panic", marker );
+		va_end( marker );
 
-		nLen = strlen( acString );
-		if ( nLen > 0)
+		if ( acString[0] != 0 )
 		{
-			printf( "**PANIC** " );
-			printf( acString );
-			printf( "\n");
+			printf( "**PANIC** %s\n", acString );
 		}
 	}
 }
@@ -243,6 +250,31 @@ pthread_t	threadHandle;
 	ret = pthread_create( &threadHandle, NULL, (void*(*)(void*))pfnThreadFunction, pThreadPointerParam);
 
 	return( (unsigned int)( threadHandle ) );
+}
+
+SYS_THREAD_HANDLE SysCreateThreadEx( fnThreadFunction pfnThreadFunction, void* pThreadPointerParam, uint32 ulThreadParam, int nPriority )
+{
+pthread_t threadHandle;
+SYS_THREAD_HANDLE hThread = 0;
+
+	(void)ulThreadParam;
+	(void)nPriority;
+	if ( pthread_create( &threadHandle, NULL, (void*(*)(void*))pfnThreadFunction, pThreadPointerParam ) != 0 ) return( 0 );
+	if ( sizeof( threadHandle ) > sizeof( hThread ) )
+	{
+		pthread_detach( threadHandle );
+		return( 0 );
+	}
+	memcpy( &hThread, &threadHandle, sizeof( threadHandle ) );
+	return( hThread );
+}
+
+BOOL SysJoinThread( SYS_THREAD_HANDLE hThread )
+{
+pthread_t threadHandle;
+	if ( hThread == 0 || sizeof( threadHandle ) > sizeof( hThread ) ) return( FALSE );
+	memcpy( &threadHandle, &hThread, sizeof( threadHandle ) );
+	return( pthread_join( threadHandle, NULL ) == 0 ? TRUE : FALSE );
 }
 
 

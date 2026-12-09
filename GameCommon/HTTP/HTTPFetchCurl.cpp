@@ -152,7 +152,7 @@ bool		bRetry = false;
 	curl_easy_setopt( pxCurl, CURLOPT_CONNECTTIMEOUT, 15 );
 	curl_easy_setopt( pxCurl, CURLOPT_WRITEFUNCTION, HTTPDataReceive );
 	curl_easy_setopt( pxCurl, CURLOPT_WRITEDATA, pxDetails );
-	curl_easy_setopt( pxCurl, CURLOPT_TIMEOUT, 30 );
+	curl_easy_setopt( pxCurl, CURLOPT_TIMEOUT, pxDetails->nCustomTimeout > 0 ? pxDetails->nCustomTimeout : 30 );
 	curl_easy_setopt( pxCurl, CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_2);
 	curl_easy_setopt( pxCurl, CURLOPT_USERAGENT, "libcurl-agent/1.0");
 

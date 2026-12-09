@@ -310,6 +310,78 @@ typedef struct
 } ARCHIVE_TOC_ENTRY_HEADER_V1;
 
 
+static BOOL ArchiveValidateTOC( FILE* pFile, long lFileSize, ARCHIVE_HEADER_V1* pxHeader )
+{
+long lPosition;
+uint32 ulLoop;
+int nReadPosition = 0;
+
+	if ( ( pFile == NULL ) || ( pxHeader == NULL ) || ( lFileSize < (long)sizeof( ARCHIVE_HEADER_V1 ) ) )
+	{
+		return( FALSE );
+	}
+	if ( ( memcmp( pxHeader->acHeader, "TUA", 3 ) != 0 ) ||
+		 ( pxHeader->bHeaderSize != sizeof( ARCHIVE_HEADER_V1 ) ) ||
+		 ( pxHeader->bTOCEntryHeaderSize != sizeof( ARCHIVE_TOC_ENTRY_HEADER_V1 ) ) )
+	{
+		return( FALSE );
+	}
+	lPosition = pxHeader->bHeaderSize;
+	if ( (unsigned long long)pxHeader->ulNumFiles > ( (unsigned long long)( lFileSize - lPosition ) / ( sizeof( ARCHIVE_TOC_ENTRY_HEADER_V1 ) + 1 ) ) )
+	{
+		return( FALSE );
+	}
+
+	for ( ulLoop = 0; ulLoop < pxHeader->ulNumFiles; ulLoop++ )
+	{
+	ARCHIVE_TOC_ENTRY_HEADER_V1 xTOCEntry;
+	char acFilename[256];
+	long lFilenameEnd;
+
+		if ( ( lPosition > lFileSize - (long)sizeof( xTOCEntry ) ) ||
+			 ( fseek( pFile, lPosition, SEEK_SET ) != 0 ) ||
+			 ( fread( &xTOCEntry, sizeof( xTOCEntry ), 1, pFile ) != 1 ) )
+		{
+			return( FALSE );
+		}
+		if ( pxHeader->uwEncryptionMode == 1 )
+		{
+			ApplyLightDecryption( (byte*)&xTOCEntry, sizeof( xTOCEntry ), nReadPosition );
+		}
+		nReadPosition += sizeof( xTOCEntry );
+		if ( ( xTOCEntry.bFilenameLen == 0 ) || ( xTOCEntry.bFilenameLen > sizeof( acFilename ) ) )
+		{
+			return( FALSE );
+		}
+		if ( xTOCEntry.bFilenameLen > lFileSize - lPosition - (long)sizeof( xTOCEntry ) )
+		{
+			return( FALSE );
+		}
+		lFilenameEnd = lPosition + sizeof( xTOCEntry ) + xTOCEntry.bFilenameLen;
+		if ( fread( acFilename, xTOCEntry.bFilenameLen, 1, pFile ) != 1 )
+		{
+			return( FALSE );
+		}
+		if ( pxHeader->uwEncryptionMode == 1 )
+		{
+			ApplyLightDecryption( (byte*)acFilename, xTOCEntry.bFilenameLen, nReadPosition );
+		}
+		nReadPosition += xTOCEntry.bFilenameLen;
+		if ( acFilename[xTOCEntry.bFilenameLen - 1] != 0 )
+		{
+			return( FALSE );
+		}
+		if ( ( xTOCEntry.ulFileOffset > (uint32)lFileSize ) ||
+			 ( xTOCEntry.ulFileSize > (uint32)lFileSize - xTOCEntry.ulFileOffset ) )
+		{
+			return( FALSE );
+		}
+		lPosition = lFilenameEnd;
+	}
+	return( TRUE );
+}
+
+
 
 //--------------------------------------------------------------------------------
 //
@@ -509,13 +581,48 @@ int		Archive::MountArchive( const char* szFilename )
 ArchiveFile*		pNewFileEntry;
 char	acDLCFileRepathed[256];
 FILE*	pFile;
+long	lFileSize;
+	const char* pcWritablePath;
+	size_t nFilenameLength;
 
-	ArchiveGetConvertedFilePath( szFilename, acDLCFileRepathed );
+	if ( szFilename == NULL )
+	{
+		return( -1 );
+	}
+	nFilenameLength = strlen( szFilename );
+	if ( SysIsAbsolutePath( szFilename ) == TRUE )
+	{
+		if ( nFilenameLength >= sizeof( acDLCFileRepathed ) ) return( -1 );
+		strcpy( acDLCFileRepathed, szFilename );
+	}
+	else if ( szFilename[0] == '.' )
+	{
+		if ( ( nFilenameLength < 2 ) || ( nFilenameLength - 2 >= sizeof( acDLCFileRepathed ) ) ) return( -1 );
+		strcpy( acDLCFileRepathed, szFilename + 2 );
+	}
+	else
+	{
+		pcWritablePath = SysGetWritableDataFolderPath( NULL );
+		if ( ( pcWritablePath == NULL ) ||
+			 ( strlen( pcWritablePath ) + 1 + nFilenameLength >= sizeof( acDLCFileRepathed ) ) ) return( -1 );
+		sprintf( acDLCFileRepathed, "%s/%s", pcWritablePath, szFilename );
+	}
+
 	pFile = fopen( acDLCFileRepathed, "rb" );
 
 	if ( pFile )
 	{
 	ARCHIVE_HEADER_V1		xHeaderStruct;
+		if ( ( fseek( pFile, 0, SEEK_END ) != 0 ) || ( ( lFileSize = ftell( pFile ) ) < 8 ) ||
+			 ( fseek( pFile, 0, SEEK_SET ) != 0 ) || ( fread( &xHeaderStruct, 8, 1, pFile ) != 1 ) ||
+			 ( xHeaderStruct.bHeaderSize != sizeof( ARCHIVE_HEADER_V1 ) ) ||
+			 ( fread( ((byte*)&xHeaderStruct)+8, sizeof( ARCHIVE_HEADER_V1 ) - 8, 1, pFile ) != 1 ) ||
+			 ( ArchiveValidateTOC( pFile, lFileSize, &xHeaderStruct ) == FALSE ) )
+		{
+			fclose( pFile );
+			return( -1 );
+		}
+		fseek( pFile, 0, SEEK_SET );
 
 		mszLoadedArchiveFilename = (char*)malloc( strlen( szFilename ) + 1 );
 		strcpy( mszLoadedArchiveFilename, szFilename );

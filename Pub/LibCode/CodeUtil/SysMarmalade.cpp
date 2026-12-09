@@ -95,6 +95,23 @@ s3eThread*	pThread;
 	return( (uint32)pThread );
 }
 
+SYS_THREAD_HANDLE SysCreateThreadEx( fnThreadFunction threadFunction, void* pThreadPointerParam, uint32 ulThreadParam, int nPriority )
+{
+s3eThread* pThread;
+
+	(void)ulThreadParam;
+	(void)nPriority;
+	pThread = s3eThreadCreate( (s3eThreadStartFunc)threadFunction, pThreadPointerParam, NULL );
+	return( (SYS_THREAD_HANDLE)(uintptr_t)pThread );
+}
+
+BOOL SysJoinThread( SYS_THREAD_HANDLE hThread )
+{
+	// The checked-in Marmalade adapter has no verified join/wait call; callers must retain their legacy lifecycle there.
+	(void)hThread;
+	return( FALSE );
+}
+
 uint32				SysGetUnixTimestampFromLocalTime( SYS_LOCALTIME* pTime )
 {
 time_t	epoch;

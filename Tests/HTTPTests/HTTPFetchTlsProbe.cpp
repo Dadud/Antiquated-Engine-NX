@@ -8,8 +8,12 @@
 
 extern size_t HTTPDataReceive( const void* pMem, size_t size, size_t num, void* pData );
 
+static int g_nMallocCalls = 0;
+static int g_nFailAllocation = 0;
+
 void* SystemMalloc( int nMemsize )
 {
+	if ( g_nFailAllocation > 0 && ++g_nMallocCalls == g_nFailAllocation ) return( NULL );
 	return( malloc( nMemsize ) );
 }
 
@@ -31,6 +35,20 @@ unsigned int SysCreateThread( fnThreadFunction pfnThreadFunction, void* pThreadP
 	(void)ulThreadParam;
 	(void)nPriority;
 	return( NOTFOUND );
+}
+
+SYS_THREAD_HANDLE SysCreateThreadEx( fnThreadFunction pfnThreadFunction, void* pThreadPointerParam, uint32 ulThreadParam, int nPriority )
+{
+	(void)pfnThreadFunction;
+	(void)pThreadPointerParam;
+	(void)ulThreadParam;
+	(void)nPriority;
+	return( 1 );
+}
+
+BOOL SysJoinThread( SYS_THREAD_HANDLE hThread )
+{
+	return( hThread != 0 ? TRUE : FALSE );
 }
 
 void SysExitThread( int nRetVal )
@@ -70,10 +88,37 @@ char acLongFilename[257];
 	if ( HTTPPostEx( "https://localhost/", NULL, 1, NULL, NULL, 0 ) != 0 ) return( FALSE );
 	if ( HTTPFetchFile( NULL, "file.bin", NULL, NULL ) != 0 ) return( FALSE );
 	if ( HTTPFetchFile( "https://localhost/", NULL, NULL, NULL ) != 0 ) return( FALSE );
+	if ( HTTPFetchFile( "https://localhost/", "", NULL, NULL ) != 0 ) return( FALSE );
 
 	memset( acLongFilename, 'x', sizeof( acLongFilename ) - 1 );
 	acLongFilename[sizeof( acLongFilename ) - 1] = 0;
 	if ( HTTPFetchFile( "https://localhost/", acLongFilename, NULL, NULL ) != 0 ) return( FALSE );
+	return( TRUE );
+}
+
+static BOOL TestRequestAdmission( void )
+{
+BYTE abBody[2] = { 1, 2 };
+int nLoop;
+
+	if ( HTTPGet( "https://localhost/", NULL, NULL ) != 0 ) return( FALSE );
+	HTTPInitialise();
+
+	// A failed response-buffer allocation must leave the request slot available.
+	g_nMallocCalls = 0;
+	g_nFailAllocation = 2;
+	if ( HTTPGet( "https://localhost/", NULL, NULL ) != 0 ) return( FALSE );
+	g_nFailAllocation = 0;
+
+	if ( HTTPFetchFile( "https://localhost/file", "file.bin", NULL, NULL ) != 1 ) return( FALSE );
+	if ( HTTPPostEx( "https://localhost/post", abBody, sizeof( abBody ), NULL, NULL, 7 ) != 1 ) return( FALSE );
+	for ( nLoop = 0; nLoop < 14; nLoop++ )
+	{
+		if ( HTTPGet( "https://localhost/", NULL, NULL ) != 1 ) return( FALSE );
+	}
+	if ( HTTPGet( "https://localhost/overflow", NULL, NULL ) != 0 ) return( FALSE );
+
+	HTTPShutdown();
 	return( TRUE );
 }
 
@@ -96,6 +141,12 @@ int main( int nArgc, char** ppszArgv )
 		return( 4 );
 	}
 	printf( "HTTP request input validation test passed.\n" );
+	if ( TestRequestAdmission() == FALSE )
+	{
+		fprintf( stderr, "HTTP request admission test failed.\n" );
+		return( 5 );
+	}
+	printf( "HTTP request admission test passed.\n" );
 
 	HTTPFetchGlobalInit();
 	HTTPFetchSystemInit();

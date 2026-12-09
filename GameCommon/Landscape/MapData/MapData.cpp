@@ -122,7 +122,8 @@ void		MapDataAddNewPacket( MAP_MSG_HEADER* pxMapPacket, BOOL bPostLoad )
 {
 	// todo - copy to mpbMapPacketMem
 
-	if ( maMapPacketHandlers[pxMapPacket->bPacketType] != NULL )
+	if ( ( pxMapPacket != NULL ) && ( pxMapPacket->bPacketType < MAX_NUM_VALID_MAP_PACKET_TYPES ) &&
+		 ( maMapPacketHandlers[pxMapPacket->bPacketType] != NULL ) )
 	{
 		maMapPacketHandlers[pxMapPacket->bPacketType]( pxMapPacket->bPacketType, (void*)( pxMapPacket + 1 ) );
 	}
@@ -131,7 +132,10 @@ void		MapDataAddNewPacket( MAP_MSG_HEADER* pxMapPacket, BOOL bPostLoad )
 
 void		MapDataRegisterPacketHandler( int nMapPacketID, MapPacketHandler fnButtonHandler )
 {
-	maMapPacketHandlers[nMapPacketID] = fnButtonHandler;
+	if ( ( nMapPacketID >= 0 ) && ( nMapPacketID < MAX_NUM_VALID_MAP_PACKET_TYPES ) )
+	{
+		maMapPacketHandlers[nMapPacketID] = fnButtonHandler;
+	}
 }
 
 
@@ -141,7 +145,12 @@ byte				abMapPacket[512];
 MAP_MSG_HEADER*		pxMsg = (MAP_MSG_HEADER*)(abMapPacket);
 void*				pFile;
 MAP_FILE_HEADER		xFileHeader;
+int				nFileSize;
+int				nBytesRead = 0;
+int				nPacketSize;
+	int				nHeaderRemainder;
 
+	if ( pcFilename == NULL ) return;
 	pFile = SysFileOpen( pcFilename, "rb" );
 
 //	mpbEmptyPosInMapMem = ClientMapGetPacketMem();
@@ -149,19 +158,41 @@ MAP_FILE_HEADER		xFileHeader;
 
 	if ( pFile != NULL )
 	{
-		SysFileRead( (BYTE*)( &xFileHeader.nVersion ), sizeof(int), 1, pFile );
+		nFileSize = SysGetFileSize( (FILE*)pFile );
+		ZeroMemory( &xFileHeader, sizeof( xFileHeader ) );
+		if ( ( nFileSize < ( 2 * (int)sizeof(int) ) ) ||
+			 ( SysFileRead( (BYTE*)( &xFileHeader.nVersion ), sizeof(int), 1, (FILE*)pFile ) != 1 ) )
+		{
+			SysFileClose( (FILE*)pFile );
+			return;
+		}
 		if( xFileHeader.nVersion != MAP_FILE_VERSION )
 		{
 //			ServerPrint( SP_SYSTEM, "Map file version differs. The server will now attempt to update the map file\n");
 		}
 
-		SysFileRead( (BYTE*)( &xFileHeader.nSizeOfHeader ), sizeof(int), 1, pFile );
-		if( xFileHeader.nSizeOfHeader != sizeof( MAP_FILE_HEADER ) )
+		if ( SysFileRead( (BYTE*)( &xFileHeader.nSizeOfHeader ), sizeof(int), 1, (FILE*)pFile ) != 1 )
 		{
-//			ServerPrint(SP_SYSTEM, "Map header size differs.\n");
+			SysFileClose( (FILE*)pFile );
+			return;
 		}
-
-		SysFileRead( (BYTE*)( &xFileHeader.fMapScale ), xFileHeader.nSizeOfHeader - (2*sizeof(int)), 1, pFile );
+		nBytesRead = 2 * (int)sizeof(int);
+		if ( ( xFileHeader.nSizeOfHeader < nBytesRead ) ||
+			 ( xFileHeader.nSizeOfHeader > (int)sizeof( MAP_FILE_HEADER ) ) ||
+			 ( xFileHeader.nSizeOfHeader > nFileSize ) ||
+			 ( ( xFileHeader.nVersion >= 5 ) && ( xFileHeader.nSizeOfHeader < (int)sizeof( MAP_FILE_HEADER ) ) ) )
+		{
+			SysFileClose( (FILE*)pFile );
+			return;
+		}
+		nHeaderRemainder = xFileHeader.nSizeOfHeader - nBytesRead;
+		if ( ( nHeaderRemainder > 0 ) &&
+			 ( SysFileRead( ((BYTE*)&xFileHeader) + nBytesRead, 1, nHeaderRemainder, (FILE*)pFile ) != nHeaderRemainder ) )
+		{
+			SysFileClose( (FILE*)pFile );
+			return;
+		}
+		nBytesRead += nHeaderRemainder;
 
 		if ( xFileHeader.nVersion >= 5 )
 		{
@@ -170,22 +201,43 @@ MAP_FILE_HEADER		xFileHeader;
 			mnMapDataCoordSystem = xFileHeader.bMapCoordSystem;
 		}
 
-		SysFileRead( (BYTE*)( abMapPacket ), sizeof( MAP_MSG_HEADER ), 1, pFile );
+		if ( ( nFileSize - nBytesRead < (int)sizeof( MAP_MSG_HEADER ) ) ||
+			 ( SysFileRead( (BYTE*)( abMapPacket ), sizeof( MAP_MSG_HEADER ), 1, (FILE*)pFile ) != 1 ) )
+		{
+			SysFileClose( (FILE*)pFile );
+			return;
+		}
+		nBytesRead += sizeof( MAP_MSG_HEADER );
 
 //		PANIC_IF( pxMsg->bMsgCode != MAP_MSGCODE_ID, "Invalid data in map file\n" );
 		while( pxMsg->bPacketType != 0xFF )
 		{
+			if ( pxMsg->bMsgCode != MAP_MSGCODE_ID ) break;
+			nPacketSize = pxMsg->wLen;
+			if ( nPacketSize < 0 ) break;
 			if ( ( pxMsg->wLen & 0xFF00 ) > 0x200 )
 			{
-				pxMsg->wLen &= 0xFF;
+				nPacketSize &= 0xFF;
 			}
+			if ( ( nPacketSize < (int)sizeof( MAP_MSG_HEADER ) ) ||
+				 ( nPacketSize > (int)sizeof( abMapPacket ) ) ||
+				 ( nPacketSize - (int)sizeof( MAP_MSG_HEADER ) > nFileSize - nBytesRead ) ) break;
+			pxMsg->wLen = (short)nPacketSize;
 			// Read the packet 
-			SysFileRead( abMapPacket + sizeof( MAP_MSG_HEADER ), pxMsg->wLen - sizeof( MAP_MSG_HEADER ), 1, pFile );		
+			if ( ( nPacketSize > (int)sizeof( MAP_MSG_HEADER ) ) &&
+				 ( SysFileRead( abMapPacket + sizeof( MAP_MSG_HEADER ), pxMsg->wLen - sizeof( MAP_MSG_HEADER ), 1, (FILE*)pFile ) != 1 ) ) break;
+			nBytesRead += nPacketSize - (int)sizeof( MAP_MSG_HEADER );
 
 			MapDataAddNewPacket( pxMsg, FALSE );
 
 			// Read the next header 
-			SysFileRead( (BYTE*)( abMapPacket ), sizeof( MAP_MSG_HEADER ), 1, pFile );
+			if ( nFileSize - nBytesRead < (int)sizeof( MAP_MSG_HEADER ) )
+			{
+				pxMsg->bPacketType = 0xFF;
+				break;
+			}
+			if ( SysFileRead( (BYTE*)( abMapPacket ), sizeof( MAP_MSG_HEADER ), 1, (FILE*)pFile ) != 1 ) break;
+			nBytesRead += sizeof( MAP_MSG_HEADER );
 		
 			if ( pxMsg->bMsgCode != MAP_MSGCODE_ID )
 			{

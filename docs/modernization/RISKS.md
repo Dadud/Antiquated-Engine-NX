@@ -3,12 +3,14 @@
 | Risk | Likelihood / impact | Mitigation / decision gate |
 |---|---|---|
 | Shipped games break on ABI/API or asset changes | High / critical | Additive facade, ABI and ATM fixtures, owner sign-off before removals. |
-| TLS-disabled HTTP allows asset/update interception | Confirmed / critical | P0 certificate verification and failure tests. |
+| HTTP queue races can corrupt requests or access freed state | Confirmed / high | Admission failures now return `0`; Windows/Linux shutdown joins the worker before freeing state. Synchronize queue ownership and add shutdown/reinit/concurrency stress coverage; Marmalade has no verified join path. |
+| TLS trust behavior differs by platform/backend | Partially mitigated / high | Peer and hostname verification plus Windows native CA support are enabled and locally covered for trusted, untrusted and wrong-host certificates. Add expired-certificate coverage and validate each platform's trust-store behavior before claiming platform support. |
 | Missing game/server source hides runtime contracts | Confirmed / high | Request owner requirements/traces before networking/protocol/platform claims. |
 | Partial source paths mistaken for supported features | High / high | Mark partial/unverified; runtime tests and issue closure evidence. |
 | Third-party license or SDK redistributability unknown | High / high | SBOM and counsel/owner review before shipping binaries. |
 | Cross-platform renderer mapping is larger than planned | High / high | Golden scene prototype, no flag-day migration, maintain DX9. |
 | Async/concurrency refactor adds races or deadlocks | Medium / high | explicit ownership, stress/sanitizer tests, single-thread baseline adapters. |
+| Legacy 32-bit thread API truncates handles on x64 | Confirmed / high | Keep `SysCreateThread` unchanged for compatibility; new code should use pointer-width `SysCreateThreadEx`/`SysJoinThread`. Audit and migrate internal callers, characterize external consumers, and retain a Marmalade lifecycle gate. |
 | Asset modernization loses undocumented ATM semantics | Medium / high | real corpus, semantic fixtures, roundtrip and unsupported-feature errors. |
 | Browser/mobile sandbox conflicts with sync file/network/process assumptions | High / high | isolate async/virtual FS behavior and prove one narrow target early. |
 | AI tools leak project data or apply harmful edits | Medium / high | opt-in provider, scopes, approvals, sandbox, redaction, audit trail. |

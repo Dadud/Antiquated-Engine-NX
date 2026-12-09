@@ -14,13 +14,13 @@ Phase 0 is a source map, focused implementation audit, current-host build/test b
 - The live renderer is Direct3D 9 on Win32. Other renderer paths/configurations are partial or experimental.
 - The original Phase 0 baseline built libraries, tools and samples with MSVC v145; the UIX suite passed 42 tests / 163 checks / 66 images; MaxATM exporter Python tests passed. Since then, HTTP TLS and input/buffer hardening have landed. The current full Samples solution still has a Milkdrop dependency on unavailable legacy D3DX headers; several core DX9 samples build. Runtime visual samples, performance, other OSes/architectures, and sanitizers have not been exercised. See [baseline](BASELINE_REPORT.md).
 - HTTP TLS peer and hostname verification are enabled and covered by a local integration test. Download callback bounds/writes and request input checks have been hardened; queue-full behavior, cancellation and concurrency remain open. See [security](SECURITY.md) and [backlog](BACKLOG.md).
-- There is no first-party CMake build, CI workflow, renderer abstraction, cross-platform application shell, or automated platform matrix in the checkout.
+- The first-party CMake build currently covers Windows and Linux CodeUtil utility libraries and CTest smoke executables; there is no full CMake engine/application build or automated CMake/Visual Studio parity gate. An additive pointer-width create/join API is available on Windows/Linux; the legacy 32-bit API remains unchanged and the Marmalade join lifecycle is unresolved. A Windows CI baseline was validated, but its workflow definition is parked under `.github/workflows-disabled/` at the user's request; there is no automated cross-platform product matrix, renderer abstraction, or cross-platform application shell.
 - The public API is widely C-style and legacy consumers are stated to include The Universal and Elemental. Their complete source and release validation are unavailable.
 
 ## Decisions proposed for validation
 
 1. Keep DX9 Win32 as the compatibility backend while establishing API/behavior tests and golden image/asset fixtures.
-2. Maintain Visual Studio project files and CMake as equal first-class build systems. Bring them to parity through an explicit target matrix; build portable core and dependencies before runtime ports, then add SDL3 host/input/audio/window adapters.
+2. Maintain Visual Studio project files and CMake as equal first-class build systems. Bring them to parity through an explicit target matrix and CI gates; build portable core and dependencies before runtime ports, then add SDL3 host/input/audio/window adapters.
 3. Prototype a renderer seam with one representative scene and benchmark. Evaluate bgfx first for BYO-engine backend coverage; compare Sokol for a minimal scope and Diligent for a feature-rich abstraction. Do not select based on platform matrix alone. Require a DX9 interop/parallel migration strategy and compare shader/resource mapping costs. See [rendering](RENDERING.md).
 4. Keep ATM v2 read-compatible. Add format identification/versioning, validation, and converter-driven migration; prototype glTF 2.0 as an interchange format, KTX2 for textures, and optional meshoptimizer compression. No in-place conversion of shipped content.
 5. Extract platform-neutral networking contracts from existing callbacks, preserve protocol compatibility, and offer optional ENet/WebRTC/Steam adapters only after requirements and licenses are confirmed.
@@ -40,7 +40,7 @@ Phase 0 is a source map, focused implementation audit, current-host build/test b
 
 ## Immediate next actions
 
-Run the top-priority backlog in order: TLS verification and download hardening; deterministic build/test entry point and CI; legacy API/serialized-format fixtures; platform-independent core seams; then a narrowly scoped renderer prototype. Each phase ends with review of shipped game compatibility before advancing.
+TLS verification, HTTP bounds/input checks and request admission, deterministic Windows build/test entry points, the Windows CI baseline, Win32/x64 public-header ABI fixtures, ATM v1/v2 goldens, production DX9 loader checks and one representative DX9 scene golden are implemented locally on `dev`. The Windows workflow is disabled and preserved under `.github/workflows-disabled/`; no GitHub Actions were run for the current local changes. CMake now builds the existing Windows and Linux CodeUtil libraries with local smoke tests; this is utility-library evidence only, not engine or product platform support. HTTP uses the new pointer-width create/join API on Windows/Linux. The legacy 32-bit thread API remains unchanged and Marmalade join support is unresolved. Next, complete the dependency SBOM/license inventory before broad portable core seams and a renderer prototype. Maintain CMake/Visual Studio parity as first-class build systems and end each phase with review of shipped-game compatibility before advancing.
 
 ## Research references
 

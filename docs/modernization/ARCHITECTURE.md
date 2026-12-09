@@ -16,7 +16,7 @@ Keep legacy clients compiling against stable C functions, handles, struct layout
 
 ## Migration shape
 
-First establish characterization fixtures for ABI layouts, ATM files, rendering, and update behavior. Build the existing code in CI. Create seams around a single concern at a time (TLS/fetch, file service, renderer device, then input/audio). Keep adapters at module boundaries and compile old consumers. Add CMake as an alternate build description first; remove old project builds only after parity. Do not force vendored files into a new style.
+First establish characterization fixtures for ABI layouts, ATM files, rendering, and update behavior. Build the existing code in CI. Create seams around a single concern at a time (TLS/fetch, file service, renderer device, then input/audio). Keep adapters at module boundaries and compile old consumers. Maintain CMake and Visual Studio project files as equal first-class build descriptions, with an explicit target parity matrix and CI gates for both. Do not force vendored files into a new style.
 
 ## Known coupling to unwind
 

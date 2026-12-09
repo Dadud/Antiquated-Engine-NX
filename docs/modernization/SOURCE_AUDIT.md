@@ -42,7 +42,7 @@ Header/source versions include curl 7.88.0, zlib 1.2.13, Bullet 2.84, FBX SDK 20
 
 ## Platform and build audit
 
-Build definitions are Visual Studio `.sln`/`.vcxproj`; core baseline is Win32. Some x64 configurations exist but are not yet an official baseline. Linux-oriented CodeUtil project files and platform source stubs do not demonstrate a working product. No first-party CMake root, CI workflow, Android/iOS app shells or WebAssembly application target was found. DirectX headers and D3DX NuGet are required for current Windows build.
+Build definitions are primarily Visual Studio `.sln`/`.vcxproj`; core product baseline is Win32. Some x64 configurations exist but are not yet an official engine baseline. Linux-oriented CodeUtil project files and platform source stubs do not demonstrate a working product. The new first-party CMake root builds Windows and Linux CodeUtil utility targets with smoke tests; parity for other libraries and products remains absent. A validated Windows CI workflow definition is parked under `.github/workflows-disabled/` and currently does not run; Android/iOS app shells and a WebAssembly application target were not found. DirectX headers and D3DX NuGet are required for the current Windows build.
 
 ## Open issues snapshot
 

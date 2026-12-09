@@ -1,6 +1,8 @@
 #ifndef UNIVERSAL_SYSTEM_H
 #define UNIVERSAL_SYSTEM_H
 
+#include <stdint.h>
+
 // System utils
 // This is a header intended to collect access functions to as much as the stuff as possible
 // thats windows related in the client and server.
@@ -228,6 +230,10 @@ extern void*	SysGetMainWindow( void );
 
 //------------- Thread routines
 typedef	long(*fnThreadFunction)( long );
+typedef uintptr_t SYS_THREAD_HANDLE;
+extern SYS_THREAD_HANDLE SysCreateThreadEx( fnThreadFunction, void* pThreadPointerParam, uint32 ulThreadParam, int nPriority );
+// Waits until the thread exits and releases its native handle/joinable-thread resources.
+extern BOOL SysJoinThread( SYS_THREAD_HANDLE hThread );
 
 extern unsigned int		SysCreateThread( fnThreadFunction, void* pThreadPointerParam, uint32 ulThreadParam, int nPriority );
 extern void				SysExitThread( int nRetVal );

@@ -19,6 +19,7 @@
 #include "UIXTestAccess.h"
 
 typedef void (*fnUIXTest)( void );
+typedef void (*fnUIXTestFrameRenderHook)( void );
 
 class UIXTestRegistration
 {
@@ -37,6 +38,7 @@ extern void		UIXTestCheck( BOOL bCondition, const char* szDescription, const cha
 extern void		UIXTestLog( const char* szFormat, ... );
 extern void		UIXTestLogLayout( UIXObject* pRoot, const char* szLabel );
 extern void		UIXTestSnapshot( const char* szName, int nX = 0, int nY = 0, int nW = 0, int nH = 0 );
+extern void		UIXTestSetFrameRenderHook( fnUIXTestFrameRenderHook fnHook );
 
 //---------------------------------------------- Frames and input
 // One frame is what an app does each frame: UIUpdate, UIX::Update, then render (UIX::Render, InterfaceDraw)

@@ -47,6 +47,7 @@ static std::vector<UIXTestEntry>	sxList;
 }
 
 static UIXTestOptions			msxOptions;
+static fnUIXTestFrameRenderHook	msfnFrameRenderHook = NULL;
 static const char*				mszCurrentTest = NULL;
 static std::vector<std::string>	msTrace;
 static int						msnTestFailures = 0;
@@ -306,6 +307,7 @@ int		nLoop;
 
 		InterfaceNewFrame( UIXTEST_CLEAR_COLOUR );
 		InterfaceBeginRender();
+		if ( msfnFrameRenderHook != NULL ) msfnFrameRenderHook();
 		UIX::Render( UIXTestInterface() );
 		InterfaceDraw();
 		UIOnInterfaceDraw();
@@ -319,6 +321,11 @@ int		nLoop;
 		}
 		InterfacePresent();
 	}
+}
+
+void		UIXTestSetFrameRenderHook( fnUIXTestFrameRenderHook fnHook )
+{
+	msfnFrameRenderHook = fnHook;
 }
 
 //------------------------------------------------------------------------------------------------

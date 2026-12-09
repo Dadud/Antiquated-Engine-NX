@@ -1,10 +1,13 @@
 # Dependency inventory and policy
 
-## Observed components
+## Initial findings
+
+The detailed source-backed findings, linked licensing references, unresolved provenance questions and SHA-256 manifest for every tracked library/shared object are now in [THIRD_PARTY_INVENTORY.md](THIRD_PARTY_INVENTORY.md), [THIRD_PARTY_BINARY_HASHES.csv](THIRD_PARTY_BINARY_HASHES.csv) and the schema-validated [binary SPDX draft](THIRD_PARTY_BINARY_SPDX_DRAFT.json). The SPDX draft covers tracked binary files only; it does not establish package source or license clearance. The summary below records the earlier discovery notes; treat any unverified package identity or license statement as provisional.
 
 | Component | Observed version/evidence | Follow-up |
 |---|---|---|
 | Bullet | Headers identify 2.84 | Vendored; verify license and ABI/build settings; do not mix binary/library versions. |
+| Bullet file parser | bParse attribution dates 2006–2010 | Permissive notice is embedded in source; preserve it and reconcile its version with Bullet 2.84. |
 | curl | Headers 7.88.0 | Determine exact linked DLL/static lib, TLS backend, CA behavior and build flags. |
 | zlib | Header 1.2.13 | Track source and binary provenance. |
 | FBX SDK | Header 2015.1.0; runtime DLL in `Exe` | Autodesk license/redistribution and architecture must be verified. |
@@ -13,11 +16,14 @@
 | Opus | 1.5.2; `COPYING` present | Verify project link matches source and attribution. |
 | SpeexDSP | 1.2.1; `COPYING` present | Same; identify exact build flags. |
 | Steamworks | SDK headers/libs present | Redistributable only under current Valve terms. |
+| tcp4u | Source identifies v3.31 (1998) | LGPL v2 or later notice embedded in source; determine linkage obligations and whether it remains needed. |
+| stb_truetype | Header identifies v1.26 | Header declares public domain; retain attribution/security note and inspect local modifications. |
+| Blowfish | Local implementation, package/version not identified | License and code provenance remain unknown; trace author/source and usage. |
 | BASS / Marmalade / Oculus | References or integration code present | Identify usage, SDK versions, terms and whether still required. |
-| Milkdrop | Forkish subtree, attribution TODO in README | Establish upstream ancestry, notices, source license and modifications. |
+| Milkdrop / NS-EEL2 | No top-level license file; file-level notices vary | Trace upstream ancestry and inventory individual notices, embedded components and modifications. |
 | D3DX | Legacy code expects headers/libs | Build used `Microsoft.DXSDK.D3DX` NuGet 9.29.952.8 locally; deprecated legacy SDK. Microsoft guidance: https://learn.microsoft.com/en-us/windows/win32/direct3d9/d3dx. |
 
-Root `LICENSE` is MIT, but this does not automatically license third-party code, SDK headers, DLLs or binary libraries. Create SPDX/SBOM inventory with source, version, local modifications, license file, redistribution constraints and binary hashes before shipping.
+Root `LICENSE` is MIT, but this does not automatically license third-party code, SDK headers, DLLs or binary libraries. The initial inventory is evidence gathering, not release approval: several proprietary SDK artifacts and legacy code components still lack exact source/license provenance. Complete an SPDX or CycloneDX SBOM after these identities are resolved, including source versions, local modifications, licenses/notices, redistribution constraints and artifact hashes before shipping.
 
 ## Candidate dependency policy
 

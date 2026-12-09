@@ -37,7 +37,7 @@ enum
 //#define HTTP_POST_LOGGING
 
 HTTPDownloadDetails		maHTTPDownloadDetails[MAX_HTTP_DOWNLOADS];		// Ahh, the old days
-unsigned int			mhHTTPDownloadThread = NOTFOUND;
+SYS_THREAD_HANDLE		mhHTTPDownloadThread = 0;
 volatile BOOL			mbHTTPDownloadJobPending = FALSE;
 HTTPDownloadDetails*	mpxHTTPDownloadNextJob = NULL;
 BOOL					mbHTTPDownloadKillThread = FALSE;
@@ -61,6 +61,77 @@ int		nLoop;
 		}
 	}
 	return( NULL );
+}
+
+static HTTPDownloadDetails* HTTPCreateRequest( const char* szURL, const char* szLocalFilename, const BYTE* pbBody, int nBodyLen, BOOL bPost, HTTPResponseHandler fnResponseHandler, void* vpParam, int nTimeoutSecs )
+{
+HTTPDownloadDetails* pxDetails;
+char* pcURL;
+char* pcPostBody = NULL;
+BYTE* pbResponse = NULL;
+size_t nURLLength;
+
+	if ( !HTTPStringFitsAllocation( szURL ) || !mbHTTPInitialised || mbHTTPDownloadKillThread || nBodyLen < 0 || nBodyLen == INT_MAX || ( nBodyLen > 0 && pbBody == NULL ) )
+	{
+		return( NULL );
+	}
+	if ( szLocalFilename && ( szLocalFilename[0] == 0 || strlen( szLocalFilename ) >= sizeof( maHTTPDownloadDetails[0].acLocalFilename ) ) )
+	{
+		return( NULL );
+	}
+
+	pxDetails = HTTPDownloadGetNewDetails();
+	if ( pxDetails == NULL ) return( NULL );
+
+	nURLLength = strlen( szURL );
+	pcURL = (char*)SystemMalloc( (int)nURLLength + 1 );
+	if ( pcURL == NULL ) return( NULL );
+	strcpy( pcURL, szURL );
+
+	if ( bPost )
+	{
+		pcPostBody = (char*)SystemMalloc( nBodyLen + 1 );
+		if ( pcPostBody == NULL )
+		{
+			SystemFree( pcURL );
+			return( NULL );
+		}
+		if ( nBodyLen > 0 ) memcpy( pcPostBody, pbBody, nBodyLen );
+		pcPostBody[nBodyLen] = 0;
+	}
+	if ( szLocalFilename == NULL )
+	{
+		pbResponse = (BYTE*)SystemMalloc( HTTP_RESPONSE_BUFFER_SIZE + 1 );
+		if ( pbResponse == NULL )
+		{
+			if ( pcPostBody ) SystemFree( pcPostBody );
+			SystemFree( pcURL );
+			return( NULL );
+		}
+	}
+
+	pxDetails->pcFullURL = pcURL;
+	pxDetails->pcPostFields = pcPostBody;
+	pxDetails->nPostBodyLen = bPost ? nBodyLen : 0;
+	pxDetails->fnResponseCallback = fnResponseHandler;
+	pxDetails->vpCBParam = vpParam;
+	pxDetails->nPartialDownloadStart = 0;
+	pxDetails->nPartialDownloadEnd = 0;
+	pxDetails->pbResponseBuffer = pbResponse;
+	pxDetails->nResponseBufferSize = pbResponse ? HTTP_RESPONSE_BUFFER_SIZE : 0;
+	pxDetails->nCustomTimeout = nTimeoutSecs;
+	pxDetails->nBytesReceived = 0;
+	pxDetails->nTotalBytes = 0;
+	pxDetails->nResponseCode = 0;
+	pxDetails->bCancelRequested = FALSE;
+	pxDetails->pLocalFile = NULL;
+	if ( szLocalFilename ) strcpy( pxDetails->acLocalFilename, szLocalFilename );
+	else pxDetails->acLocalFilename[0] = 0;
+
+	// Publish only after every required allocation and field initialization succeeds.
+	pxDetails->nState = HTTP_DOWNLOAD_STATE_QUEUED;
+	mnHTTPNumDownloadsInProgress++;
+	return( pxDetails );
 }
 
 #ifdef HTTP_POST_LOGGING
@@ -137,54 +208,8 @@ int			nRet;
 
 int		HTTPPostEx( const char *acFullURL, BYTE* pbBody, int nBodyLen, HTTPResponseHandler fnResponseHandler, void* vpParam, int nTimeoutSecs )
 {
-	if ( !HTTPStringFitsAllocation( acFullURL ) || nBodyLen < 0 || nBodyLen == INT_MAX || ( nBodyLen > 0 && pbBody == NULL ) )
-	{
-		return( 0 );
-	}
-	if ( mbHTTPInitialised )
-	{
-	HTTPDownloadDetails*	pxNewDetails;
-	
-		pxNewDetails = HTTPDownloadGetNewDetails();
-
-		if ( pxNewDetails )
-		{
-			pxNewDetails->pcFullURL = (char*)SystemMalloc( strlen( acFullURL ) + 1 );
-			strcpy( pxNewDetails->pcFullURL, acFullURL );
-			pxNewDetails->nState = HTTP_DOWNLOAD_STATE_QUEUED;
-			mnHTTPNumDownloadsInProgress++;
-			pxNewDetails->fnResponseCallback = fnResponseHandler;
-	//		pxNewDetails->fnUpdateCallback = fnUpdateCallback;
-			pxNewDetails->vpCBParam = vpParam;
-			pxNewDetails->nPartialDownloadStart = 0;
-			pxNewDetails->nPartialDownloadEnd = 0;
-			pxNewDetails->pbResponseBuffer = (BYTE*)( SystemMalloc( HTTP_RESPONSE_BUFFER_SIZE + 1 ) );		// +1: the terminator
-			pxNewDetails->nResponseBufferSize = HTTP_RESPONSE_BUFFER_SIZE;
-			pxNewDetails->acLocalFilename[0] = 0;
-			pxNewDetails->nPostBodyLen = nBodyLen;
-
-			pxNewDetails->pcPostFields = (char*)( SystemMalloc( nBodyLen + 1 ) );
-			if ( nBodyLen > 0 )
-			{
-				memcpy( pxNewDetails->pcPostFields, pbBody, nBodyLen );
-			}
-			pxNewDetails->pcPostFields[nBodyLen] = 0;
-		}
-		else
-		{
-			// TODO Will need to fail and callback elegantly here..?
-			// (Tho this shouldnt really ever happen anyway..)
-			SysUserPrint( 0, "ERROR: HTTP Post failed - couldn't get new details" );
-		}
-	}
-	else
-	{
-		SysUserPrint( 0, "ERROR: HTTP Post failed - system not initialised" );
-	}
-	return( 1 );
-
+	return( HTTPCreateRequest( acFullURL, NULL, pbBody, nBodyLen, TRUE, fnResponseHandler, vpParam, nTimeoutSecs ) ? 1 : 0 );
 }
-
 
 int		HTTPPost( const char *acFullURL, BYTE* pbBody, int nBodyLen, HTTPResponseHandler fnResponseHandler, void* vpParam )
 {
@@ -193,99 +218,14 @@ int		HTTPPost( const char *acFullURL, BYTE* pbBody, int nBodyLen, HTTPResponseHa
 
 int		HTTPFetchFile( const char *acFullURL, const char* szLocalFilename, HTTPResponseHandler fnResponseHandler, void* vpParam )
 {
-	if ( !HTTPStringFitsAllocation( acFullURL ) || szLocalFilename == NULL || strlen( szLocalFilename ) >= sizeof( maHTTPDownloadDetails[0].acLocalFilename ) )
-	{
-		return( 0 );
-	}
-	if ( mbHTTPInitialised )
-	{
-	HTTPDownloadDetails*	pxNewDetails;
-
-		pxNewDetails = HTTPDownloadGetNewDetails();
-
-		if ( pxNewDetails )
-		{
-			pxNewDetails->pcFullURL = (char*)SystemMalloc( strlen( acFullURL ) + 1 );
-			strcpy( pxNewDetails->pcFullURL, acFullURL );
-			pxNewDetails->nState = HTTP_DOWNLOAD_STATE_QUEUED;
-			mnHTTPNumDownloadsInProgress++;
-			pxNewDetails->fnResponseCallback = fnResponseHandler;
-	//		pxNewDetails->fnUpdateCallback = fnUpdateCallback;
-			pxNewDetails->vpCBParam = vpParam;
-			pxNewDetails->nPartialDownloadStart = 0;
-			pxNewDetails->nPartialDownloadEnd = 0;
-			pxNewDetails->pbResponseBuffer = NULL;
-			pxNewDetails->nResponseBufferSize = 0;
-			strcpy( pxNewDetails->acLocalFilename, szLocalFilename );
-			pxNewDetails->pcPostFields = NULL;	
-		}
-		else
-		{
-			// TODO Will need to fail and callback elegantly here.. ?
-			// (Tho this shouldnt really ever happen anyway..)
-			SysUserPrint( 0, "ERROR: HTTP GET failed - couldn't get new details" );
-		}
-	}
-	else
-	{
-		SysUserPrint( 0, "ERROR: HTTP GET failed - system not initialised" );
-	}
-
-	return( 1 );
-
+	if ( szLocalFilename == NULL ) return( 0 );
+	return( HTTPCreateRequest( acFullURL, szLocalFilename, NULL, 0, FALSE, fnResponseHandler, vpParam, 0 ) ? 1 : 0 );
 }
 
 int		HTTPGet( const char *acFullURL, HTTPResponseHandler fnResponseHandler, void* vpParam )
 {
-	if ( !HTTPStringFitsAllocation( acFullURL ) )
-	{
-		return( 0 );
-	}
-	if ( mbHTTPInitialised )
-	{
-	HTTPDownloadDetails*	pxNewDetails;
-
-		pxNewDetails = HTTPDownloadGetNewDetails();
-
-		if ( pxNewDetails )
-		{
-			pxNewDetails->pcFullURL = (char*)SystemMalloc( strlen( acFullURL ) + 1 );
-			strcpy( pxNewDetails->pcFullURL, acFullURL );
-	//		strcpy( pxNewDetails->acLocalFilename, szLocalFilename );
-
-			pxNewDetails->nState = HTTP_DOWNLOAD_STATE_QUEUED;
-			mnHTTPNumDownloadsInProgress++;
-			pxNewDetails->fnResponseCallback = fnResponseHandler;
-	//		pxNewDetails->fnUpdateCallback = fnUpdateCallback;
-			pxNewDetails->vpCBParam = vpParam;
-			pxNewDetails->nPartialDownloadStart = 0;
-			pxNewDetails->nPartialDownloadEnd = 0;
-			pxNewDetails->pbResponseBuffer = (BYTE*)( SystemMalloc( HTTP_RESPONSE_BUFFER_SIZE + 1 ) );		// +1: the terminator
-			pxNewDetails->nResponseBufferSize = HTTP_RESPONSE_BUFFER_SIZE;
-			pxNewDetails->acLocalFilename[0] = 0;
-			pxNewDetails->pcPostFields = NULL;
-		
-	//		pxNewDetails->bIgnoreCache = bIgnoreCache;
-
-	//		HTTPValidateString( pxNewDetails->acFullURL );
-	//		hThread = CreateThread(NULL,0,(LPTHREAD_START_ROUTINE)HTTPDownloadNewThread,(LPVOID)(pxNewDetails),0,&iID);
-		}
-		else
-		{
-			// TODO Will need to fail and callback elegantly here..
-			// (Tho this shouldnt really ever happen anyway..)
-			SysUserPrint( 0, "ERROR: HTTP GET failed - couldn't get new details" );
-		}
-	}
-	else
-	{
-		SysUserPrint( 0, "ERROR: HTTP GET failed - system not initialised" );
-	}
-
-	return( 1 );
-
+	return( HTTPCreateRequest( acFullURL, NULL, NULL, 0, FALSE, fnResponseHandler, vpParam, 0 ) ? 1 : 0 );
 }
-
 
 void	HTTPResetDownloadDetails( HTTPDownloadDetails*	pxDownloadDetails )
 {
@@ -351,9 +291,22 @@ void		HTTPInitialise( void )
 			memset( &maHTTPDownloadDetails[nLoop], 0, sizeof( HTTPDownloadDetails ) );
 		}
 
+		mbHTTPDownloadKillThread = FALSE;
+		mbHTTPDownloadJobPending = FALSE;
+		mpxHTTPDownloadNextJob = NULL;
+		mnHTTPNumDownloadsInProgress = 0;
 		HTTPFetchGlobalInit();
 
-		mhHTTPDownloadThread = SysCreateThread( (fnThreadFunction)HTTPCommonDownloadNewThread, NULL, 0, 0 );
+		#if defined(UNIX) || defined(_WIN32)
+		mhHTTPDownloadThread = SysCreateThreadEx( (fnThreadFunction)HTTPCommonDownloadNewThread, NULL, 0, 0 );
+		if ( mhHTTPDownloadThread == 0 )
+		{
+			HTTPFetchGlobalShutdown();
+			return;
+		}
+		#else
+		mhHTTPDownloadThread = (SYS_THREAD_HANDLE)SysCreateThread( (fnThreadFunction)HTTPCommonDownloadNewThread, NULL, 0, 0 );
+		#endif
 		mbHTTPInitialised = TRUE;
 	}
 }
@@ -364,8 +317,17 @@ void		HTTPShutdown( void )
 {
 int		nLoop;
 
+	if ( mbHTTPInitialised == FALSE ) return;
 	mbHTTPDownloadKillThread = TRUE;
+	#if defined(UNIX) || defined(_WIN32)
+	if ( mhHTTPDownloadThread != 0 && SysJoinThread( mhHTTPDownloadThread ) == FALSE )
+	{
+		SysUserPrint( 0, "ERROR: HTTP shutdown could not join its worker; retaining state" );
+		return;
+	}
+	#else
 	SysSleep(5);
+	#endif
 
 	HTTPFetchGlobalShutdown();
 
@@ -373,6 +335,10 @@ int		nLoop;
 	{
 		HTTPResetDownloadDetails( &maHTTPDownloadDetails[nLoop] );
 	}
+	mnHTTPNumDownloadsInProgress = 0;
+	mbHTTPDownloadJobPending = FALSE;
+	mpxHTTPDownloadNextJob = NULL;
+	mhHTTPDownloadThread = 0;
 	mbHTTPInitialised = FALSE;
 }
 

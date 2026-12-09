@@ -3983,6 +3983,67 @@ VECT	xTangent;
  * Params      : Returns the modelHandle of the model loaded, or NOTFOUND if unsuccessful
  * Description : Attempts to load the specified model
  ***************************************************************************/
+static BOOL ModelValidateATMChunkStream( const byte* pbChunks, int nDataSize, int nChunkHeaderSize, ushort uwFileVersion )
+{
+int nPosition = 0;
+
+	if ( ( pbChunks == NULL ) || ( nDataSize < 0 ) || ( nChunkHeaderSize < (int)sizeof( ATM_CHUNK_HEADER ) ) )
+	{
+		return( FALSE );
+	}
+
+	while ( nPosition < nDataSize )
+	{
+	ATM_CHUNK_HEADER xChunkHeader;
+	unsigned long long ullChunkSize;
+	int nRemaining = nDataSize - nPosition;
+	int nPaddedChunkSize;
+
+		if ( nRemaining < nChunkHeaderSize )
+		{
+			return( FALSE );
+		}
+		memcpy( &xChunkHeader, pbChunks + nPosition, sizeof( ATM_CHUNK_HEADER ) );
+		if ( xChunkHeader.bChunkCode != ATM_CHUNK_HEADER_CODE )
+		{
+			return( FALSE );
+		}
+
+		if ( xChunkHeader.uwChunkID == ATM_CHUNKID_MODEL_SEPARATOR )
+		{
+			if ( ( xChunkHeader.nNumElementsInChunk != 0 ) || ( xChunkHeader.nSizeOfElement != 0 ) )
+			{
+				return( FALSE );
+			}
+			nPosition += nChunkHeaderSize;
+			if ( nPosition >= nDataSize )
+			{
+				return( FALSE );
+			}
+			continue;
+		}
+
+		if ( ( xChunkHeader.nNumElementsInChunk < 0 ) || ( xChunkHeader.nSizeOfElement < 0 ) )
+		{
+			return( FALSE );
+		}
+		ullChunkSize = (unsigned long long)xChunkHeader.nNumElementsInChunk * (unsigned long long)xChunkHeader.nSizeOfElement;
+		if ( ( uwFileVersion > 1 ) && ( ( ullChunkSize & 3 ) != 0 ) )
+		{
+			ullChunkSize += 4 - ( ullChunkSize & 3 );
+		}
+		if ( ullChunkSize > (unsigned long long)( nRemaining - nChunkHeaderSize ) )
+		{
+			return( FALSE );
+		}
+
+		nPaddedChunkSize = (int)ullChunkSize;
+		nPosition += nChunkHeaderSize + nPaddedChunkSize;
+	}
+
+	return( nPosition == nDataSize );
+}
+
 BOOL	ModelLoadATMFile( MODEL_RENDER_DATA* pxModelData, const char* szFilename, byte* pbMem )
 {
 ATM_FILE_HEADER		xFileHeader;
@@ -4004,10 +4065,22 @@ int		nChunkSize;
 	// if the file could be opened
 	if ( pbMem != NULL )
 	{
+		// Validate the fixed header before reading its declared offsets or walking chunks.
+		if ( pxModelData->xStats.nFileSize < (int)sizeof( ATM_FILE_HEADER ) )
+		{
+			return( FALSE );
+		}
+
 		// Get the size of the tex
 		pbFileInMem = pbMem;
 
 		xFileHeader = *( (ATM_FILE_HEADER*)( pbFileInMem ) );
+		if ( ( xFileHeader.bSizeOfFileHeader < sizeof( ATM_FILE_HEADER ) ) ||
+			 ( xFileHeader.bSizeOfFileHeader > pxModelData->xStats.nFileSize ) ||
+			 ( xFileHeader.bSizeOfChunkHeader < sizeof( ATM_CHUNK_HEADER ) ) )
+		{
+			return( FALSE );
+		}
 		pbSrcPtr = pbFileInMem + xFileHeader.bSizeOfFileHeader;
 	
 		// Make sure the info in the file header is valid
@@ -4028,6 +4101,11 @@ int		nChunkSize;
 		byte*	pbUncompressedMem;
 		int		ret;
 
+			if ( xFileHeader.ulUncompressedSize > ( 0x7fffffff - sizeof( ATM_FILE_HEADER ) - sizeof( ATM_CHUNK_HEADER ) ) )
+			{
+				return( FALSE );
+			}
+
 			nUncompressedSize = xFileHeader.ulUncompressedSize;
 			if ( nUncompressedSize < (uint32)pxModelData->xStats.nFileSize )
 			{
@@ -4039,23 +4117,50 @@ int		nChunkSize;
 			}
 
 			pbUncompressedMem = (byte*)SystemMalloc( nUncompressedSize + sizeof(ATM_CHUNK_HEADER) );
+			if ( pbUncompressedMem == NULL )
+			{
+				return( FALSE );
+			}
 			// mm.. for some reason we can get crashes if we don't clear out this entire buffer
 			// might need some investigation...
 			memset( pbUncompressedMem, 0, nUncompressedSize + sizeof(ATM_CHUNK_HEADER) );
 
-			ret = uncompress(pbUncompressedMem, &nUncompressedSize, pbSrcPtr, pxModelData->xStats.nFileSize - sizeof(ATM_FILE_HEADER) );
-
-			PANIC_IF( ret != Z_OK, "Uncompress error loading atm file");
+			ret = uncompress(pbUncompressedMem, &nUncompressedSize, pbSrcPtr, pxModelData->xStats.nFileSize - xFileHeader.bSizeOfFileHeader );
+			if ( ret != Z_OK )
+			{
+				SystemFree( pbUncompressedMem );
+				return( FALSE );
+			}
 			// If game, we should save the uncompressed model over the original here, so we dont have to keep 
 			// decompressing it each time.
 
-			pxModelData->xStats.nFileSize = nUncompressedSize + sizeof( ATM_FILE_HEADER );
+			pxModelData->xStats.nFileSize = nUncompressedSize + xFileHeader.bSizeOfFileHeader;
 			pbSrcPtr = pbUncompressedMem;
 			pbDecompressionBuffer = pbUncompressedMem;
 			pbFileInMem = pbUncompressedMem;
 #ifdef ATM_LOADER_VERBOSE_DEBUG
 			SysDebugPrint("Uncompress complete: %d\n", nUncompressedSize );
 #endif
+		}
+
+		if ( xFileHeader.bSizeOfChunkHeader > pxModelData->xStats.nFileSize - xFileHeader.bSizeOfFileHeader )
+		{
+			if ( pbDecompressionBuffer )
+			{
+				SystemFree( pbDecompressionBuffer );
+			}
+			return( FALSE );
+		}
+		if ( ModelValidateATMChunkStream( pbSrcPtr,
+											 pxModelData->xStats.nFileSize - xFileHeader.bSizeOfFileHeader,
+											 xFileHeader.bSizeOfChunkHeader,
+											 xFileHeader.uwFileVersionNum ) == FALSE )
+		{
+			if ( pbDecompressionBuffer )
+			{
+				SystemFree( pbDecompressionBuffer );
+			}
+			return( FALSE );
 		}
 
 		// Read the chunk header
@@ -4379,6 +4484,23 @@ int		ModelLoadFromMem( const char* szFilename, uint32 ulLoadFlags, float fScale,
 MODEL_RENDER_DATA*		pxModelData;
 int		nHandle;
 BOOL	bLoadSuccess = FALSE;
+	size_t	nFilenameLength;
+
+	if ( ( szFilename == NULL ) || ( pbMem == NULL ) || ( nMemSize < 0 ) )
+	{
+		return( NOTFOUND );
+	}
+	nFilenameLength = strlen( szFilename );
+	if ( nFilenameLength < 4 )
+	{
+		return( NOTFOUND );
+	}
+	if ( ( ( stricmp( &szFilename[ nFilenameLength - 4 ], ".atm" ) == 0 ) ||
+		   ( stricmp( &szFilename[ nFilenameLength - 4 ], ".dat" ) == 0 ) ) &&
+		 ( nMemSize < (int)sizeof( ATM_FILE_HEADER ) ) )
+	{
+		return( NOTFOUND );
+	}
 
 	nHandle = ModelRenderGetNextHandle();
 	
@@ -4391,8 +4513,8 @@ BOOL	bLoadSuccess = FALSE;
 		strncpy( pxModelData->xStats.acFilename, szFilename, 255 );
 		pxModelData->xStats.acFilename[255] = 0;
 
-		if ( ( stricmp( &szFilename[ strlen(szFilename) - 4 ], ".atm" ) == 0 ) ||
-			 ( stricmp( &szFilename[ strlen(szFilename) - 4 ], ".dat" ) == 0 ) )
+		if ( ( stricmp( &szFilename[ nFilenameLength - 4 ], ".atm" ) == 0 ) ||
+			 ( stricmp( &szFilename[ nFilenameLength - 4 ], ".dat" ) == 0 ) )
 		{
 			// Load the .atm model file
 			if ( ModelLoadATMFile( pxModelData, szFilename, pbMem ) == TRUE )

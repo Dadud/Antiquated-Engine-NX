@@ -1,0 +1,1025 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "Antiquated Engine tracked binary inputs (draft)",
+  "documentNamespace": "https://github.com/Dadud/Antiquated-Engine-NX/spdxdocs/binary-draft-001c53a9d9fb5ed9b0a0e8d2eebd5ae33986981033f7b66ec0eff08404e711af",
+  "creationInfo": {
+    "creators": [
+      "Tool: generate_binary_spdx.py"
+    ],
+    "created": "2026-12-09T00:22:22Z"
+  },
+  "comment": "Draft file-level inventory for tracked binary inputs listed in THIRD_PARTY_BINARY_HASHES.csv. It does not identify source packages, establish provenance or license rights, inventory headers, or approve product redistribution. Unknown license and copyright evidence is intentionally NOASSERTION.",
+  "files": [
+    {
+      "SPDXID": "SPDXRef-File-4e753d5207da7e7a3119",
+      "fileName": "./Exe/libfbxsdk.dll",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "17f5ce70541b535a1c3a8cca24abe49d4f3df9bfded7e6ea77810ffaf7b49526"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-02cfbd21c0e90a101e81",
+      "fileName": "./Pub/Include/steam/lib/linux32/libsdkencryptedappticket.so",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2e9122db1fd9823949d7e3ba32f26d0a19d4113a8c083ebcf9e87392f98725bd"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-9631bfd17105b6fb76d1",
+      "fileName": "./Pub/Include/steam/lib/linux64/libsdkencryptedappticket.so",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4bcb5729b8e9f39d1aaa1478b5efe535ecac5904f874fe3a9a819ea8b9a44a1e"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-d1d391662f7f1acc4448",
+      "fileName": "./Pub/Include/steam/lib/osx32/libsdkencryptedappticket.dylib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b971b18690c37eb5c620f1e7d0772d13fcb7ebc583be0520923da6763b95c7e9"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-603e56f2505861d2e88c",
+      "fileName": "./Pub/Include/steam/lib/win32/sdkencryptedappticket.dll",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "72b50674367c2821b34ae188b53f9ee3e25183a976f883c26ca9247873558d00"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-c2fe13a14395711f9c1f",
+      "fileName": "./Pub/Include/steam/lib/win32/sdkencryptedappticket.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "530b7962bacf46cc433a3613d670ddc3c42c3a88e2fd93a98bc1b4eae207301b"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-571d0c992a1819d78f2b",
+      "fileName": "./Pub/Include/steam/lib/win64/sdkencryptedappticket64.dll",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e385d0543e3c6d816164c4edcc54866ec40744282743b62ca6e450d0a9f92cc5"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-e65a393f4b792fa86239",
+      "fileName": "./Pub/Include/steam/lib/win64/sdkencryptedappticket64.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ccb23f3a5d7995e1443168a227504007abaab241afa5cfbf0206bc3b1cd00b53"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-2cb527e6cb512a2d1c92",
+      "fileName": "./Pub/Libs/BulletCollision.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e4b871279bcdf579aa07b24cff683ddf2a683451c939882e029b5dfe0192b58f"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-4b2072578c9c78ed66b6",
+      "fileName": "./Pub/Libs/BulletCollisionD.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "aeaf5189c1a0424de9be12993cc16dce41ec3191be3720267dfb1d236b344a1b"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-e538385593e26fee188e",
+      "fileName": "./Pub/Libs/BulletDynamics.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2b69a9188ed1989c02042c2e4eb9e52a31f9d7d49359ac51cbafd68b443cceff"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-3d0f986e718300e919a7",
+      "fileName": "./Pub/Libs/BulletDynamicsD.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "98e4a6ffbb109a601292940f1a06e3efb672eacd59b0b00d859d60e968229cad"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-2e757793efca6906f17d",
+      "fileName": "./Pub/Libs/DirectX/DxErr8.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3e3a0893326c705d44a13d9263681df9b50a3112f37c45488f5e4919f3b3d26e"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-40dabca5a23b470a1a1b",
+      "fileName": "./Pub/Libs/DirectX/DxErr9.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "07f40f6799edceffb1d9532a5a42d1e8177bbf5a60f5e1b0c9975b9c2cfcb1b5"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-bbc55fc0d9c0c795859c",
+      "fileName": "./Pub/Libs/DirectX/amstrmid.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "11049ebe22f538fd6ca0d6231012c01bf7b867ee181c976fdeba2a666926ae24"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-e0162f0aa8c11d7b1215",
+      "fileName": "./Pub/Libs/DirectX/d3d11.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "162f943d61e5d3f064f6e4829ab5b279ad03dd278d60ede930ea1310bdd22311"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-5e67b9edbaade09161d0",
+      "fileName": "./Pub/Libs/DirectX/d3d9.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d56bc70d6e8ae71594262434a3c1dee2c6dfacbfea11bc43568b8ac4e1631fc1"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-89d000918920e9f2eac7",
+      "fileName": "./Pub/Libs/DirectX/d3dx.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2a7302d67797790fa68dd8c42308621e90971dc71179c702574208b3e56b351f"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-dcc7159261a261fc18be",
+      "fileName": "./Pub/Libs/DirectX/d3dx11.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "207b336ff20d2028404f159f63b30634b04211ba9cb39dd3de567051c8fed0ec"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-c6a0c1f4b74f23ced2ad",
+      "fileName": "./Pub/Libs/DirectX/d3dx11d.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5068494a841a814734115e97aa43fcb001d2c2faff2e4d2481c52d7c509ce101"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-064bbd6c0d825003389d",
+      "fileName": "./Pub/Libs/DirectX/d3dx9.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "0b1cd009d5e5ed15080c4d7ad0245a273242da07e0747921e80ac3ccf9bc0fc2"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-60a3f4ee99ccd9005220",
+      "fileName": "./Pub/Libs/DirectX/d3dx9d.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "66e2e7a1309c18cc8c1644d6a55c185666bfbead37c53a876fc249c97550a63f"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-e61a6890597de2879228",
+      "fileName": "./Pub/Libs/DirectX/d3dx9dt.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "115cc60093e70567fc4325f94a7c3bd479b09977ee14d1c305f8f406d568aad4"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-0f936865c00d6e352d2d",
+      "fileName": "./Pub/Libs/DirectX/d3dxd.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7a1c1ef459a9b85453d08a3127fb7039a9601a619b17d2a02c0cfcb1267beb54"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-a11b69b77203b2ea5b2f",
+      "fileName": "./Pub/Libs/DirectX/d3dxof.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c4396263925b7e280ebfb5146a9157c59bd8aecb5bde4f5393c12a60c00710e3"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-18838f919651b7e73046",
+      "fileName": "./Pub/Libs/DirectX/ddraw.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6e9e94271645a16f5dee111cf380eaea1dd03bafcfab676d4198cfd7900de036"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-be8e1ae0c352aec84463",
+      "fileName": "./Pub/Libs/DirectX/dinput.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6cefbeaf8688ea42259a055f84feec0410a666be6ddfdcc745c2661edeb123da"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-5e1a7a64ba052561d971",
+      "fileName": "./Pub/Libs/DirectX/dinput8.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "277158fb325b22fd10680779e73b7dec1b2f577c7129ac25f632168325bd4f5e"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-bccbfcc261201d935d64",
+      "fileName": "./Pub/Libs/DirectX/dmoguids.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3fdecc54f091efe3f1888879e0f166c753a86984fb5624f96244f7abb45a3bb7"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-603e6d4c9d786c75caf2",
+      "fileName": "./Pub/Libs/DirectX/dplayx.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "0ec0bb6a248ddb690ef60d05a8f04003005a1c231e6e4fa42b1b013cca2900aa"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-5358526ec8ca12a589d9",
+      "fileName": "./Pub/Libs/DirectX/dsetup.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ca00eae1ab791a5fd790d5ff88637e0c1572d9e0c2ce519bebf6152555b9004b"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-703c30824110bc61f1a9",
+      "fileName": "./Pub/Libs/DirectX/dsound.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "14cfc17975a4fa6e4d556f54e428feddfaf18bed92de0d88ff5cec056b12a232"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-34dd4509f9c378105f9c",
+      "fileName": "./Pub/Libs/DirectX/dxguid.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2980caa0e1508434f235e508774cd04ba10c7307ac1ac6cd9882c27af3d5a905"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-df107167962fbdd8a76b",
+      "fileName": "./Pub/Libs/DirectX/dxtrans.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "df37172800688fb7e3f5fdfdb74356dd1b3cf96f832f0853216e5cc77d5eefcf"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-25586388765657e9a7fd",
+      "fileName": "./Pub/Libs/DirectX/encapi.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7e413d10865eb1e926025377cd5f32e4ff43edb24a26ebe3a5c91816575a4991"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-966648e3c17b73e3de89",
+      "fileName": "./Pub/Libs/DirectX/ksproxy.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "95cae1b91f27791ed90b2969f4292e727276d33a0fffd5138e155b3b8de058d1"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-348d097d6d94d74caa48",
+      "fileName": "./Pub/Libs/DirectX/ksuser.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2a48db4dae714e0ba4181b1a1e25838fd9550aad3c75cab561cd8d5becd2a875"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-2b87e07585b87d8682e3",
+      "fileName": "./Pub/Libs/DirectX/msdmo.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6df9d8ce8bff23e0f9dcf5d53e863742c8d349dcc599962f05d2846689eb9431"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-60792d556d15df865ba3",
+      "fileName": "./Pub/Libs/DirectX/quartz.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a794047f31bd85d9672ee9abcadc4dc78d7a13a02727ed1e6ae9f7a31b810919"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-90c78bbe9a0a850cb320",
+      "fileName": "./Pub/Libs/DirectX/strmiids.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "11049ebe22f538fd6ca0d6231012c01bf7b867ee181c976fdeba2a666926ae24"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-42d1b8371da24ec8d3ac",
+      "fileName": "./Pub/Libs/JpegLib.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6a3df7367ab7e89016c9f75b720e88cd32f85899cd8978f178f027d120dfd232"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-5b5211b7bdb2de2908f2",
+      "fileName": "./Pub/Libs/LinearMath.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7984fa153c172c72948c11b51c3f61a4f27630c0e5b92ae80e55dcc9d411ce91"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-085afffe282e2ef1ba58",
+      "fileName": "./Pub/Libs/LinearMathD.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "24708dbf871396d04c2b360850b5d22637eb68372e078563cb81f5c7738d504e"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-fb97b39948ce776ae514",
+      "fileName": "./Pub/Libs/ftd2xx.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5fd0dbd903123ac316cd378cda5f447990a776f41e9dc4f02af85debd333c1c9"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-0cd8d64e8bff3d0c611f",
+      "fileName": "./Pub/Libs/libcrypto.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8a7a54760fda85d5cb020f93d3992fd9b180b02310ebdbb95467aebcb25ee0c0"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-02232a5f09239a8829c6",
+      "fileName": "./Pub/Libs/libcurl.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7b77cac566bf1f90ff3a924b53c5162bb3001da7ac9362620220f1f48be2ad9c"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-3a66571089912df7f575",
+      "fileName": "./Pub/Libs/libcurld.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "0ff87296bc0591710a9e74cff24eb7d015d9d1853a9f2e5081de80894ec13499"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-321cd7d1530c227def06",
+      "fileName": "./Pub/Libs/libfbxsdk.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "42770ba4e5eebe0df9967312c84e0b6dbdf4c56c328e59c238d25fc1efdf4838"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-9e655e3f80492f3f8b94",
+      "fileName": "./Pub/Libs/libfbxsdkD.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e384d5b085624e2061180e575b93dec4fe631e104247eb97994b24f8037ba857"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-484dd471bd97470372fb",
+      "fileName": "./Pub/Libs/libovr.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "1c286ac738d5e4b939a35b2d311cdb7d271b8da16f807fa1620b6e35a6c9b568"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-a81decf96562a31a4066",
+      "fileName": "./Pub/Libs/libssl.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c4adf22cef33aa45ad56ae7d536a5de3562fd68a23520899aac604ac078cc756"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-81068b861daea141c5f2",
+      "fileName": "./Pub/Libs/steam_api.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e2c2eedfef904fd5a2e0f59705715ead65e4b0a7b55b7ef30918efa406251331"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-691e02f280d7956e3c62",
+      "fileName": "./Pub/Libs/zlib.lib",
+      "fileTypes": [
+        "BINARY"
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4bf46fcb08f2c91499adf7da7d43cf4ec642852053ae0ad16b6dac677e6bba58"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ],
+      "copyrightText": "NOASSERTION"
+    }
+  ],
+  "documentDescribes": [
+    "SPDXRef-File-4e753d5207da7e7a3119",
+    "SPDXRef-File-02cfbd21c0e90a101e81",
+    "SPDXRef-File-9631bfd17105b6fb76d1",
+    "SPDXRef-File-d1d391662f7f1acc4448",
+    "SPDXRef-File-603e56f2505861d2e88c",
+    "SPDXRef-File-c2fe13a14395711f9c1f",
+    "SPDXRef-File-571d0c992a1819d78f2b",
+    "SPDXRef-File-e65a393f4b792fa86239",
+    "SPDXRef-File-2cb527e6cb512a2d1c92",
+    "SPDXRef-File-4b2072578c9c78ed66b6",
+    "SPDXRef-File-e538385593e26fee188e",
+    "SPDXRef-File-3d0f986e718300e919a7",
+    "SPDXRef-File-2e757793efca6906f17d",
+    "SPDXRef-File-40dabca5a23b470a1a1b",
+    "SPDXRef-File-bbc55fc0d9c0c795859c",
+    "SPDXRef-File-e0162f0aa8c11d7b1215",
+    "SPDXRef-File-5e67b9edbaade09161d0",
+    "SPDXRef-File-89d000918920e9f2eac7",
+    "SPDXRef-File-dcc7159261a261fc18be",
+    "SPDXRef-File-c6a0c1f4b74f23ced2ad",
+    "SPDXRef-File-064bbd6c0d825003389d",
+    "SPDXRef-File-60a3f4ee99ccd9005220",
+    "SPDXRef-File-e61a6890597de2879228",
+    "SPDXRef-File-0f936865c00d6e352d2d",
+    "SPDXRef-File-a11b69b77203b2ea5b2f",
+    "SPDXRef-File-18838f919651b7e73046",
+    "SPDXRef-File-be8e1ae0c352aec84463",
+    "SPDXRef-File-5e1a7a64ba052561d971",
+    "SPDXRef-File-bccbfcc261201d935d64",
+    "SPDXRef-File-603e6d4c9d786c75caf2",
+    "SPDXRef-File-5358526ec8ca12a589d9",
+    "SPDXRef-File-703c30824110bc61f1a9",
+    "SPDXRef-File-34dd4509f9c378105f9c",
+    "SPDXRef-File-df107167962fbdd8a76b",
+    "SPDXRef-File-25586388765657e9a7fd",
+    "SPDXRef-File-966648e3c17b73e3de89",
+    "SPDXRef-File-348d097d6d94d74caa48",
+    "SPDXRef-File-2b87e07585b87d8682e3",
+    "SPDXRef-File-60792d556d15df865ba3",
+    "SPDXRef-File-90c78bbe9a0a850cb320",
+    "SPDXRef-File-42d1b8371da24ec8d3ac",
+    "SPDXRef-File-5b5211b7bdb2de2908f2",
+    "SPDXRef-File-085afffe282e2ef1ba58",
+    "SPDXRef-File-fb97b39948ce776ae514",
+    "SPDXRef-File-0cd8d64e8bff3d0c611f",
+    "SPDXRef-File-02232a5f09239a8829c6",
+    "SPDXRef-File-3a66571089912df7f575",
+    "SPDXRef-File-321cd7d1530c227def06",
+    "SPDXRef-File-9e655e3f80492f3f8b94",
+    "SPDXRef-File-484dd471bd97470372fb",
+    "SPDXRef-File-a81decf96562a31a4066",
+    "SPDXRef-File-81068b861daea141c5f2",
+    "SPDXRef-File-691e02f280d7956e3c62"
+  ]
+}

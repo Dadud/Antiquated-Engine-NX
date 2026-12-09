@@ -1287,6 +1287,24 @@ HANDLE hThread;
 	return( (unsigned int)( hThread ) );
 }
 
+SYS_THREAD_HANDLE SysCreateThreadEx( fnThreadFunction pfnThreadFunction, void* pThreadPointerParam, uint32 ulThreadParam, int nPriority )
+{
+uint32 iID;
+HANDLE hThread;
+
+	hThread = CreateThread( NULL, 0, (LPTHREAD_START_ROUTINE)pfnThreadFunction, (LPVOID)pThreadPointerParam, ulThreadParam, (LPDWORD)&iID );
+	if ( hThread == NULL ) return( 0 );
+	if ( nPriority < 0 ) SetThreadPriority( hThread, THREAD_PRIORITY_BELOW_NORMAL );
+	return( (SYS_THREAD_HANDLE)(uintptr_t)hThread );
+}
+
+BOOL SysJoinThread( SYS_THREAD_HANDLE hThread )
+{
+HANDLE hNativeThread = (HANDLE)(uintptr_t)hThread;
+	if ( hThread == 0 || WaitForSingleObject( hNativeThread, INFINITE ) != WAIT_OBJECT_0 ) return( FALSE );
+	return( CloseHandle( hNativeThread ) ? TRUE : FALSE );
+}
+
 void		SysSetMouseCursor( int mode )
 {
 	if ( mode == 0 )

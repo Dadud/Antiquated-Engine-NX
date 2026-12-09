@@ -10,6 +10,8 @@ Usage:  python test_atm_writer.py [output folder] [existing .atm files to parse.
 """
 
 import os
+import hashlib
+import json
 import struct
 import sys
 import types
@@ -351,10 +353,38 @@ def test_max_side( szOutDir, szTexture ):
 	print( "ok  %s" % szFile )
 
 
+def test_atm_compatibility_corpus( szRepo ):
+	szManifest = os.path.join( szRepo, "Tests", "Compatibility", "ATM_V2_GOLDENS.json" )
+	with open( szManifest, "r", encoding="utf-8" ) as xManifest:
+		xCorpus = json.load( xManifest )
+	assert set( xCorpus[ "supported_versions" ] ) == { 1, 2 }, "golden corpus must cover ATM v1 and v2"
+
+	for xExpected in xCorpus[ "files" ]:
+		szPath = os.path.join( szRepo, *xExpected[ "path" ].split( "/" ) )
+		with open( szPath, "rb" ) as xFile:
+			abFile = xFile.read()
+		assert hashlib.sha256( abFile ).hexdigest() == xExpected[ "sha256" ], "ATM bytes changed: %s" % xExpected[ "path" ]
+		_, uwVersion, bHeaderSize, bChunkHeaderSize, _, _, _ = struct.unpack_from( "<HHBBBBI", abFile, 0 )
+		assert uwVersion == xExpected[ "version" ], "ATM version changed: %s" % xExpected[ "path" ]
+		assert uwVersion in xCorpus[ "supported_versions" ], "unsupported ATM version: %s" % xExpected[ "path" ]
+		assert bHeaderSize >= 12 and bChunkHeaderSize >= 12, "ATM header sizes regressed: %s" % xExpected[ "path" ]
+
+		axActual = []
+		for xModel in read_atm( abFile ):
+			xActualModel = { "type": xModel[ "type" ], "chunks": sorted( xModel[ "chunks" ] ), "mesh": None }
+			if 0x1B in xModel[ "chunks" ] and 0x02 in xModel[ "chunks" ]:
+				xDecoded = decode_model( xModel )
+				xActualModel[ "mesh" ] = [ xDecoded[ "num_verts" ], xDecoded[ "num_faces" ], xDecoded[ "num_materials" ] ]
+			axActual.append( xActualModel )
+		assert axActual == xExpected[ "models" ], "ATM semantics changed: %s" % xExpected[ "path" ]
+		print( "ok  ATM v%d golden %s (%d sub-models)" % ( uwVersion, xExpected[ "path" ], len( axActual ) ) )
+
+
 if __name__ == "__main__":
 	szOutDir = sys.argv[1] if len( sys.argv ) > 1 else os.path.dirname( os.path.abspath( __file__ ) )
 	szRepo = os.path.abspath( os.path.join( os.path.dirname( os.path.abspath( __file__ ) ), "..", ".." ) )
 	szTexture = os.path.join( szRepo, "Exe", "Data", "Samples", "ballsprite2.png" )
+	test_atm_compatibility_corpus( szRepo )
 	for szExisting in sys.argv[ 2: ]:
 		axModels = read_atm( open( szExisting, "rb" ).read() )
 		for xModel in axModels:

@@ -65,6 +65,40 @@ if (-not $BuildOnly) {
 		if ($d3dxRuntimeDirs.Count -gt 0) { $env:PATH = (@($d3dxRuntimeDirs) + @($env:PATH -split ';')) -join ';' }
 	}
 
+	$abiProject = Join-Path $repo "Tests\Compatibility\AbiLayoutTests.vcxproj"
+	$abiOut = Join-Path $env:TEMP ("AntiquatedEngine-abi-tests-" + [guid]::NewGuid().ToString("N"))
+	$null = New-Item -ItemType Directory -Path $abiOut
+	try {
+		$abiArguments = @($abiProject, "/m", "/nologo", "/v:minimal", "/p:Configuration=Debug", "/p:Platform=Win32", "/p:AbiOutputRoot=$abiOut")
+		if (-not [string]::IsNullOrWhiteSpace($PlatformToolset)) { $abiArguments += "/p:PlatformToolset=$PlatformToolset" }
+		Write-Output "== Building and running Win32 ABI layout tests =="
+		& $MSBuildPath @abiArguments
+		if ($LASTEXITCODE -ne 0) { throw "ABI layout test build failed with exit code $LASTEXITCODE." }
+		& (Join-Path $abiOut "bin\AbiLayoutTests.exe")
+		if ($LASTEXITCODE -ne 0) { throw "ABI layout tests failed with exit code $LASTEXITCODE." }
+	} finally {
+		$resolvedAbiOut = (Resolve-Path -LiteralPath $abiOut).Path
+		$tempRoot = (Resolve-Path -LiteralPath $env:TEMP).Path.TrimEnd('\') + '\'
+		if (-not $resolvedAbiOut.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) { throw "Refusing to remove ABI test output outside TEMP: $resolvedAbiOut" }
+		Remove-Item -LiteralPath $resolvedAbiOut -Recurse -Force
+	}
+	$abiOutX64 = Join-Path $env:TEMP ("AntiquatedEngine-abi-x64-tests-" + [guid]::NewGuid().ToString("N"))
+	$null = New-Item -ItemType Directory -Path $abiOutX64
+	try {
+		$abiX64Arguments = @($abiProject, "/m", "/nologo", "/v:minimal", "/p:Configuration=Debug", "/p:Platform=x64", "/p:AbiOutputRoot=$abiOutX64")
+		if (-not [string]::IsNullOrWhiteSpace($PlatformToolset)) { $abiX64Arguments += "/p:PlatformToolset=$PlatformToolset" }
+		Write-Output "== Building and running x64 ABI layout report =="
+		& $MSBuildPath @abiX64Arguments
+		if ($LASTEXITCODE -ne 0) { throw "x64 ABI report build failed with exit code $LASTEXITCODE." }
+		& (Join-Path $abiOutX64 "bin\AbiLayoutTestsX64.exe")
+		if ($LASTEXITCODE -ne 0) { throw "x64 ABI report failed with exit code $LASTEXITCODE." }
+	} finally {
+		$resolvedAbiOutX64 = (Resolve-Path -LiteralPath $abiOutX64).Path
+		$tempRoot = (Resolve-Path -LiteralPath $env:TEMP).Path.TrimEnd('\') + '\'
+		if (-not $resolvedAbiOutX64.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) { throw "Refusing to remove x64 ABI output outside TEMP: $resolvedAbiOutX64" }
+		Remove-Item -LiteralPath $resolvedAbiOutX64 -Recurse -Force
+	}
+
 	$uixRunner = Join-Path $repo "Tests\UIXTests\RunUIXTests.ps1"
 	$uixParameters = @{ MSBuildPath = $MSBuildPath }
 	if (-not [string]::IsNullOrWhiteSpace($PlatformToolset)) { $uixParameters.PlatformToolset = $PlatformToolset }

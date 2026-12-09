@@ -2,13 +2,15 @@
 
 ## Current state
 
-`GameCommon/HTTP` wraps curl with a single worker/easy-handle path and main-thread callback pumping. TLS peer verification is disabled in `HTTPFetchCurl.cpp`; address this first. Fetch queues use global arrays and volatile state, have fixed limits, and scene loading advances serially on completion. Game server source, wire protocol, hosting, authentication and traffic traces are unavailable, so the design must not assume MMO protocol semantics.
+`GameCommon/HTTP` wraps curl with a single worker/easy-handle path and main-thread callback pumping. `HTTPFetchCurl.cpp` enables peer and hostname verification, requests the native Windows CA store, accepts an optional PEM bundle through `ANTIQUE_HTTP_CA_BUNDLE`, and maps certificate verification errors to the existing `-3` callback result. The local Windows TLS probe covers a trusted local CA, an untrusted CA, hostname mismatch, response bounds, public request validation, allocation failure and queue exhaustion. It does not yet cover expired certificates, file-write failures, cancellation or concurrent stress.
+
+The request layer still has one worker and a fixed array of 16 request slots. Queue metadata and request state are shared between the worker and `HTTPUpdate` without synchronization. The new pointer-width `SysCreateThreadEx`/`SysJoinThread` path makes Windows/Linux shutdown wait for the worker and resets the kill flag on reinitialization; Marmalade retains a legacy sleep because its checked-in adapter has no verified join operation. Required-allocation failures and queue exhaustion return `0` without a callback, but the API does not distinguish those causes. Scene loading advances serially on completion. Game server source, wire protocol, hosting, authentication and traffic traces are unavailable, so the design must not assume MMO protocol semantics.
 
 ## Target seams
 
 - Separate transport, request policy, response body sink and callback scheduler.
 - Use bounded concurrency, cancellation, retry/backoff policy, per-request timeouts, checked writes and explicit lifetime ownership.
-- Permit injected certificate policy and test endpoints; use native trust roots by default, hostname verification on, no insecure mode in release builds.
+- Keep native trust roots and hostname verification on by default; allow additive CA bundles for managed/test deployments without an insecure mode.
 - Add asynchronous filesystem and asset service independently of HTTP. Keep app callback adapters for legacy callers.
 - Model network events/messages separately from simulation state. Version and document any wire protocol only with access to real clients/servers.
 
@@ -23,4 +25,4 @@
 
 ## Acceptance
 
-TLS tests reject invalid, expired, wrong-host and untrusted certificates; local test CA succeeds; short writes, cancellation, timeout, retry and shutdown are deterministic; callback-thread guarantees are documented; no race under sanitizer/stress runs; old caller behavior is characterized before refactor.
+TLS tests reject invalid, expired, wrong-host and untrusted certificates; local test CA succeeds. Short writes, cancellation, timeout, retry and shutdown must be deterministic; callback-thread guarantees must be documented; sanitizer/stress runs must show no races; old caller behavior must be characterized before refactor. Current local TLS evidence covers trusted CA, wrong host and untrusted CA, plus response bounds and input validation only.

@@ -13,6 +13,8 @@
 - Secrets in logs/configs and remote AI endpoint SSRF/token leakage.
 - Third-party binary provenance, CVE tracking, update policy and shipped DLL search paths.
 
+The Linux `CodeUtilLinux` slice now allocates folder-copy paths to their measured lengths rather than writing into fixed 256-byte arrays, and `SysPanicIf` bounds `vsnprintf` output and treats the formatted message as data. The CTest smoke case exercises copying from a path longer than 256 bytes and formats percent characters; this does not audit other Unix or Windows path-handling code.
+
 ## Release requirements
 
 Threat model assets, update server, LAN/Internet peers, plug-ins/tools and model providers. Add parser fuzzers and malformed corpora; ASan/UBSan where supported; TLS integration tests; dependency SBOM; security-focused code review; release builds fail closed on invalid TLS. Redact credentials and response payloads by default. Document local network/listening behavior and consent.

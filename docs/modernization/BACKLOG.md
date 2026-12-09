@@ -13,10 +13,10 @@ Priority: **P0** blocks safe use; **P1** foundation; **P2** capability; **P3** o
 - **Acceptance/tests:** trusted local CA works; expired, self-signed, wrong-host and MITM certs fail; legacy callers receive a documented failure callback.
 
 ### M0-02: Bound HTTP queues, buffers and writes
-- **Current:** The curl write callback checks `size * count` overflow, response capacity, null buffers, short disk writes, and output-close errors; the local HTTP probe covers capacity and multiplication-overflow boundaries. Public GET/POST/file-fetch entry points reject null URLs, invalid POST body lengths/pointers, and filenames that exceed the fixed path field. The 16 KB cap remains. Queue state and the pending-job pointer are shared between the worker and `HTTPUpdate` without synchronization; shutdown uses a fixed sleep instead of joining the worker, and reinitialization does not clear the shutdown flag. Queue-full reporting, cancellation, allocation-failure handling, and concurrency still need work.
+- **Current:** The curl write callback checks `size * count` overflow, response capacity, null buffers, short disk writes, and output-close errors; the local HTTP probe covers capacity and multiplication-overflow boundaries. Public GET/POST/file-fetch entry points reject null URLs, invalid POST body lengths/pointers, filenames that exceed the fixed path field, uninitialized use, full queue and required-allocation failure. Request slots are published after allocation, `HTTPPostEx` applies its requested timeout, and the probe covers admission cases. An additive pointer-width `SysCreateThreadEx`/`SysJoinThread` is implemented and tested on Windows/Linux; HTTP uses it and waits for its worker before releasing state. The Marmalade adapter has no verified join operation and retains its legacy sleep path. Queue state and the pending-job pointer are still shared with `HTTPUpdate` without synchronization. Cancellation, race-free concurrency, shutdown/reinitialization stress coverage, and callback semantics on rejected requests remain open.
 - **Change:** explicit bounded request/response objects, checked arithmetic/writes, cancellation and clear overflow errors.
 - **Options:** retain single worker first vs thread pool later.
-- **Dependencies:** M0-01, caller inventory, and a portable worker join/wait primitive (none is declared in `Pub/Include/System.h` today). **Estimate:** 2–4 weeks. **P1** if compatibility tests show broad caller dependencies.
+- **Dependencies:** M0-01, caller inventory, and synchronization for the queue/state transitions. The additive blocking join is available on Windows/Linux; Marmalade lifecycle support remains unresolved. **Estimate:** 2–4 weeks. **P1** if compatibility tests show broad caller dependencies.
 - **Acceptance/tests:** boundary sizes, path lengths, disk-full/short-write, timeout, cancellation, shutdown and concurrent stress tests pass without races/leaks.
 
 ### M0-03: Repair UIX lifetime and text safety
@@ -24,48 +24,56 @@ Priority: **P0** blocks safe use; **P1** foundation; **P2** capability; **P3** o
 - **Change:** explicit ownership contracts, erase references on destroy, bounded formatting, safe text API, zero-range handling.
 - **Options:** additive safe APIs plus legacy adapters; do not break existing handles.
 - **Dependencies:** UIX harness. **Estimate:** 3–5 weeks. **P0.**
-- **Acceptance/tests:** regression for every defect; ASan where available; existing 42/163/66 baseline remains green; Elemental build requested by root policy.
+- **Acceptance/tests:** regression for every defect; ASan where available; current UIX suite (48 tests / 182 checks / 67 images) remains green; Elemental build requested by root policy.
 
 ## P1 — Reproducibility and compatibility
 
 ### M1-01: Make build/test entry points configurable
-- **Current:** `BuildAndTestWindows.ps1` discovers MSBuild through `vswhere`/`PATH`, accepts toolset and D3DX SDK overrides, and has passed all three solutions plus UIX, HTTP TLS and Python exporter tests on the configured host. The first clean CI run built all three solutions but the UIX executable could not start because the D3DX runtime directory was missing from `PATH`; the script now adds the package's x86 debug/release runtime directories when present. A green clean-worker run is still pending.
+- **Current:** `BuildAndTestWindows.ps1` discovers MSBuild through `vswhere`/`PATH`, accepts toolset and D3DX SDK overrides, and passes all three solutions plus UIX, HTTP TLS and Python exporter tests on both the configured host and a clean Windows Server 2022 GitHub runner. The first runner attempt identified a missing D3DX runtime search path; the script now adds the package's x86 debug/release runtime directories when present. The green clean-worker run verified generated-output cleanup and a clean checkout.
 - **Change:** keep the build/test entry point configurable and document the legacy SDK setup; finish clean-worker validation without embedding personal paths.
 - **Options:** Visual Studio projects and CMake are equal first-class builds; use parity gates so neither silently becomes the only supported path.
 - **Dependencies:** license review of NuGet SDK. **Estimate:** 1–2 weeks.
-- **Acceptance/tests:** one documented command builds libs/tools/samples/tests on a clean supported Windows worker; no user-specific absolute paths. Host validation passes; clean-worker acceptance remains open.
+- **Acceptance/tests:** one documented command builds libs/tools/samples/tests on a clean supported Windows worker; no user-specific absolute paths. Met by the Windows 2022 hosted run at commit `8d886689a8defe759da69eb64f47775f0e9e6ae2`; UIX 47/180/66, HTTP TLS cases and MaxATM exporter tests all passed, with generated outputs cleaned and the checkout verified clean.
 
 ### M1-02: Add Windows CI baseline
-- **Current:** `.github/workflows/windows-build.yml` runs on `dev` pushes, pull requests and manual dispatch with a Windows 2022 runner, pinned MSVC v143, Python 3.14 and the SHA-256-pinned Microsoft D3DX NuGet package; it builds all three solutions, runs UIX/HTTP TLS/Python tests, checks that generated outputs can be cleaned, and archives the transcript. The first hosted run built all solutions, then exposed the missing D3DX runtime search path during UIX startup. The runner script now adds the package's x86 runtime directories; a green rerun is pending.
+- **Current:** `.github/workflows-disabled/windows-build.yml` preserves the validated workflow definition outside GitHub's active workflow directory, so pushes and pull requests do not run Actions. Before it was parked at the user's request, run 2 passed all steps on commit `8d886689a8defe759da69eb64f47775f0e9e6ae2` using a Windows 2022 runner, pinned MSVC v143, Python 3.14 and the SHA-256-pinned Microsoft D3DX NuGet package. It built all three solutions, ran UIX/HTTP TLS/Python tests, checked generated-output cleanup, and archived the transcript.
 - **Change:** retain an actionable, reproducible hosted Windows build/test gate and keep its dependency installation within the package's Windows development/test license.
 - **Dependencies:** M1-01. **Estimate:** 1–2 weeks.
-- **Acceptance:** clean checkout pass; pinned runner/toolset; failures actionable; no generated files dirty. The first run's output cleanup passed, but the complete hosted test gate remains open until a green rerun.
+- **Acceptance:** clean checkout pass; pinned runner/toolset; failures actionable; no generated files dirty. Historically met by Windows 2022 run 2; the workflow remains disabled until requested. Run 1's missing runtime path was corrected before the green run.
 
 ### M1-03: Capture ABI, ATM and renderer contracts
+- **Current:** `Tests/Compatibility/AbiLayoutTests.cpp` compile-checks Win32 and x64 consumer layouts, key field offsets and enum values across public Engine/Interface/System types. `docs/modernization/ABI_LAYOUTS.md` records the architecture-specific x64 baseline; pointer-bearing `INTERFACE_TRUETYPE_PARAMS` is 28 bytes on Win32 and 40 bytes on x64. This is header-layout evidence only, not x64 engine support. `ATM_V2_GOLDENS.json` pins byte hashes, versions, model/sub-model types, chunk IDs and mesh counts for six tracked legacy/v2 files, including v1 layouts, skinning, LOD/collision and newer chunks. The DX9 UIX harness initializes the production engine and loads all six corpus files through `ModelLoad`, checking runtime stats. A deterministic DX9 golden renders the production ATM v1 caveman model from a fixed camera and light. The local UIX contract is now 67 images.
 - **Change:** public header layout fixtures, ATM golden corpus/hash/semantic checks, representative DX9 images.
 - **Options:** compile fixture for shipped consumers when available.
 - **Dependencies:** access to redistributable assets. **Estimate:** 2–4 weeks.
-- **Acceptance:** intentional format/API changes require reviewed fixture update; old build reads all known files.
+- **Acceptance:** intentional format/API changes require reviewed fixture update; old build reads all known files. Win32/x64 public-header reports, ATM corpus, production-loader and one representative scene-render fixture are in place; x64 product builds remain open.
+
+### M1-03 follow-up gates
+- None for header layout. Extend the report when more public structs or supported consumer configurations are identified; do not imply the compile-only x64 report is product support.
 
 ### M1-04: Build dependency SBOM and license inventory
-- **Current:** multiple vendored headers, binaries and SDKs; root MIT is not sufficient evidence for all.
+- **Current:** first-pass source-backed inventory is in `docs/modernization/THIRD_PARTY_INVENTORY.md`; `THIRD_PARTY_BINARY_HASHES.csv` records size and SHA-256 for every tracked `.lib`, `.dll`, `.so`, `.dylib` and `.a`. `THIRD_PARTY_BINARY_SPDX_DRAFT.json` is a schema-validated SPDX 2.3 file-level draft for those 53 binary inputs, regenerated by `Tools/Modernization/generate_binary_spdx.py`. The draft does not yet identify source packages or cover headers and is not release clearance. FBX, Steamworks, Oculus, FTDI, DirectX SDK binaries, OpenSSL/JPEG provenance and Milkdrop ancestry still need owner-backed resolution.
 - **Change:** record source, version, hashes, license, patch delta, platform and redistribution constraints.
-- **Estimate:** 2–3 weeks. **Acceptance:** every shipped binary/header traced; blockers assigned before packaging.
+- **Estimate:** 2–3 weeks. **Acceptance:** every shipped binary/header traced; SPDX/CycloneDX package/file links and license evidence verified; blockers assigned before packaging.
 
 ### M1-05: Parser hardening and fuzz harness
+- **Current:** ATM loading checks the fixed header and declared header sizes before using their offsets, bounds decompressed sizes, and turns zlib decompression failures into a normal load failure; `ModelLoadFromMem` rejects null/short filenames and undersized ATM buffers before suffix indexing. A preflight walks every chunk boundary using overflow-safe element-size arithmetic before the legacy chunk processors run. Archive mounting validates the signature/header, TOC count and entry reads, NUL-terminated names, file ranges and path lengths before replacing mounted state. `MapFileLoad` bounds header and packet reads to the file, caps packets to its fixed buffer, validates the message code, and guards packet-handler registration and dispatch indices. The production DX9 harness rejects four malformed ATM inputs and three malformed archive inputs, loads and reads a valid archive fixture, and preserves the six-file ATM v1/v2 corpus. There is no checked-in map fixture yet; map-specific malformed/valid tests, a broader corpus and sanitizer fuzzing remain open.
 - **Scope:** ATM, scene/map and archive loaders.
 - **Dependencies:** parser inventory; synthetic/masked assets. **Estimate:** 3–5 weeks.
 - **Acceptance:** malformed corpus fails boundedly; sanitizer fuzz smoke in CI; valid legacy corpus unchanged.
 
 ## P2 — Portability and core architecture
 
-### M2-01: Add root CMake alternate build
-- **Change:** build portable libraries and tests first; legacy VS projects remain authoritative for old consumers.
+### M2-01: Add root CMake first-class build
+- **Current:** root `CMakeLists.txt` builds the existing Windows `CodeUtil` and Linux `CodeUtilLinux` source sets without fetching dependencies and adds a CTest smoke test for each. The source lists mirror their `.vcxproj` definitions. Local Linux x64, Windows Win32 and Windows x64 builds/tests pass; the x64 build exposes an existing `SysCreateThread` pointer truncation warning.
+- **Change:** expand coverage to the selected portable libraries and tests; keep CMake and Visual Studio project files equally supported, with an explicit parity matrix and equivalent build/test gates.
 - **Research:** CMake toolchain files/presets: https://cmake.org/cmake/help/latest/manual/cmake-toolchains.7.html.
-- **Estimate:** 4–8 weeks. **Acceptance:** parity for selected portable targets; no hidden network fetch; configure is reproducible.
+- **Estimate:** 4–8 weeks. **Acceptance:** parity for selected portable targets; no hidden network fetch; configure is reproducible; documented CI proves both build systems. The two CodeUtil source sets are in place; full engine parity and CI gates remain open.
+- **Status matrix:** see [`BUILD_PARITY.md`](BUILD_PARITY.md); the project fails fast outside Linux until additional CMake platforms are implemented.
 
 ### M2-02: Define platform service interfaces and SDL3 Windows pilot
-- **Scope:** window/events/input/timer/filesystem/audio boundaries.
+- **Current:** the Win32/x64 CMake CodeUtil builds provide utility-layer compile evidence. Additive `SysCreateThreadEx`/`SysJoinThread` provide pointer-width create/join semantics on Windows/Linux and are exercised by CTest and the HTTP worker. The legacy `SysCreateThread` API remains unchanged for compatibility and still truncates `HANDLE` on x64; migrate internal callers and assess external consumers before deprecation. Marmalade join behavior remains unresolved.
+- **Scope:** window/events/input/timer/filesystem/audio boundaries, including thread handle and lifecycle services.
 - **Options:** SDL3 broad host coverage; native Win32 kept as adapter for old renderer.
 - **Estimate:** 4–7 weeks. **Acceptance:** sample runs both old host and new host without public ABI break.
 

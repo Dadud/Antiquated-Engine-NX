@@ -1,0 +1,66 @@
+{
+  "supported_versions": [1, 2],
+  "files": [
+    {
+      "path": "Exe/Data/ball1.atm",
+      "version": 1,
+      "sha256": "9e61e50b5b95f12379c3b14a95c14c10fd88eb6788e41978c17f6cea0f6e06b8",
+      "models": [
+        { "type": 0, "chunks": [0, 3, 6, 11, 12], "mesh": null }
+      ]
+    },
+    {
+      "path": "Exe/Data/Samples/caveman1.atm",
+      "version": 1,
+      "sha256": "cfa2ba3880ae24e4a0d479300f5c2b8aa2d7fafd9864b25fc58422dc9ccd5b4e",
+      "models": [
+        { "type": 0, "chunks": [0, 5, 6, 9, 15, 18, 20, 21, 25, 26], "mesh": null }
+      ]
+    },
+    {
+      "path": "Exe/Data/Samples/caveman1_skinned.atm",
+      "version": 2,
+      "sha256": "17794187228e86d0bad45b76de921bb07f360d5073c6b8ae517b384d5f0bb45d",
+      "models": [
+        { "type": 0, "chunks": [2, 3, 5, 6, 19, 20, 21, 25, 26, 27, 28, 29, 30], "mesh": [2130, 710, 1] }
+      ]
+    },
+    {
+      "path": "Exe/Data/Samples/Universal/atTractor.atm",
+      "version": 2,
+      "sha256": "ad9fa59fc4a3c17e40c1804bd2516e9aab999627f2e425124739f0dc53ff1895",
+      "models": [
+        { "type": 0, "chunks": [3, 5, 6, 12, 19, 21, 23, 25, 26, 27, 32], "mesh": null },
+        { "type": 3, "chunks": [2, 3, 5, 6, 19, 21, 25, 26, 27], "mesh": [1230, 1152, 1] },
+        { "type": 4, "chunks": [2, 3, 5, 6, 19, 21, 25, 26, 27], "mesh": [2157, 1728, 1] },
+        { "type": 5, "chunks": [3, 5, 6, 12, 19, 21, 25, 26, 27, 32], "mesh": null },
+        { "type": 3, "chunks": [2, 3, 5, 6, 19, 21, 25, 26, 27], "mesh": [323, 320, 1] },
+        { "type": 4, "chunks": [2, 3, 5, 6, 19, 21, 25, 26, 27], "mesh": [323, 320, 1] },
+        { "type": 6, "chunks": [3, 5, 6, 12, 19, 21, 25, 26, 27, 32], "mesh": null },
+        { "type": 3, "chunks": [2, 3, 5, 6, 19, 21, 25, 26, 27], "mesh": [72, 64, 1] },
+        { "type": 4, "chunks": [2, 3, 5, 6, 19, 21, 25, 26, 27], "mesh": [72, 64, 1] }
+      ]
+    },
+    {
+      "path": "Exe/Data/Samples/Universal/LoveFloodlight_T01.atm",
+      "version": 2,
+      "sha256": "adabc5747cf95c757f923e9a0b6a202114328825e33e1878a651e43a62fd29cb",
+      "models": [
+        { "type": 0, "chunks": [2, 3, 5, 6, 23, 25, 26, 27], "mesh": [6776, 3664, 2] },
+        { "type": 7, "chunks": [2, 3, 5, 6, 25, 26, 27], "mesh": [96, 48, 1] },
+        { "type": 5, "chunks": [2, 3, 5, 6, 25, 26, 27], "mesh": [994, 500, 2] },
+        { "type": 6, "chunks": [2, 3, 5, 6, 25, 26, 27], "mesh": [274, 142, 2] }
+      ]
+    },
+    {
+      "path": "Exe/Data/Samples/Universal/peakSchoolTall_T01.atm",
+      "version": 2,
+      "sha256": "de8bfdafc60bd2d0582aaa86930d224b4ff3acb39b61871a6418fa83a94c25b5",
+      "models": [
+        { "type": 0, "chunks": [2, 3, 5, 6, 19, 21, 23, 25, 26, 27, 31], "mesh": [14031, 7547, 1] },
+        { "type": 5, "chunks": [2, 3, 5, 6, 19, 21, 25, 26, 27], "mesh": [5326, 2988, 1] },
+        { "type": 6, "chunks": [2, 3, 5, 6, 19, 21, 25, 26, 27], "mesh": [777, 551, 1] }
+      ]
+    }
+  ]
+}

@@ -12,8 +12,13 @@
 // RunUIXTests.ps1 builds and runs it.
 //------------------------------------------------------------------------------------------------
 
+#include <stdio.h>
 #include "UIXTestCore.h"
 #include "DirectX/d3dx9.h"
+#include "StandardDef.h"
+#include "Engine.h"
+#include "Rendering.h"
+#include "../../../Pub/LibCode/CodeUtil/Archive.h"
 
 #define		UIXTEST_SCREEN_W		640
 #define		UIXTEST_SCREEN_H		480
@@ -21,6 +26,217 @@
 extern void		UIXTestSetOptions( BOOL bUpdateRefs, BOOL bVerbose, BOOL bList, const char* szOnly, const char* szRefs, const char* szResults, int nPixelTolerance, int nMaxDiffPixels );
 extern void		UIXTestSetIconSheet( int hTexture );
 extern int		UIXTestRunAll( void );
+
+// Load the checked-in ATM compatibility corpus through the production DX9 model
+// loader. The Python corpus check covers file hashes and serialized structure;
+// this exercises decompression, chunk interpretation and engine model creation.
+static int	UIXTestLoadATMCorpus( void )
+{
+struct ATMFixture
+{
+	const char*	szPath;
+	int			nExpectedSubmodels;
+};
+static const ATMFixture	axFixtures[] =
+{
+	{ "Data/ball1.atm", 0 },
+	{ "Data/Samples/caveman1.atm", 0 },
+	{ "Data/Samples/caveman1_skinned.atm", 0 },
+	{ "Data/Samples/Universal/atTractor.atm", 2 },
+	{ "Data/Samples/Universal/LoveFloodlight_T01.atm", 1 },
+	{ "Data/Samples/Universal/peakSchoolTall_T01.atm", 0 },
+};
+int		nFailed = 0;
+int		nLoop;
+
+	EngineInitFromInterface();
+	for ( nLoop = 0; nLoop < (int)( sizeof( axFixtures ) / sizeof( axFixtures[0] ) ); nLoop++ )
+	{
+	int			nHandle = ModelLoad( axFixtures[nLoop].szPath, 0, 1.0f );
+	MODEL_STATS*	pxStats;
+
+		if ( nHandle == NOTFOUND )
+		{
+			printf( "ATM loader: FAILED to load %s\n", axFixtures[nLoop].szPath );
+			nFailed++;
+			continue;
+		}
+
+		pxStats = ModelGetStats( nHandle );
+		if ( ( pxStats == NULL ) ||
+			 ( pxStats->nFileSize <= 0 ) ||
+			 ( pxStats->nNumSubmodels != axFixtures[nLoop].nExpectedSubmodels ) )
+		{
+			printf( "ATM loader: FAILED stats for %s (submodels %d, expected %d)\n",
+					axFixtures[nLoop].szPath, pxStats ? pxStats->nNumSubmodels : -1, axFixtures[nLoop].nExpectedSubmodels );
+			nFailed++;
+		}
+		else
+		{
+			printf( "ATM loader: PASS %s (%d submodels)\n", axFixtures[nLoop].szPath, pxStats->nNumSubmodels );
+		}
+		ModelFree( nHandle );
+	}
+	EngineFree( TRUE );
+	return( nFailed );
+}
+
+static int	UIXTestRejectMalformedATM( void )
+{
+static const char* aszPaths[] =
+{
+	"Data/uix_parser_short.atm",
+	"Data/uix_parser_bad_header.atm",
+	"Data/uix_parser_bad_compression.atm",
+	"Data/uix_parser_oversized_chunk.atm",
+};
+static const unsigned char abShort[] = { 0x3B, 0x92, 2, 0 };
+static const unsigned char abBadHeader[] = { 0x3B, 0x92, 2, 0, 8, 12, 0, 0, 0, 0, 0, 0 };
+static const unsigned char abBadCompression[] = { 0x3B, 0x92, 2, 0, 12, 12, 1, 0, 16, 0, 0, 0, 'b', 'a', 'd', '!' };
+static const unsigned char abOversizedChunk[] = { 0x3B, 0x92, 2, 0, 12, 12, 0, 0, 0, 0, 0, 0, 0x55, 0, 1, 0, 0xFF, 0xFF, 0xFF, 0x7F, 0xFF, 0xFF, 0xFF, 0x7F };
+const unsigned char* apData[] = { abShort, abBadHeader, abBadCompression, abOversizedChunk };
+const size_t anSizes[] = { sizeof( abShort ), sizeof( abBadHeader ), sizeof( abBadCompression ), sizeof( abOversizedChunk ) };
+int nFailed = 0;
+int nLoop;
+
+	for ( nLoop = 0; nLoop < (int)( sizeof( aszPaths ) / sizeof( aszPaths[0] ) ); nLoop++ )
+	{
+	FILE* pFile = fopen( aszPaths[nLoop], "wb" );
+	if ( pFile == NULL )
+	{
+		printf( "ATM malformed-input: FAILED to create %s\n", aszPaths[nLoop] );
+		nFailed++;
+		continue;
+	}
+	fwrite( apData[nLoop], 1, anSizes[nLoop], pFile );
+	fclose( pFile );
+
+	if ( ModelLoad( aszPaths[nLoop], 0, 1.0f ) != NOTFOUND )
+	{
+		printf( "ATM malformed-input: FAILED accepted %s\n", aszPaths[nLoop] );
+		nFailed++;
+	}
+	else
+	{
+		printf( "ATM malformed-input: PASS rejected %s\n", aszPaths[nLoop] );
+	}
+	remove( aszPaths[nLoop] );
+	}
+	return( nFailed );
+}
+
+static int	UIXTestRejectMalformedArchive( void )
+{
+static const char* aszPaths[] = { "Data/uix_parser_short.tua", "Data/uix_parser_truncated_toc.tua" };
+static const char* aszArchivePaths[] = { ".\\Data\\uix_parser_short.tua", ".\\Data\\uix_parser_truncated_toc.tua" };
+static const unsigned char abShort[] = { 'T', 'U', 'A', 0 };
+static const unsigned char abTruncatedTOC[] = { 'T', 'U', 'A', 0, 1, 16, 16, 0, 1, 0, 0, 0, 0, 0, 0, 0 };
+const unsigned char* apData[] = { abShort, abTruncatedTOC };
+const size_t anSizes[] = { sizeof( abShort ), sizeof( abTruncatedTOC ) };
+int nFailed = 0;
+int nLoop;
+	char acLongArchivePath[300];
+
+	for ( nLoop = 0; nLoop < (int)( sizeof( aszPaths ) / sizeof( aszPaths[0] ) ); nLoop++ )
+	{
+	FILE* pFile = fopen( aszPaths[nLoop], "wb" );
+	if ( pFile == NULL )
+	{
+		printf( "Archive malformed-input: FAILED to create %s\n", aszPaths[nLoop] );
+		nFailed++;
+		continue;
+	}
+	fwrite( apData[nLoop], 1, anSizes[nLoop], pFile );
+	fclose( pFile );
+
+	{
+	Archive xArchive;
+		if ( xArchive.MountArchive( aszArchivePaths[nLoop] ) != -1 )
+		{
+			printf( "Archive malformed-input: FAILED accepted %s\n", aszPaths[nLoop] );
+			nFailed++;
+		}
+		else
+		{
+			printf( "Archive malformed-input: PASS rejected %s\n", aszPaths[nLoop] );
+		}
+	}
+	remove( aszPaths[nLoop] );
+	}
+	memset( acLongArchivePath, 'a', sizeof( acLongArchivePath ) - 1 );
+	acLongArchivePath[sizeof( acLongArchivePath ) - 1] = 0;
+	{
+	Archive xArchive;
+		if ( xArchive.MountArchive( acLongArchivePath ) != -1 )
+		{
+			printf( "Archive malformed-input: FAILED accepted oversized path\n" );
+			nFailed++;
+		}
+		else
+		{
+			printf( "Archive malformed-input: PASS rejected oversized path\n" );
+		}
+	}
+	return( nFailed );
+}
+
+static int	UIXTestLoadValidArchive( void )
+{
+static const char* szPath = "Data/uix_parser_valid.tua";
+static const unsigned char abArchive[] =
+{
+	'T', 'U', 'A', 0, 1, 16, 16, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+	38, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 0, 6, 0, 0,
+	'x', '.', 'b', 'i', 'n', 0, 0x44, 0x99, 0xE9, 0x1C
+};
+static const unsigned char abExpected[] = { 't', 'e', 's', 't' };
+int nFailed = 0;
+FILE* pFile = fopen( szPath, "wb" );
+
+	if ( ( pFile == NULL ) || ( fwrite( abArchive, 1, sizeof( abArchive ), pFile ) != sizeof( abArchive ) ) )
+	{
+		if ( pFile ) fclose( pFile );
+		remove( szPath );
+		printf( "Archive compatibility: FAILED to create valid fixture\n" );
+		return( 1 );
+	}
+	fclose( pFile );
+	{
+	Archive xArchive;
+	int nFileSize = 0;
+	int nFileOffset = 0;
+	int nHandle = xArchive.MountArchive( ".\\Data\\uix_parser_valid.tua" );
+	int nArchiveFile = NOTFOUND;
+	unsigned char abRead[sizeof( abExpected )];
+	const char* szFilename = xArchive.GetFileName( 0, &nFileSize, &nFileOffset );
+
+		if ( ( nHandle != 1 ) || ( xArchive.GetNumFiles() != 1 ) || ( szFilename == NULL ) ||
+			 ( strcmp( szFilename, "x.bin" ) != 0 ) || ( nFileSize != sizeof( abExpected ) ) ||
+			 ( nFileOffset != 38 ) )
+		{
+			printf( "Archive compatibility: FAILED to mount valid fixture\n" );
+			nFailed++;
+		}
+		else
+		{
+			nArchiveFile = xArchive.OpenFile( "x.bin" );
+			if ( ( nArchiveFile <= 0 ) ||
+				 ( xArchive.ReadFile( nArchiveFile, abRead, sizeof( abRead ) ) != sizeof( abRead ) ) ||
+				 ( memcmp( abRead, abExpected, sizeof( abExpected ) ) != 0 ) )
+			{
+				printf( "Archive compatibility: FAILED to read valid payload\n" );
+				nFailed++;
+			}
+			else
+			{
+				printf( "Archive compatibility: PASS mounted and read valid fixture\n" );
+			}
+		}
+		if ( nArchiveFile > 0 ) xArchive.CloseFile( nArchiveFile );
+	}
+	remove( szPath );
+	return( nFailed );
+}
 
 //------------------------------------------------------------------------------------------------
 // A 128x128 icon sheet in UIX's layout (6x6 cells of 19 pixels), drawn here so the harness needs no art
@@ -201,7 +417,11 @@ HWND			hWnd;
 		UIXTestSetIconSheet( UIXTestIconSheetHandle( 0 ) );
 	}
 
-	nFailed = UIXTestRunAll();
+	nFailed = UIXTestLoadATMCorpus();
+	nFailed += UIXTestRejectMalformedATM();
+	nFailed += UIXTestRejectMalformedArchive();
+	nFailed += UIXTestLoadValidArchive();
+	nFailed += UIXTestRunAll();
 
 	UIX::Shutdown();
 	UIShutdown();
