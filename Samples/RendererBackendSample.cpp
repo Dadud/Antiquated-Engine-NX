@@ -1,7 +1,11 @@
 #include <SDL3/SDL.h>
+#include <StandardDef.h>
+#include <Rendering.h>
 
 #include "../Pub/LibCode/Renderer/IRendererBackend.h"
 #include "../Pub/LibCode/Renderer/Renderer2DBatch.h"
+#include "../Pub/LibCode/Engine/EngineMesh.h"
+#include "../Pub/LibCode/Engine/Renderer/EngineRendererMesh.h"
 
 #include <cstdio>
 #include <cstddef>
@@ -19,15 +23,6 @@ struct SampleMaterial
 {
 	float lightTransform[16];
 	float tint[4];
-};
-
-struct SampleEngineMeshVertex
-{
-	float position[3];
-	float normal[3];
-	uint32_t color;
-	float uv[2];
-	float tangent[3];
 };
 
 struct SampleEngineBasicConstants
@@ -96,13 +91,51 @@ static bool BindSampleDrawResources(IRendererBackend* renderer, RendererPipeline
 }
 
 static bool BindEngineModelSampleDrawResources(IRendererBackend* renderer, RendererPipelineHandle pipeline,
-	RendererBufferHandle vertexBuffer, RendererBufferHandle indexBuffer, RendererBufferHandle uniformBuffer,
+	EngineRendererMesh* mesh, uint32_t subset, RendererBufferHandle uniformBuffer,
 	const RendererTextureHandle* textures)
 {
-	if (!renderer->SetGraphicsPipeline(pipeline) || !renderer->SetVertexBuffer(vertexBuffer, 0) ||
-		!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) || !renderer->SetUniformBuffer(uniformBuffer)) return false;
+	if (mesh == NULL || !mesh->BindSubset(pipeline, subset) || !renderer->SetUniformBuffer(uniformBuffer)) return false;
 	for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot)
 		if (!renderer->SetTexture(textures[slot], slot, RENDERER_TEXTURE_FILTER_LINEAR, RENDERER_TEXTURE_ADDRESS_WRAP)) return false;
+	return mesh->DrawSubset(subset);
+}
+
+static bool PopulateSampleEngineMesh(EngineMesh* mesh)
+{
+	if (mesh == NULL) return false;
+	mesh->Create(1, 3, 0);
+	unsigned char* data = NULL;
+	if (mesh->LockVertexBuffer(kLock_Normal, &data) != 0 || data == NULL) return false;
+	CUSTOMVERTEX* vertices = reinterpret_cast<CUSTOMVERTEX*>(data);
+	const float positions[3][3] = { { 0.2f, 0.55f, 0.1f }, { 0.85f, -0.5f, 0.1f }, { 0.15f, -0.5f, 0.1f } };
+	const float uvs[3][2] = { { 0.5f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
+	for (uint32_t i = 0; i < 3; ++i)
+	{
+		vertices[i].position.x = positions[i][0];
+		vertices[i].position.y = positions[i][1];
+		vertices[i].position.z = positions[i][2];
+		vertices[i].normal.x = 0.0f;
+		vertices[i].normal.y = 0.0f;
+		vertices[i].normal.z = -1.0f;
+		vertices[i].color = 0xffffffff;
+		vertices[i].tu = uvs[i][0];
+		vertices[i].tv = uvs[i][1];
+		vertices[i].tangent.x = 1.0f;
+		vertices[i].tangent.y = 0.0f;
+		vertices[i].tangent.z = 0.0f;
+	}
+	mesh->UnlockVertexBuffer();
+	data = NULL;
+	if (mesh->LockIndexBuffer(kLock_Normal, &data) != 0 || data == NULL) return false;
+	uint16_t* indices = reinterpret_cast<uint16_t*>(data);
+	indices[0] = 0;
+	indices[1] = 1;
+	indices[2] = 2;
+	mesh->UnlockIndexBuffer();
+	data = NULL;
+	if (mesh->LockAttributeBuffer(kLock_Normal, &data) != 0 || data == NULL) return false;
+	*reinterpret_cast<uint32_t*>(data) = 0;
+	mesh->UnlockAttributeBuffer();
 	return true;
 }
 
@@ -237,11 +270,6 @@ int main(int argc, char** argv)
 		{ { -0.9f, -0.55f, 0.2f }, { 1.0f, 1.0f, 1.0f, 0.45f }, { 0.0f, 1.0f } },
 	};
 	const uint16_t indices[] = { 0, 1, 2, 3, 4, 5 };
-	const SampleEngineMeshVertex engineMeshVertices[] = {
-		{ { 0.2f, 0.55f, 0.1f }, { 0.0f, 0.0f, -1.0f }, 0xffffffff, { 0.5f, 0.0f }, { 1.0f, 0.0f, 0.0f } },
-		{ { 0.85f, -0.5f, 0.1f }, { 0.0f, 0.0f, -1.0f }, 0xffffffff, { 1.0f, 1.0f }, { 1.0f, 0.0f, 0.0f } },
-		{ { 0.15f, -0.5f, 0.1f }, { 0.0f, 0.0f, -1.0f }, 0xffffffff, { 0.0f, 1.0f }, { 1.0f, 0.0f, 0.0f } },
-	};
 	const unsigned char pixels[RENDERER_TEXTURE_SLOT_COUNT][16] = {
 		{ 255, 80, 60, 255,  60, 220, 100, 0, 60, 100, 255, 255, 255, 220, 60, 255 },
 		{ 180, 190, 210, 255, 220, 210, 180, 255, 150, 170, 190, 255, 230, 220, 200, 255 },
@@ -281,8 +309,10 @@ int main(int argc, char** argv)
 	RendererBufferHandle vertexBuffer = {};
 	RendererBufferHandle indexBuffer = {};
 	RendererBufferHandle uniformBuffer = {};
-	RendererBufferHandle engineModelVertexBuffer = {};
 	RendererBufferHandle engineModelUniformBuffer = {};
+	EngineMesh engineMesh;
+	EngineRendererMesh engineRendererMesh;
+	bool engineMeshCreated = false;
 	RendererTextureHandle textures[RENDERER_TEXTURE_SLOT_COUNT] = {};
 	RendererTextureHandle fontAtlasTexture = {};
 	RendererTextureHandle renderTarget = {};
@@ -300,6 +330,11 @@ int main(int argc, char** argv)
 		LoadFile(engineModelShadowVertexShaderPath, &engineModelShadowVertexShader) &&
 		LoadFile(engineModelPixelShaderPath, &engineModelPixelShader) &&
 		LoadFile(engineModelShadowPixelShaderPath, &engineModelShadowPixelShader);
+	if (resourcesReady)
+	{
+		engineMeshCreated = true;
+		resourcesReady = PopulateSampleEngineMesh(&engineMesh);
+	}
 	Renderer2DBatch uiBatch;
 	RendererBufferCreateInfo bufferInfo = {};
 	bufferInfo.ullSizeBytes = sizeof(vertices);
@@ -307,11 +342,6 @@ int main(int argc, char** argv)
 	bufferInfo.ullInitialDataSizeBytes = sizeof(vertices);
 	bufferInfo.pInitialData = vertices;
 	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &vertexBuffer);
-	bufferInfo.ullSizeBytes = sizeof(engineMeshVertices);
-	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_VERTEX;
-	bufferInfo.ullInitialDataSizeBytes = sizeof(engineMeshVertices);
-	bufferInfo.pInitialData = engineMeshVertices;
-	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &engineModelVertexBuffer);
 	bufferInfo.ullSizeBytes = sizeof(indices);
 	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_INDEX | RENDERER_BUFFER_USAGE_DYNAMIC;
 	bufferInfo.ullInitialDataSizeBytes = sizeof(indices);
@@ -349,6 +379,7 @@ int main(int argc, char** argv)
 	bufferInfo.ullInitialDataSizeBytes = sizeof(engineModelConstants);
 	bufferInfo.pInitialData = &engineModelConstants;
 	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &engineModelUniformBuffer);
+	resourcesReady = resourcesReady && engineRendererMesh.Initialise(renderer, &engineMesh);
 	RendererTextureCreateInfo textureInfo = {};
 	textureInfo.ulWidth = 2;
 	textureInfo.ulHeight = 2;
@@ -398,13 +429,8 @@ int main(int argc, char** argv)
 	pipelineInfo.ulPushConstantSizeBytes = 64;
 	pipelineInfo.eCullMode = RENDERER_CULL_NONE;
 	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(pipelineInfo, &pipeline);
-	const RendererVertexAttribute engineModelAttributes[] = {
-		{ 0, static_cast<uint32_t>(offsetof(SampleEngineMeshVertex, position)), RENDERER_VERTEX_FLOAT3, "POSITION", 0 },
-		{ 1, static_cast<uint32_t>(offsetof(SampleEngineMeshVertex, normal)), RENDERER_VERTEX_FLOAT3, "NORMAL", 0 },
-		{ 2, static_cast<uint32_t>(offsetof(SampleEngineMeshVertex, color)), RENDERER_VERTEX_UNORM8X4, "COLOR", 0 },
-		{ 3, static_cast<uint32_t>(offsetof(SampleEngineMeshVertex, uv)), RENDERER_VERTEX_FLOAT2, "TEXCOORD", 0 },
-		{ 4, static_cast<uint32_t>(offsetof(SampleEngineMeshVertex, tangent)), RENDERER_VERTEX_FLOAT3, "TEXCOORD", 1 },
-	};
+	RendererVertexAttribute engineModelAttributes[5] = {};
+	EngineRendererMesh::GetVertexAttributes(engineModelAttributes, 5);
 	RendererGraphicsPipelineCreateInfo engineModelPipelineInfo = {};
 	engineModelPipelineInfo.pVertexShader = engineModelVertexShader.data();
 	engineModelPipelineInfo.ullVertexShaderSizeBytes = engineModelVertexShader.size();
@@ -412,7 +438,7 @@ int main(int argc, char** argv)
 	engineModelPipelineInfo.ullPixelShaderSizeBytes = engineModelPixelShader.size();
 	engineModelPipelineInfo.pVertexAttributes = engineModelAttributes;
 	engineModelPipelineInfo.ulVertexAttributeCount = 5;
-	engineModelPipelineInfo.ulVertexStrideBytes = sizeof(SampleEngineMeshVertex);
+	engineModelPipelineInfo.ulVertexStrideBytes = EngineRendererMesh::GetVertexStrideBytes();
 	engineModelPipelineInfo.eTopology = RENDERER_TOPOLOGY_TRIANGLE_LIST;
 	engineModelPipelineInfo.ulDepthFlags = RENDERER_DEPTH_TEST | RENDERER_DEPTH_WRITE;
 	engineModelPipelineInfo.eCullMode = RENDERER_CULL_NONE;
@@ -469,6 +495,8 @@ int main(int argc, char** argv)
 	{
 		std::fprintf(stderr, "Renderer sample resource setup failed.\n");
 		uiBatch.Shutdown();
+		engineRendererMesh.Shutdown();
+		if (engineMeshCreated) engineMesh.Release();
 		renderer->DestroyGraphicsPipeline(pipeline);
 		renderer->DestroyGraphicsPipeline(alphaPipeline);
 		renderer->DestroyGraphicsPipeline(additivePipeline);
@@ -482,7 +510,6 @@ int main(int argc, char** argv)
 		for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) renderer->DestroyTexture(textures[i]);
 		renderer->DestroyBuffer(uniformBuffer);
 		renderer->DestroyBuffer(engineModelUniformBuffer);
-		renderer->DestroyBuffer(engineModelVertexBuffer);
 		renderer->DestroyBuffer(indexBuffer);
 		renderer->DestroyBuffer(vertexBuffer);
 		renderer->Shutdown();
@@ -554,9 +581,8 @@ int main(int argc, char** argv)
 				!renderer->SetUniformBuffer(uniformBuffer) ||
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
-				!BindEngineModelSampleDrawResources(renderer, engineModelShadowPipeline, engineModelVertexBuffer,
-					indexBuffer, engineModelUniformBuffer, textures) ||
-				!renderer->DrawIndexed(3, 0, 0) ||
+				!BindEngineModelSampleDrawResources(renderer, engineModelShadowPipeline, &engineRendererMesh, 0,
+					engineModelUniformBuffer, textures) ||
 				(hasR32FloatTarget && (!renderer->SetRenderTarget(linearDepthTarget, 1.0f, 1.0f, 1.0f, 1.0f) ||
 					!renderer->SetGraphicsPipeline(linearDepthPipeline) ||
 					!renderer->SetViewport(targetViewport) ||
@@ -593,9 +619,8 @@ int main(int argc, char** argv)
 				!renderer->SetRenderTargetDepthTexture(renderTarget, 5, RENDERER_TEXTURE_FILTER_POINT,
 					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 				!renderer->DrawIndexed(3, 0, 0) ||
-				!BindEngineModelSampleDrawResources(renderer, engineModelPipeline, engineModelVertexBuffer,
-					indexBuffer, engineModelUniformBuffer, textures) ||
-				!renderer->DrawIndexed(3, 0, 0) ||
+				!BindEngineModelSampleDrawResources(renderer, engineModelPipeline, &engineRendererMesh, 0,
+					engineModelUniformBuffer, textures) ||
 				!BindSampleDrawResources(renderer, alphaPipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
 					linearDepthTarget, renderTarget, hasR32FloatTarget, hasStencil, transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
@@ -629,6 +654,8 @@ int main(int argc, char** argv)
 	}
 
 	uiBatch.Shutdown();
+	engineRendererMesh.Shutdown();
+	if (engineMeshCreated) engineMesh.Release();
 	renderer->DestroyGraphicsPipeline(pipeline);
 	renderer->DestroyGraphicsPipeline(alphaPipeline);
 	renderer->DestroyGraphicsPipeline(additivePipeline);
@@ -642,7 +669,6 @@ int main(int argc, char** argv)
 	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) renderer->DestroyTexture(textures[i]);
 	renderer->DestroyBuffer(uniformBuffer);
 	renderer->DestroyBuffer(engineModelUniformBuffer);
-	renderer->DestroyBuffer(engineModelVertexBuffer);
 	renderer->DestroyBuffer(indexBuffer);
 	renderer->DestroyBuffer(vertexBuffer);
 	renderer->Shutdown();

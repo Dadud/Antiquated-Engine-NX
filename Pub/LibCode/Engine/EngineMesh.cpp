@@ -20,6 +20,10 @@
 #endif
 
 #include "StandardDef.h"
+#ifdef ANTIQUE_RENDERER_SAMPLE
+// The cross-backend sample exercises EngineMesh without creating a legacy D3D9 mesh/device.
+#include "../../../Samples/RendererSampleBaseMesh.h"
+#endif
 #include "Interface.h"
 #include "Rendering.h"
 #include "EngineMesh.h"
@@ -133,6 +137,9 @@ void	EngineMesh::UnlockAttributeBuffer()
 
 void	EngineMesh::Create( int nNumFaces, int nNumVertices, int nFlags )
 {
+#ifdef ANTIQUE_RENDERER_SAMPLE
+	mpBaseMesh = new RendererSampleBaseMesh;
+#else
 #ifdef USING_OPENGL
 BaseMeshGL*		pDXBaseMesh = new BaseMeshGL;
 	mpBaseMesh = (BaseMesh*)( pDXBaseMesh );
@@ -144,6 +151,7 @@ BaseMeshDX9*		pDXBaseMesh = new BaseMeshDX9;
 	mpBaseMesh = (BaseMesh*)( pDXBaseMesh );
 #endif
 #endif
+#endif
 
 	mpBaseMesh->Create( nNumFaces, nNumVertices, nFlags );
 }
@@ -153,6 +161,9 @@ EngineMesh*		EngineMesh::CreateCopy()
 BaseMesh*		pNewBaseMesh;
 EngineMesh*		pNewEngineMesh;
 
+#ifdef ANTIQUE_RENDERER_SAMPLE
+	pNewBaseMesh = new RendererSampleBaseMesh;
+#else
 #ifdef USING_OPENGL
 	PANIC_IF( TRUE, "OpenGL EngineMesh::CreateCopy TBI" );
 #else	
@@ -161,6 +172,7 @@ EngineMesh*		pNewEngineMesh;
 #else
 	BaseMeshDX9*		pNewDXBaseMesh = new BaseMeshDX9;
 	pNewBaseMesh = (BaseMesh*)( pNewDXBaseMesh );
+#endif
 #endif
 #endif
 	pNewBaseMesh->Create( mpBaseMesh->GetNumFaces(), mpBaseMesh->GetNumVertices(), 0 );
@@ -201,6 +213,9 @@ EngineMesh*		pNewEngineMesh;
 
 void	EngineMesh::CreateFromPlatformMeshImpl( void* pDXPlatformMesh )
 {
+#ifdef ANTIQUE_RENDERER_SAMPLE
+	mpBaseMesh = new RendererSampleBaseMesh;
+#else
 #ifdef USING_OPENGL
 BaseMeshGL*		pDXBaseMesh = new BaseMeshGL;
 	mpBaseMesh = (BaseMesh*)( pDXBaseMesh );
@@ -210,6 +225,7 @@ BaseMeshGL*		pDXBaseMesh = new BaseMeshGL;
 #else
 BaseMeshDX9*		pDXBaseMesh = new BaseMeshDX9;
 	mpBaseMesh = (BaseMesh*)( pDXBaseMesh );
+#endif
 #endif
 #endif
 

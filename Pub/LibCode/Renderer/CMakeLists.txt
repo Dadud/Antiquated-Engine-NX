@@ -138,10 +138,21 @@ target_include_directories(AntiquatedRendererBackend PUBLIC
 )
 target_link_libraries(AntiquatedRendererBackend PUBLIC SDL3::SDL3)
 
-add_executable(RendererBackendSample ../../../Samples/RendererBackendSample.cpp)
+add_executable(RendererBackendSample
+	../../../Samples/RendererBackendSample.cpp
+	../../../Samples/RendererSampleBaseMesh.cpp
+	../Engine/EngineMesh.cpp
+	../Engine/Renderer/EngineRendererMesh.cpp
+)
 target_link_libraries(RendererBackendSample PRIVATE AntiquatedRendererBackend)
 add_dependencies(RendererBackendSample RendererBackendSampleShaders)
-target_compile_definitions(RendererBackendSample PRIVATE RENDERER_SAMPLE_SHADER_DIR="${RENDERER_SAMPLE_SHADER_DIR}")
+target_compile_definitions(RendererBackendSample PRIVATE ANTIQUE_RENDERER_SAMPLE NOMINMAX
+	RENDERER_SAMPLE_SHADER_DIR="${RENDERER_SAMPLE_SHADER_DIR}")
+target_include_directories(RendererBackendSample PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/../../Include
+	${CMAKE_CURRENT_SOURCE_DIR}/../Engine
+	${CMAKE_CURRENT_SOURCE_DIR}/../../../Samples
+)
 if(ANTIQUE_ENABLE_VULKAN)
 	target_compile_definitions(RendererBackendSample PRIVATE RENDERER_SAMPLE_HAS_VULKAN)
 endif()

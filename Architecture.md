@@ -241,8 +241,7 @@ through the renderer CMake target. `EngineRendererBuildBasicMaterialConstants` p
 transforms, lighting, diffuse/specular colors, and specular power without reading D3D9 state. `EngineRendererBasicMaterialProvider`
 adds diffuse/normal/specular/relief texture bindings at legacy slots 0/2/3/6, tangent-space normal mapping, specular highlights, opt-in 12-step parallax, opaque/alpha/additive pipelines and opaque or alpha-tested depth shadow casters, and delegates Engine texture conversion to
 an injected resolver; it skips unsupported shadow materials and rejects unsupported legacy blend modes. Depth-only pipelines can include a pixel shader with no color output for alpha testing. The renderer
-sample exercises the base shader, normal/specular/relief maps and alpha-tested shadow shader with synthetic vertices that match the Engine mesh layout on Vulkan and DX12, but no
-actual `EngineMesh` has been submitted through it yet. `EngineRendererTextureCache` caches resolver-supplied RGBA8
+sample creates an `EngineMesh` with a sample-only CPU `BaseMesh`, snapshots it through `EngineRendererMesh`, and exercises the base shader, normal/specular/relief maps and alpha-tested shadow shader on Vulkan and DX12. The production `EngineRendererModel` wrapper and legacy `ModelRenderingDX` call path remain unconnected. `EngineRendererTextureCache` caches resolver-supplied RGBA8
 copies by Engine texture handle; the platform-specific source/decoder and texture-lifetime invalidation remain caller
 responsibilities. A transitional `EngineRendererDX9TextureSource` extracts loaded D3D9 textures into RGBA8, but
 requires a live D3D9 device and does not solve SDL3/non-Windows asset loading.
