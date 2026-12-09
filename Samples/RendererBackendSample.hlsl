@@ -18,7 +18,7 @@ struct VertexOutput
 #if defined(RENDERER_VULKAN)
 struct SampleConstants
 {
-	float4x4 transform;
+	row_major float4x4 transform;
 };
 [[vk::push_constant]] SampleConstants sampleConstants;
 [[vk::combinedImageSampler]][[vk::binding(0, 0)]] Texture2D<float4> baseTexture : register(t0);
@@ -37,14 +37,14 @@ struct SampleConstants
 [[vk::combinedImageSampler]][[vk::binding(6, 0)]] SamplerState reliefSampler : register(s6);
 struct SampleMaterial
 {
-	float4x4 lightTransform;
+	row_major float4x4 lightTransform;
 	float4 tint;
 };
 [[vk::binding(7, 0)]] ConstantBuffer<SampleMaterial> sampleMaterial;
 #else
 cbuffer SampleConstants : register(b0)
 {
-	float4x4 transform;
+	row_major float4x4 transform;
 };
 Texture2D<float4> baseTexture : register(t0);
 SamplerState baseSampler : register(s0);
@@ -62,7 +62,7 @@ Texture2D<float4> reliefTexture : register(t6);
 SamplerState reliefSampler : register(s6);
 cbuffer SampleMaterial : register(b1)
 {
-	float4x4 lightTransform;
+	row_major float4x4 lightTransform;
 	float4 tint;
 };
 #endif
@@ -71,17 +71,17 @@ VertexOutput VSMain(VertexInput input)
 {
 	VertexOutput output;
 #if defined(RENDERER_VULKAN)
-	output.position = mul(sampleConstants.transform, float4(input.position, 1.0));
+	output.position = mul(float4(input.position, 1.0), sampleConstants.transform);
 	output.position.y = -output.position.y;
 #else
-	output.position = mul(transform, float4(input.position, 1.0));
+	output.position = mul(float4(input.position, 1.0), transform);
 #endif
 	output.color = input.color;
 	output.uv = input.uv;
 #if defined(RENDERER_VULKAN)
-	output.shadowPosition = mul(sampleMaterial.lightTransform, float4(input.position, 1.0));
+	output.shadowPosition = mul(float4(input.position, 1.0), sampleMaterial.lightTransform);
 #else
-	output.shadowPosition = mul(lightTransform, float4(input.position, 1.0));
+	output.shadowPosition = mul(float4(input.position, 1.0), lightTransform);
 #endif
 	return output;
 }

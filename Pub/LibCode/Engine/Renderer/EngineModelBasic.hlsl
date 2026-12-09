@@ -23,11 +23,11 @@ struct EngineModelVertexOutput
 
 struct EngineModelBasicConstants
 {
-	float4x4 world;
-	float4x4 normalTransform;
-	float4x4 view;
-	float4x4 projection;
-	float4x4 lightViewProjection;
+	row_major float4x4 world;
+	row_major float4x4 normalTransform;
+	row_major float4x4 view;
+	row_major float4x4 projection;
+	row_major float4x4 lightViewProjection;
 	float4 diffuse;
 	float4 ambient;
 	float4 lightDirection;
@@ -73,17 +73,6 @@ cbuffer EngineModelBasicConstantsBuffer : register(b1)
 EngineModelVertexOutput VSMain(EngineModelVertexInput input)
 {
 	EngineModelVertexOutput output;
-#if defined(RENDERER_VULKAN)
-	float4 worldPosition = mul(modelConstants.world, float4(input.position, 1.0));
-	float3 worldNormal = mul((float3x3)modelConstants.normalTransform, input.normal);
-	output.tangent = mul((float3x3)modelConstants.view,
-		mul((float3x3)modelConstants.world, input.tangent));
-	float4 viewPosition = mul(modelConstants.view, worldPosition);
-	output.position = mul(modelConstants.projection, viewPosition);
-	output.viewPosition = viewPosition.xyz;
-	output.normal = normalize(mul((float3x3)modelConstants.view, worldNormal));
-	output.lightDirection = normalize(mul((float3x3)modelConstants.view, -modelConstants.lightDirection.xyz));
-#else
 	float4 worldPosition = mul(float4(input.position, 1.0), modelConstants.world);
 	float3 worldNormal = mul(input.normal, (float3x3)modelConstants.normalTransform);
 	output.tangent = mul(mul(input.tangent, (float3x3)modelConstants.world), (float3x3)modelConstants.view);
@@ -92,15 +81,10 @@ EngineModelVertexOutput VSMain(EngineModelVertexInput input)
 	output.viewPosition = viewPosition.xyz;
 	output.normal = normalize(mul(worldNormal, (float3x3)modelConstants.view));
 	output.lightDirection = normalize(mul(-modelConstants.lightDirection.xyz, (float3x3)modelConstants.view));
-#endif
 #if defined(RENDERER_VULKAN)
 	output.position.y = -output.position.y;
 #endif
-#if defined(RENDERER_VULKAN)
-	output.shadowPosition = mul(modelConstants.lightViewProjection, worldPosition);
-#else
 	output.shadowPosition = mul(worldPosition, modelConstants.lightViewProjection);
-#endif
 	output.color = input.color * modelConstants.diffuse;
 	output.uv = input.uv;
 	return output;
@@ -116,13 +100,8 @@ struct EngineModelShadowVertexOutput
 EngineModelShadowVertexOutput ShadowVS(EngineModelVertexInput input)
 {
 	EngineModelShadowVertexOutput output;
-#if defined(RENDERER_VULKAN)
-	float4 worldPosition = mul(modelConstants.world, float4(input.position, 1.0));
-	output.position = mul(modelConstants.lightViewProjection, worldPosition);
-#else
 	float4 worldPosition = mul(float4(input.position, 1.0), modelConstants.world);
 	output.position = mul(worldPosition, modelConstants.lightViewProjection);
-#endif
 #if defined(RENDERER_VULKAN)
 	output.position.y = -output.position.y;
 #endif
