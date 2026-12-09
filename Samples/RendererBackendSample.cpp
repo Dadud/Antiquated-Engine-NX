@@ -269,6 +269,7 @@ int main(int argc, char** argv)
 	}
 
 	bool running = true;
+	bool surfaceSuspended = false;
 	while (running)
 	{
 		SDL_Event event;
@@ -279,16 +280,35 @@ int main(int argc, char** argv)
 			{
 				running = false;
 			}
-			else if (event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED &&
+			else if (event.type == SDL_EVENT_WINDOW_MINIMIZED && event.window.windowID == SDL_GetWindowID(window))
+			{
+				surfaceSuspended = true;
+			}
+			else if ((event.type == SDL_EVENT_WINDOW_RESTORED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
+				event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED) &&
 				event.window.windowID == SDL_GetWindowID(window))
 			{
 				if (SDL_GetWindowSizeInPixels(window, &width, &height) && width > 0 && height > 0)
 				{
-					renderer->ResizeRenderSurface(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
+					if (!renderer->ResizeRenderSurface(static_cast<uint32_t>(width), static_cast<uint32_t>(height)))
+					{
+						std::fprintf(stderr, "Renderer surface resize failed.\n");
+						running = false;
+					}
+					surfaceSuspended = false;
+				}
+				else
+				{
+					surfaceSuspended = true;
 				}
 			}
 		}
 		if (!running) break;
+		if (surfaceSuspended)
+		{
+			SDL_Delay(16);
+			continue;
+		}
 		if (renderer->BeginRenderFrame(0.035f, 0.055f, 0.085f, 1.0f))
 		{
 			RendererScissorRect targetScissor = { 0, 0, renderTargetInfo.ulWidth, renderTargetInfo.ulHeight };

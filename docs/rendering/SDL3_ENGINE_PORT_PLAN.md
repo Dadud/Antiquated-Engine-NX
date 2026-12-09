@@ -4,7 +4,7 @@
 
 This is a source audit of the `Dev-render` branch, not a claim that SDL3 has been integrated across the engine. SDL3 is currently used only by `Samples/RendererBackendSample.cpp` and the Vulkan backend in `Pub/LibCode/Interface/Vulkan/VulkanDevice.cpp`. Root CMake builds only `Pub/LibCode/Renderer`; the existing Visual Studio solutions and application entry points remain Win32 based. The existing `PlatformWin32.cpp`, `Interface-Win32.cpp`, DX9 renderer, and BASS audio path are still live.
 
-The renderer sample demonstrates SDL3 window creation, event polling, pixel-size resize notification, Vulkan surface creation, and HWND extraction for DX12. That is a useful API spike, but it does not establish ownership or event compatibility for the main application.
+The renderer sample demonstrates SDL3 window creation, event polling, pixel-size resize notification, Vulkan surface creation, and HWND extraction for DX12. It suspends rendering while minimized or without drawable pixels, then re-queries pixel dimensions and resizes on restore, pixel-size, or display-change events. That is a useful API spike, but it does not establish ownership or event compatibility for the main application.
 
 ## Work needed to run the engine on SDL3
 
@@ -71,7 +71,7 @@ The seam now exposes seven independently bound texture slots, including the exis
 
 The SDL3 host, platform services, and legacy renderer bridge are separate workstreams from completing the low-level Vulkan/DX12 renderer seam. Keep them parked until the renderer seam has the resource and pass behavior required by the first consumer. The audit above remains the source of truth for the whole-engine SDL3 port; this section narrows the next renderer work.
 
-### Offscreen color/depth targets (implemented; verification pending)
+### Offscreen color/depth targets (implemented; Vulkan smoke verified, DX12 verification pending)
 
 `RENDERER_CAPABILITY_RENDER_TARGETS` and `RENDERER_CAPABILITY_SAMPLEABLE_DEPTH` are available when the relevant backend paths are initialized. The internal API has paired color/depth and depth-only target creation, matching color and depth-only pipeline modes, target selection, and depth-attachment binding. DX12 implements RGBA8 color targets and typeless R32 depth attachments, explicit depth-write/shader-read transitions, and depth sampling after switching away. Vulkan implements format-compatible paired/depth-only targets, read-only depth layouts for sampling, and render-pass switching that preserves the window image for compositing. Both backends reject feedback from the active target. Destroying a target waits for GPU use and invalidates its handle.
 
@@ -80,25 +80,25 @@ Backend completion criteria:
 - DX12 allocates target RTV/DSV/SRV descriptors without overlapping swapchain or color-texture descriptors, creates sampleable color/depth resources, transitions both attachments between write and shader-read states, and restores the swapchain viewport/scissor and depth attachment when switching back.
 - Vulkan creates format-compatible sampleable color/depth images and framebuffers, transitions target attachments to shader-read layouts when leaving them, and preserves the current window color when returning from an offscreen pass. Its clear, load, and target render passes remain compatible with the existing graphics pipelines.
 - Both backends reject target creation at zero or unsupported dimensions, reject invalid/stale/backend-mismatched handles, clip scissor rectangles to the selected target dimensions, and report the render-target capability only after the path is implemented.
-- The sample now renders an occluder into a depth-only target, switches back to the surface, compares receiver depth against the sampled map, then presents a PCF shadow result. This exercises the target transitions needed by a basic shadow pass. Build and runtime verification are still required.
+- The sample now renders an occluder into a depth-only target, switches back to the surface, compares receiver depth against the sampled map, then presents a PCF shadow result. This exercises the target transitions needed by a basic shadow pass. Vulkan build and software runtime smoke are verified; DX12 build/runtime and cross-backend parity are still required.
 
-### Texture sampling (implemented; verification pending)
+### Texture sampling (implemented; Vulkan smoke verified, DX12 verification pending)
 
 Per-slot sampler state supports point or linear filtering and wrap or clamp addressing. The sample binds the same image with point/clamp in one slot and linear/wrap in another. DX12 uses four prebuilt shader-visible samplers; Vulkan selects from four sampler objects when it snapshots each draw's descriptor set. RGBA8 textures can opt into a requested mip count; a shared CPU box filter builds the chain from level zero on creation and every full-image update, and the sampled image view/SRV exposes the levels. A zero mip count preserves one-level behavior. Mipmap generation is not gamma-correct and compressed formats are not supported. Upload/update and destruction synchronization stay governed by the existing outside-frame resource rules.
 
-### Shadow map sample (implemented; verification pending)
+### Shadow map sample (implemented; Vulkan smoke verified, DX12 verification pending)
 
 The sample uses a first draw with a depth-only pipeline and target to write an offset occluder, then a second draw samples a 3×3 neighborhood and compares light-space receiver depth with a small bias. Shared shader helpers in `Samples/RendererShadowSampling.hlsli` centralize backend clip-to-shadow UV conversion, normalized atlas-region mapping, tile-bounded PCF taps and biased depth comparison. The sample uses the full-target region; cascade/spot atlas layout is not yet fed from Engine state. This is a basic PCF shadow demonstration; it does not provide cascades or the legacy Engine shadow/material integration.
 
 Next renderer additions, before claiming Engine shadow parity:
 
-1. Verify surface-compatible and R32F target creation, pipeline compatibility rejection and scalar sampling on DX12 and Vulkan. The sample now renders a scalar light depth into an R32F target and samples it alongside the depth attachment.
+1. Verify surface-compatible and R32F target creation, pipeline compatibility rejection and scalar sampling on DX12 and Vulkan. The sample now renders a scalar light depth into an R32F target and samples it alongside the depth attachment; the Vulkan path has build/smoke evidence, while DX12 needs its Windows build/runtime check.
 2. Add explicit target-local viewport control for atlas tiles and split-screen passes, alongside the existing scissor API. This is now implemented on both backends; viewports must be non-empty and fit within the active surface or target.
 3. Add reusable light-space transforms, bias, PCF filtering and atlas coordinate mapping to the sample helpers. The current shared helpers now provide clip-to-UV conversion, atlas mapping, tile-bounded PCF taps and biased depth comparison; validate the shader layouts and clip conventions on both backends.
 4. Build the internal Engine adapter only after the replacement mesh/material draw path can submit Engine casters. Keep the shipped `Engine.h` interface and layouts unchanged.
 5. Build and run the renderer sample on both backends before promoting this prototype to a supported renderer path.
 
-Target-region clear is now part of the internal seam. While the matching target is active, both backends clip the requested rectangle to the target and clear its color (if present) and depth attachments without leaving the render pass. The sample exercises this operation on its depth-only shadow target. Surface-compatible and R32F color targets are now selectable, with matching pipeline formats and scalar sampling; the sample checks the advertised R32F capability and falls back to sampling the depth attachment when R32F is unavailable. Both backends require R32F 2D texture and color-attachment support for this capability, which is enough for point sampling. Vulkan checks linear-filter support separately when requested; D3D12 uses its `SHADER_SAMPLE` format flag to distinguish filtered sampling from the documented point-only fallback. Backend build/runtime verification remains pending.
+Target-region clear is now part of the internal seam. While the matching target is active, both backends clip the requested rectangle to the target and clear its color (if present) and depth attachments without leaving the render pass. The sample exercises this operation on its depth-only shadow target. Surface-compatible and R32F color targets are now selectable, with matching pipeline formats and scalar sampling; the sample checks the advertised R32F capability and falls back to sampling the depth attachment when R32F is unavailable. Both backends require R32F 2D texture and color-attachment support for this capability, which is enough for point sampling. Vulkan checks linear-filter support separately when requested; D3D12 uses its `SHADER_SAMPLE` format flag to distinguish filtered sampling from the documented point-only fallback. The Vulkan build and a short Mesa llvmpipe smoke run are verified; DX12 build/runtime and cross-backend parity are pending.
 
 #### Legacy shadow behavior the adapter must preserve
 
