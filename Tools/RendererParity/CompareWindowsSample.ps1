@@ -1,0 +1,106 @@
+param(
+	[string]$Executable = (Join-Path $PSScriptRoot '..\..\build-dx12-win\Pub\LibCode\Renderer\Debug\RendererBackendSample.exe'),
+	[int]$SettleMilliseconds = 1200
+)
+
+$ErrorActionPreference = 'Stop'
+$Executable = (Resolve-Path -LiteralPath $Executable).Path
+Add-Type -AssemblyName System.Drawing
+
+if (-not ('RendererParityNative' -as [type])) {
+	Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class RendererParityNative
+{
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [DllImport("user32.dll", SetLastError=true)] public static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll", SetLastError=true)] public static extern bool ClientToScreen(IntPtr hwnd, ref POINT point);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll", SetLastError=true)] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll", SetLastError=true)] public static extern bool SetCursorPos(int x, int y);
+}
+'@
+}
+
+function Save-BackendCapture([string]$Backend) {
+	$process = Start-Process -FilePath $Executable -ArgumentList $Backend -PassThru -WorkingDirectory ([IO.Path]::GetDirectoryName($Executable))
+	$bitmap = $null
+	try {
+		$deadline = [DateTime]::UtcNow.AddSeconds(30)
+		while ($process.MainWindowHandle -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline) {
+			Start-Sleep -Milliseconds 100
+			$process.Refresh()
+			if ($process.HasExited) { throw "$Backend sample exited before creating its window (code $($process.ExitCode))." }
+		}
+		$handle = $process.MainWindowHandle
+		if ($handle -eq [IntPtr]::Zero) { throw "$Backend sample window did not appear within 30 seconds." }
+		[void][RendererParityNative]::SetWindowPos($handle, [IntPtr]::Zero, 40, 40, 0, 0, 0x0001 -bor 0x0004)
+		[void][RendererParityNative]::SetForegroundWindow($handle)
+		[void][RendererParityNative]::SetCursorPos(0, 0)
+		Start-Sleep -Milliseconds $SettleMilliseconds
+		$rect = New-Object RendererParityNative+RECT
+		if (-not [RendererParityNative]::GetClientRect($handle, [ref]$rect)) { throw "Could not read $Backend client rectangle." }
+		$width = $rect.Right - $rect.Left
+		$height = $rect.Bottom - $rect.Top
+		if ($width -le 0 -or $height -le 0) { throw "$Backend client area is empty ($width x $height)." }
+		$point = New-Object RendererParityNative+POINT
+		$point.X = $rect.Left
+		$point.Y = $rect.Top
+		if (-not [RendererParityNative]::ClientToScreen($handle, [ref]$point)) { throw "Could not locate $Backend client area on screen." }
+		$bitmap = New-Object System.Drawing.Bitmap($width, $height, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+		$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+		try { $graphics.CopyFromScreen($point.X, $point.Y, 0, 0, $bitmap.Size) }
+		finally { $graphics.Dispose() }
+		$path = Join-Path ([IO.Path]::GetTempPath()) "renderer-parity-$Backend.png"
+		$bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+		return $path
+	}
+	finally {
+		if ($bitmap -ne $null) { $bitmap.Dispose() }
+		if (-not $process.HasExited) { $process.Kill(); [void]$process.WaitForExit(5000) }
+		$process.Dispose()
+	}
+}
+
+$dx12Path = Save-BackendCapture 'dx12'
+$vulkanPath = Save-BackendCapture 'vulkan'
+$dx12 = [System.Drawing.Bitmap]::new($dx12Path)
+$vulkan = [System.Drawing.Bitmap]::new($vulkanPath)
+try {
+	if ($dx12.Width -ne $vulkan.Width -or $dx12.Height -ne $vulkan.Height) {
+		throw "Capture dimensions differ: DX12 $($dx12.Width)x$($dx12.Height), Vulkan $($vulkan.Width)x$($vulkan.Height)."
+	}
+	[long]$sum = 0
+	[long]$overOne = 0
+	[long]$overTen = 0
+	$pixelCount = [long]$dx12.Width * $dx12.Height
+	for ($y = 0; $y -lt $dx12.Height; $y++) {
+		for ($x = 0; $x -lt $dx12.Width; $x++) {
+			$a = $dx12.GetPixel($x, $y)
+			$b = $vulkan.GetPixel($x, $y)
+			$dr = [Math]::Abs([int]$a.R - [int]$b.R)
+			$dg = [Math]::Abs([int]$a.G - [int]$b.G)
+			$db = [Math]::Abs([int]$a.B - [int]$b.B)
+			$sum += $dr + $dg + $db
+			$maximum = [Math]::Max($dr, [Math]::Max($dg, $db))
+			if ($maximum -gt 1) { $overOne++ }
+			if ($maximum -gt 10) { $overTen++ }
+		}
+	}
+	[pscustomobject]@{
+		Width = $dx12.Width
+		Height = $dx12.Height
+		Pixels = $pixelCount
+		MeanAbsoluteRGBDifference = [Math]::Round($sum / (3.0 * $pixelCount), 4)
+		PixelsOver1ChannelDifferencePercent = [Math]::Round(100.0 * $overOne / $pixelCount, 4)
+		PixelsOver10ChannelDifferencePercent = [Math]::Round(100.0 * $overTen / $pixelCount, 4)
+		DX12Capture = $dx12Path
+		VulkanCapture = $vulkanPath
+	}
+}
+finally {
+	$dx12.Dispose()
+	$vulkan.Dispose()
+}
