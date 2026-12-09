@@ -262,47 +262,55 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 	}
 
 	D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc = {};
-	D3D12_DESCRIPTOR_RANGE textureRange = {};
-	textureRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-	textureRange.NumDescriptors = 1;
-	textureRange.BaseShaderRegister = 0;
-	textureRange.RegisterSpace = 0;
-	textureRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-	D3D12_ROOT_PARAMETER rootParameters[3] = {};
-	rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-	rootParameters[0].DescriptorTable.NumDescriptorRanges = 1;
-	rootParameters[0].DescriptorTable.pDescriptorRanges = &textureRange;
-	rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-	rootParameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-	rootParameters[1].Descriptor.ShaderRegister = 1;
-	rootParameters[1].Descriptor.RegisterSpace = 0;
-	rootParameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-	rootSignatureDesc.NumParameters = 2;
+	D3D12_DESCRIPTOR_RANGE textureRanges[RENDERER_TEXTURE_SLOT_COUNT] = {};
+	D3D12_ROOT_PARAMETER rootParameters[RENDERER_TEXTURE_SLOT_COUNT + 2] = {};
+	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
+	{
+		textureRanges[i].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+		textureRanges[i].NumDescriptors = 1;
+		textureRanges[i].BaseShaderRegister = i;
+		textureRanges[i].RegisterSpace = 0;
+		textureRanges[i].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+		rootParameters[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+		rootParameters[i].DescriptorTable.NumDescriptorRanges = 1;
+		rootParameters[i].DescriptorTable.pDescriptorRanges = &textureRanges[i];
+		rootParameters[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	}
+	const uint32_t uniformRootParameterIndex = RENDERER_TEXTURE_SLOT_COUNT;
+	rootParameters[uniformRootParameterIndex].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+	rootParameters[uniformRootParameterIndex].Descriptor.ShaderRegister = 1;
+	rootParameters[uniformRootParameterIndex].Descriptor.RegisterSpace = 0;
+	rootParameters[uniformRootParameterIndex].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+	rootSignatureDesc.NumParameters = RENDERER_TEXTURE_SLOT_COUNT + 1;
 	rootSignatureDesc.pParameters = rootParameters;
 	if (createInfo.ulPushConstantSizeBytes > 0)
 	{
-		rootParameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-		rootParameters[2].Constants.ShaderRegister = 0;
-		rootParameters[2].Constants.RegisterSpace = 0;
-		rootParameters[2].Constants.Num32BitValues = createInfo.ulPushConstantSizeBytes / 4;
-		rootParameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-		rootSignatureDesc.NumParameters = 3;
+		const uint32_t pushConstantRootParameterIndex = RENDERER_TEXTURE_SLOT_COUNT + 1;
+		rootParameters[pushConstantRootParameterIndex].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+		rootParameters[pushConstantRootParameterIndex].Constants.ShaderRegister = 0;
+		rootParameters[pushConstantRootParameterIndex].Constants.RegisterSpace = 0;
+		rootParameters[pushConstantRootParameterIndex].Constants.Num32BitValues = createInfo.ulPushConstantSizeBytes / 4;
+		rootParameters[pushConstantRootParameterIndex].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+		rootSignatureDesc.NumParameters = RENDERER_TEXTURE_SLOT_COUNT + 2;
 	}
-	D3D12_STATIC_SAMPLER_DESC sampler = {};
-	sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-	sampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-	sampler.AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-	sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-	sampler.MaxAnisotropy = 1;
-	sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
-	sampler.BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE;
-	sampler.MinLOD = 0.0f;
-	sampler.MaxLOD = D3D12_FLOAT32_MAX;
-	sampler.ShaderRegister = 0;
-	sampler.RegisterSpace = 0;
-	sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-	rootSignatureDesc.NumStaticSamplers = 1;
-	rootSignatureDesc.pStaticSamplers = &sampler;
+	D3D12_STATIC_SAMPLER_DESC samplers[RENDERER_TEXTURE_SLOT_COUNT] = {};
+	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
+	{
+		samplers[i].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+		samplers[i].AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+		samplers[i].AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+		samplers[i].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+		samplers[i].MaxAnisotropy = 1;
+		samplers[i].ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+		samplers[i].BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE;
+		samplers[i].MinLOD = 0.0f;
+		samplers[i].MaxLOD = D3D12_FLOAT32_MAX;
+		samplers[i].ShaderRegister = i;
+		samplers[i].RegisterSpace = 0;
+		samplers[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	}
+	rootSignatureDesc.NumStaticSamplers = RENDERER_TEXTURE_SLOT_COUNT;
+	rootSignatureDesc.pStaticSamplers = samplers;
 	rootSignatureDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 	Microsoft::WRL::ComPtr<ID3DBlob> serializedRootSignature;
 	Microsoft::WRL::ComPtr<ID3DBlob> errorBlob;
@@ -494,7 +502,7 @@ bool DX12Device::SetPushConstants(const void* pData, uint32_t ulSizeBytes)
 {
 	if (!m_frameOpen || m_boundPipeline < 0 || pData == NULL || ulSizeBytes == 0 || (ulSizeBytes & 3) != 0 ||
 		ulSizeBytes != m_pipelines[m_boundPipeline].ulPushConstantSizeBytes) return false;
-	m_commandList->SetGraphicsRoot32BitConstants(2, ulSizeBytes / 4, pData, 0);
+	m_commandList->SetGraphicsRoot32BitConstants(RENDERER_TEXTURE_SLOT_COUNT + 1, ulSizeBytes / 4, pData, 0);
 	return true;
 }
 
@@ -506,7 +514,8 @@ bool DX12Device::SetUniformBuffer(RendererBufferHandle handle)
 	{
 		return false;
 	}
-	m_commandList->SetGraphicsRootConstantBufferView(1, m_buffers[index].pResource->GetGPUVirtualAddress());
+	m_commandList->SetGraphicsRootConstantBufferView(RENDERER_TEXTURE_SLOT_COUNT,
+		m_buffers[index].pResource->GetGPUVirtualAddress());
 	return true;
 }
 
@@ -671,15 +680,15 @@ void DX12Device::DestroyTexture(RendererTextureHandle handle)
 	if (texture.ulGeneration == 0) texture.ulGeneration = 1;
 }
 
-bool DX12Device::SetTexture(RendererTextureHandle handle)
+bool DX12Device::SetTexture(RendererTextureHandle handle, uint32_t ulSlot)
 {
 	const int index = FindTexture(handle);
-	if (!m_frameOpen || m_boundPipeline < 0 || index < 0) return false;
+	if (!m_frameOpen || m_boundPipeline < 0 || index < 0 || ulSlot >= RENDERER_TEXTURE_SLOT_COUNT) return false;
 	ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get() };
 	m_commandList->SetDescriptorHeaps(1, heaps);
 	D3D12_GPU_DESCRIPTOR_HANDLE descriptor = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
 	descriptor.ptr += static_cast<UINT64>(index) * m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-	m_commandList->SetGraphicsRootDescriptorTable(0, descriptor);
+	m_commandList->SetGraphicsRootDescriptorTable(ulSlot, descriptor);
 	return true;
 }
 

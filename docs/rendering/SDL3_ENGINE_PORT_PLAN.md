@@ -77,5 +77,5 @@ Implement an additive renderer implementation in stages: frame lifecycle and res
 
 - No SDL3 implementation of `Platform.h`, no SDL3 event translation for engine input, no SDL3-owned application loop, and no build target for Engine/Interface/GameCommon on SDL3.
 - No old Interface/Engine rendering adapter; the triangle sample proves only the internal seam's basic draw path.
-- The seam now binds one uniform buffer per draw (`b1` on DX12, set 1/binding 0 on Vulkan), limited to 64 KiB; it still lacks dynamic per-frame buffer streaming, configurable/multiple samplers and textures, render targets, compute, and shadows.
+- The seam now binds up to four textures per draw and one uniform buffer (`b1` on DX12, set 4/binding 0 on Vulkan), limited to 64 KiB. Vulkan initialization requires at least five bound descriptor sets for this layout. The seam still lacks dynamic per-frame buffer streaming, configurable samplers, render targets, compute, and shadows.
 - No end-to-end build or runtime evidence from this environment; CMake, DXC, and MSBuild are unavailable here.

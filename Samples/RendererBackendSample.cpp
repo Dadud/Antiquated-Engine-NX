@@ -137,14 +137,16 @@ int main(int argc, char** argv)
 		{ { -0.65f, -0.55f, 0.0f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.0f, 1.0f } },
 	};
 	const uint16_t indices[] = { 0, 1, 2 };
-	const unsigned char pixels[] = {
-		255, 80, 60, 255,  60, 220, 100, 255,
-		60, 100, 255, 255, 255, 220, 60, 255
+	const unsigned char pixels[RENDERER_TEXTURE_SLOT_COUNT][16] = {
+		{ 255, 80, 60, 255,  60, 220, 100, 255, 60, 100, 255, 255, 255, 220, 60, 255 },
+		{ 180, 190, 210, 255, 220, 210, 180, 255, 150, 170, 190, 255, 230, 220, 200, 255 },
+		{ 255, 255, 255, 255, 80, 80, 80, 255, 160, 160, 160, 255, 220, 220, 220, 255 },
+		{ 30, 20, 10, 255, 20, 10, 30, 255, 10, 30, 20, 255, 40, 25, 10, 255 }
 	};
 	RendererBufferHandle vertexBuffer = {};
 	RendererBufferHandle indexBuffer = {};
 	RendererBufferHandle uniformBuffer = {};
-	RendererTextureHandle texture = {};
+	RendererTextureHandle textures[RENDERER_TEXTURE_SLOT_COUNT] = {};
 	RendererPipelineHandle pipeline = {};
 	bool resourcesReady = LoadFile(vertexShaderPath, &vertexShader) && LoadFile(pixelShaderPath, &pixelShader);
 	RendererBufferCreateInfo bufferInfo = {};
@@ -167,9 +169,12 @@ int main(int argc, char** argv)
 	RendererTextureCreateInfo textureInfo = {};
 	textureInfo.ulWidth = 2;
 	textureInfo.ulHeight = 2;
-	textureInfo.ullInitialDataSizeBytes = sizeof(pixels);
-	textureInfo.pInitialData = pixels;
-	resourcesReady = resourcesReady && renderer->CreateTexture(textureInfo, &texture);
+	textureInfo.ullInitialDataSizeBytes = sizeof(pixels[0]);
+	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
+	{
+		textureInfo.pInitialData = pixels[i];
+		resourcesReady = resourcesReady && renderer->CreateTexture(textureInfo, &textures[i]);
+	}
 	const RendererVertexAttribute attributes[] = {
 		{ 0, static_cast<uint32_t>(offsetof(SampleVertex, position)), RENDERER_VERTEX_FLOAT3, "POSITION", 0 },
 		{ 1, static_cast<uint32_t>(offsetof(SampleVertex, color)), RENDERER_VERTEX_FLOAT4, "COLOR", 0 },
@@ -197,7 +202,7 @@ int main(int argc, char** argv)
 	{
 		std::fprintf(stderr, "Renderer sample resource setup failed.\n");
 		renderer->DestroyGraphicsPipeline(pipeline);
-		renderer->DestroyTexture(texture);
+		for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) renderer->DestroyTexture(textures[i]);
 		renderer->DestroyBuffer(uniformBuffer);
 		renderer->DestroyBuffer(indexBuffer);
 		renderer->DestroyBuffer(vertexBuffer);
@@ -231,8 +236,12 @@ int main(int argc, char** argv)
 		if (!running) break;
 		if (renderer->BeginRenderFrame(0.035f, 0.055f, 0.085f, 1.0f))
 		{
-			if (!renderer->SetGraphicsPipeline(pipeline) ||
-				!renderer->SetTexture(texture) ||
+			bool frameReady = renderer->SetGraphicsPipeline(pipeline);
+			for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
+			{
+				frameReady = frameReady && renderer->SetTexture(textures[i], i);
+			}
+			if (!frameReady ||
 				!renderer->SetVertexBuffer(vertexBuffer, 0) ||
 				!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
 				!renderer->SetUniformBuffer(uniformBuffer) ||
@@ -247,7 +256,7 @@ int main(int argc, char** argv)
 	}
 
 	renderer->DestroyGraphicsPipeline(pipeline);
-	renderer->DestroyTexture(texture);
+	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) renderer->DestroyTexture(textures[i]);
 	renderer->DestroyBuffer(uniformBuffer);
 	renderer->DestroyBuffer(indexBuffer);
 	renderer->DestroyBuffer(vertexBuffer);

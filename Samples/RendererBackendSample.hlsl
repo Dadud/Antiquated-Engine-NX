@@ -18,20 +18,32 @@ struct SampleConstants
 	float4x4 transform;
 };
 [[vk::push_constant]] SampleConstants sampleConstants;
-[[vk::combinedImageSampler]][[vk::binding(0, 0)]] Texture2D<float4> sampleTexture : register(t0);
-[[vk::combinedImageSampler]][[vk::binding(0, 0)]] SamplerState sampleSampler : register(s0);
+[[vk::combinedImageSampler]][[vk::binding(0, 0)]] Texture2D<float4> baseTexture : register(t0);
+[[vk::combinedImageSampler]][[vk::binding(0, 0)]] SamplerState baseSampler : register(s0);
+[[vk::combinedImageSampler]][[vk::binding(0, 1)]] Texture2D<float4> detailTexture : register(t1);
+[[vk::combinedImageSampler]][[vk::binding(0, 1)]] SamplerState detailSampler : register(s1);
+[[vk::combinedImageSampler]][[vk::binding(0, 2)]] Texture2D<float4> maskTexture : register(t2);
+[[vk::combinedImageSampler]][[vk::binding(0, 2)]] SamplerState maskSampler : register(s2);
+[[vk::combinedImageSampler]][[vk::binding(0, 3)]] Texture2D<float4> glowTexture : register(t3);
+[[vk::combinedImageSampler]][[vk::binding(0, 3)]] SamplerState glowSampler : register(s3);
 struct SampleMaterial
 {
 	float4 tint;
 };
-[[vk::binding(0, 1)]] ConstantBuffer<SampleMaterial> sampleMaterial;
+[[vk::binding(0, 4)]] ConstantBuffer<SampleMaterial> sampleMaterial;
 #else
 cbuffer SampleConstants : register(b0)
 {
 	float4x4 transform;
 };
-Texture2D<float4> sampleTexture : register(t0);
-SamplerState sampleSampler : register(s0);
+Texture2D<float4> baseTexture : register(t0);
+SamplerState baseSampler : register(s0);
+Texture2D<float4> detailTexture : register(t1);
+SamplerState detailSampler : register(s1);
+Texture2D<float4> maskTexture : register(t2);
+SamplerState maskSampler : register(s2);
+Texture2D<float4> glowTexture : register(t3);
+SamplerState glowSampler : register(s3);
 cbuffer SampleMaterial : register(b1)
 {
 	float4 tint;
@@ -53,9 +65,13 @@ VertexOutput VSMain(VertexInput input)
 
 float4 PSMain(VertexOutput input) : SV_Target0
 {
+	float4 baseColor = baseTexture.Sample(baseSampler, input.uv);
+	float4 detailColor = detailTexture.Sample(detailSampler, input.uv);
+	float mask = maskTexture.Sample(maskSampler, input.uv).r;
+	float4 glowColor = glowTexture.Sample(glowSampler, input.uv);
 #if defined(RENDERER_VULKAN)
-	return input.color * sampleTexture.Sample(sampleSampler, input.uv) * sampleMaterial.tint;
+	return input.color * lerp(baseColor, detailColor, mask) * sampleMaterial.tint + glowColor * 0.1;
 #else
-	return input.color * sampleTexture.Sample(sampleSampler, input.uv) * tint;
+	return input.color * lerp(baseColor, detailColor, mask) * tint + glowColor * 0.1;
 #endif
 }

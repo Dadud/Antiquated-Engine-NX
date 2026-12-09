@@ -40,7 +40,7 @@ public:
 	bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) override;
 	bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) override;
 	void DestroyTexture(RendererTextureHandle handle) override;
-	bool SetTexture(RendererTextureHandle handle) override;
+	bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot) override;
 
 private:
 	static const unsigned int kFrameCount = 2;

@@ -146,6 +146,11 @@ struct RendererTextureHandle
 	RendererBackendType eBackend;
 };
 
+enum
+{
+	RENDERER_TEXTURE_SLOT_COUNT = 4,
+};
+
 // Initial pixels are tightly packed row-major RGBA8 UNORM and copied before return.
 struct RendererTextureCreateInfo
 {
@@ -182,8 +187,8 @@ public:
 	virtual bool UnmapBuffer(RendererBufferHandle handle, bool bWasWritten) = 0;
 	virtual void DestroyBuffer(RendererBufferHandle handle) = 0;
 	// Shader bytes are backend-native: DXIL for DX12, SPIR-V for Vulkan. A sampled
-	// RGBA8 texture maps to t0/s0 on DX12 and set 0/binding 0 on Vulkan. One uniform
-// buffer (up to 64 KiB) maps to b1 on DX12 or set 1/binding 0 on Vulkan. Sampling uses
+	// RGBA8 texture slot N maps to tN/sN on DX12 and set N/binding 0 on Vulkan.
+	// One uniform buffer (up to 64 KiB) maps to b1 on DX12 or set 4/binding 0 on Vulkan. Sampling uses
 	// linear filtering with repeat addressing. Push constants map to b0 or a Vulkan
 	// push-constant range. Pipelines use one color target and the backend depth target.
 	virtual bool CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle) = 0;
@@ -195,7 +200,7 @@ public:
 	virtual bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) = 0;
 	virtual bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) = 0;
 	virtual void DestroyTexture(RendererTextureHandle handle) = 0;
-	virtual bool SetTexture(RendererTextureHandle handle) = 0;
+	virtual bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot) = 0;
 	virtual bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) = 0;
 	virtual bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) = 0;
 };

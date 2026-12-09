@@ -701,8 +701,13 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 		vkDestroyShaderModule(m_device, vertexModule, NULL);
 		return false;
 	}
-	VkDescriptorSetLayout descriptorSetLayouts[] = { m_textureSetLayout, m_uniformSetLayout };
-	layoutInfo.setLayoutCount = 2;
+	VkDescriptorSetLayout descriptorSetLayouts[RENDERER_TEXTURE_SLOT_COUNT + 1] = {};
+	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
+	{
+		descriptorSetLayouts[i] = m_textureSetLayout;
+	}
+	descriptorSetLayouts[RENDERER_TEXTURE_SLOT_COUNT] = m_uniformSetLayout;
+	layoutInfo.setLayoutCount = RENDERER_TEXTURE_SLOT_COUNT + 1;
 	layoutInfo.pSetLayouts = descriptorSetLayouts;
 	VkPushConstantRange pushConstantRange = {};
 	if (createInfo.ulPushConstantSizeBytes > 0)
@@ -850,12 +855,12 @@ bool VulkanDevice::SetPushConstants(const void* pData, uint32_t ulSizeBytes)
 	return true;
 }
 
-bool VulkanDevice::SetTexture(RendererTextureHandle handle)
+bool VulkanDevice::SetTexture(RendererTextureHandle handle, uint32_t ulSlot)
 {
 	const int index = FindTexture(handle);
-	if (!m_frameOpen || m_boundPipeline < 0 || index < 0) return false;
+	if (!m_frameOpen || m_boundPipeline < 0 || index < 0 || ulSlot >= RENDERER_TEXTURE_SLOT_COUNT) return false;
 	vkCmdBindDescriptorSets(m_commandBuffers[m_frameIndex], VK_PIPELINE_BIND_POINT_GRAPHICS,
-		m_pipelines[m_boundPipeline].layout, 0, 1, &m_textures[index].descriptorSet, 0, NULL);
+		m_pipelines[m_boundPipeline].layout, ulSlot, 1, &m_textures[index].descriptorSet, 0, NULL);
 	return true;
 }
 
@@ -869,7 +874,8 @@ bool VulkanDevice::SetUniformBuffer(RendererBufferHandle handle)
 		return false;
 	}
 	vkCmdBindDescriptorSets(m_commandBuffers[m_frameIndex], VK_PIPELINE_BIND_POINT_GRAPHICS,
-		m_pipelines[m_boundPipeline].layout, 1, 1, &m_buffers[index].uniformDescriptorSet, 0, NULL);
+		m_pipelines[m_boundPipeline].layout, RENDERER_TEXTURE_SLOT_COUNT, 1,
+		&m_buffers[index].uniformDescriptorSet, 0, NULL);
 	return true;
 }
 
@@ -1260,11 +1266,15 @@ bool VulkanDevice::SelectPhysicalDevice()
 		if (vkGetPhysicalDeviceSurfaceFormatsKHR(devices[deviceIndex], m_surface, &formatCount, NULL) != VK_SUCCESS || formatCount == 0) continue;
 		if (vkGetPhysicalDeviceSurfacePresentModesKHR(devices[deviceIndex], m_surface, &presentModeCount, NULL) != VK_SUCCESS || presentModeCount == 0) continue;
 
+		VkPhysicalDeviceProperties deviceProperties = {};
+		vkGetPhysicalDeviceProperties(devices[deviceIndex], &deviceProperties);
+		if (deviceProperties.limits.maxBoundDescriptorSets < RENDERER_TEXTURE_SLOT_COUNT + 1) continue;
+
 		m_physicalDevice = devices[deviceIndex];
 		m_graphicsQueueFamily = graphicsFamily;
 		m_presentQueueFamily = presentFamily;
 		m_computeSupported = (queues[graphicsFamily].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
-		vkGetPhysicalDeviceProperties(m_physicalDevice, &m_physicalDeviceProperties);
+		m_physicalDeviceProperties = deviceProperties;
 		vkGetPhysicalDeviceMemoryProperties(m_physicalDevice, &m_memoryProperties);
 		return true;
 	}
