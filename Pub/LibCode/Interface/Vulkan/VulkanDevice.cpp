@@ -390,6 +390,24 @@ bool VulkanDevice::SetScissorRect(const RendererScissorRect& rect)
 	return true;
 }
 
+bool VulkanDevice::SetViewport(const RendererViewport& viewport)
+{
+	if (!m_frameOpen || m_commandBuffers[m_frameIndex] == VK_NULL_HANDLE || viewport.ulWidth == 0 || viewport.ulHeight == 0) return false;
+	const uint32_t targetWidth = m_activeRenderTarget >= 0 ? m_textures[m_activeRenderTarget].width : m_swapChainExtent.width;
+	const uint32_t targetHeight = m_activeRenderTarget >= 0 ? m_textures[m_activeRenderTarget].height : m_swapChainExtent.height;
+	if (viewport.ulX > targetWidth || viewport.ulY > targetHeight ||
+		viewport.ulWidth > targetWidth - viewport.ulX || viewport.ulHeight > targetHeight - viewport.ulY) return false;
+	VkViewport nativeViewport = {};
+	nativeViewport.x = static_cast<float>(viewport.ulX);
+	nativeViewport.y = static_cast<float>(viewport.ulY);
+	nativeViewport.width = static_cast<float>(viewport.ulWidth);
+	nativeViewport.height = static_cast<float>(viewport.ulHeight);
+	nativeViewport.minDepth = 0.0f;
+	nativeViewport.maxDepth = 1.0f;
+	vkCmdSetViewport(m_commandBuffers[m_frameIndex], 0, 1, &nativeViewport);
+	return true;
+}
+
 RendererCapabilities VulkanDevice::GetCapabilities() const
 {
 	RendererCapabilities capabilities = {};

@@ -293,12 +293,15 @@ int main(int argc, char** argv)
 			RendererScissorRect targetScissor = { 0, 0, renderTargetInfo.ulWidth, renderTargetInfo.ulHeight };
 			RendererScissorRect targetClearRegion = { 0, 0, renderTargetInfo.ulWidth / 2, renderTargetInfo.ulHeight };
 			RendererScissorRect surfaceScissor = { 0, 0, static_cast<uint32_t>(width), static_cast<uint32_t>(height) };
+			RendererViewport targetViewport = { 0, 0, renderTargetInfo.ulWidth, renderTargetInfo.ulHeight };
+			RendererViewport surfaceViewport = { 0, 0, static_cast<uint32_t>(width), static_cast<uint32_t>(height) };
 			bool frameReady = renderer->UpdateBuffer(vertexBuffer, 0, vertices, sizeof(vertices)) &&
 				renderer->UpdateBuffer(indexBuffer, 0, indices, sizeof(indices)) &&
 				renderer->UpdateBuffer(uniformBuffer, 0, &material, sizeof(material)) &&
 				renderer->SetGraphicsPipeline(shadowPipeline) &&
 				renderer->SetRenderTarget(renderTarget, 0.015f, 0.02f, 0.03f, 1.0f) &&
 				renderer->ClearRenderTargetRegion(renderTarget, targetClearRegion, 0.015f, 0.02f, 0.03f, 1.0f, 1.0f) &&
+				renderer->SetViewport(targetViewport) &&
 				renderer->SetScissorRect(targetScissor);
 			if (!frameReady ||
 				!renderer->SetVertexBuffer(vertexBuffer, 0) ||
@@ -308,6 +311,7 @@ int main(int argc, char** argv)
 				!renderer->DrawIndexed(3, 3, 0) ||
 				!renderer->SetRenderTarget(linearDepthTarget, 1.0f, 1.0f, 1.0f, 1.0f) ||
 				!renderer->SetGraphicsPipeline(linearDepthPipeline) ||
+				!renderer->SetViewport(targetViewport) ||
 				!renderer->SetScissorRect(targetScissor) ||
 				!renderer->SetVertexBuffer(vertexBuffer, 0) ||
 				!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
@@ -315,6 +319,7 @@ int main(int argc, char** argv)
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
 				!renderer->SetDefaultRenderTarget() ||
+				!renderer->SetViewport(surfaceViewport) ||
 				!renderer->SetScissorRect(surfaceScissor) ||
 				!renderer->SetGraphicsPipeline(pipeline) ||
 				!renderer->SetVertexBuffer(vertexBuffer, 0) ||

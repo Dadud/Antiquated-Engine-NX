@@ -28,6 +28,7 @@ public:
 	bool BeginRenderFrame(float red, float green, float blue, float alpha) override;
 	bool EndRenderFrame() override;
 	bool ResizeRenderSurface(uint32_t width, uint32_t height) override;
+	bool SetViewport(const RendererViewport& viewport) override;
 	bool SetScissorRect(const RendererScissorRect& rect) override;
 	RendererCapabilities GetCapabilities() const override;
 	bool CreateBuffer(const RendererBufferCreateInfo& createInfo, RendererBufferHandle* pHandle) override;

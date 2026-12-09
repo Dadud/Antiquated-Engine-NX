@@ -1445,6 +1445,24 @@ bool DX12Device::SetScissorRect(const RendererScissorRect& rect)
 	return true;
 }
 
+bool DX12Device::SetViewport(const RendererViewport& viewport)
+{
+	if (!m_frameOpen || !m_commandList || viewport.ulWidth == 0 || viewport.ulHeight == 0) return false;
+	const uint32_t targetWidth = m_activeRenderTarget >= 0 ? m_textures[m_activeRenderTarget].ulWidth : m_width;
+	const uint32_t targetHeight = m_activeRenderTarget >= 0 ? m_textures[m_activeRenderTarget].ulHeight : m_height;
+	if (viewport.ulX > targetWidth || viewport.ulY > targetHeight ||
+		viewport.ulWidth > targetWidth - viewport.ulX || viewport.ulHeight > targetHeight - viewport.ulY) return false;
+	D3D12_VIEWPORT nativeViewport = {};
+	nativeViewport.TopLeftX = static_cast<float>(viewport.ulX);
+	nativeViewport.TopLeftY = static_cast<float>(viewport.ulY);
+	nativeViewport.Width = static_cast<float>(viewport.ulWidth);
+	nativeViewport.Height = static_cast<float>(viewport.ulHeight);
+	nativeViewport.MinDepth = 0.0f;
+	nativeViewport.MaxDepth = 1.0f;
+	m_commandList->RSSetViewports(1, &nativeViewport);
+	return true;
+}
+
 ID3D12Device* DX12Device::GetDevice() const
 {
 	return m_device.Get();

@@ -166,6 +166,14 @@ struct RendererScissorRect
 	uint32_t ulHeight;
 };
 
+struct RendererViewport
+{
+	uint32_t ulX;
+	uint32_t ulY;
+	uint32_t ulWidth;
+	uint32_t ulHeight;
+};
+
 enum
 {
 	RENDERER_TEXTURE_SLOT_COUNT = 7,
@@ -224,6 +232,8 @@ public:
 	virtual bool BeginRenderFrame(float red, float green, float blue, float alpha) = 0;
 	virtual bool EndRenderFrame() = 0;
 	virtual bool ResizeRenderSurface(uint32_t width, uint32_t height) = 0;
+	// Sets a target-local viewport. The rectangle must be non-empty and fit inside the active surface or target.
+	virtual bool SetViewport(const RendererViewport& viewport) = 0;
 	// Clips the rectangle to the active render surface or target. Call during an open frame.
 	virtual bool SetScissorRect(const RendererScissorRect& rect) = 0;
 	virtual RendererCapabilities GetCapabilities() const = 0;
