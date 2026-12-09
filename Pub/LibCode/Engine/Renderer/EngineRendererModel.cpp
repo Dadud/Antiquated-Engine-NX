@@ -5,6 +5,18 @@
 
 static_assert(sizeof(EngineRendererBasicMaterialConstants) == 448, "EngineModelBasic.hlsl constant layout changed");
 
+static ModelMaterialData* FindRendererModelMaterial(MODEL_RENDER_DATA* pModelData, int nMaterialId)
+{
+ModelMaterialData* pMaterial;
+
+	if ( pModelData == NULL ) return NULL;
+	for ( pMaterial = pModelData->pMaterialData; pMaterial != NULL; pMaterial = pMaterial->GetNext() )
+	{
+		if ( pMaterial->GetAttrib() == nMaterialId ) return pMaterial;
+	}
+	return NULL;
+}
+
 bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, const ENGINEMATRIX* pWorld,
 	const ENGINEMATRIX* pNormalTransform, const ENGINEMATRIX* pView, const ENGINEMATRIX* pProjection,
 	const ENGINEMATRIX* pLightViewProjection,
@@ -476,7 +488,7 @@ bool EngineRendererModel::Draw(MODEL_RENDER_DATA* pModelData,
 	for (uint32_t subset = 0; subset < m_xMesh.GetSubsetCount(); ++subset)
 	{
 		const uint32_t materialId = m_xMesh.GetSubsetMaterialId(subset);
-		ModelMaterialData* pMaterial = FindMaterial(pModelData, static_cast<int>(materialId));
+		ModelMaterialData* pMaterial = FindRendererModelMaterial(pModelData, static_cast<int>(materialId));
 		RendererPipelineHandle pipeline = {};
 		bool skip = false;
 		if (!pMaterialProvider->ResolvePipeline(pModelData, pMaterial, materialId, bShadowPass, &pipeline, &skip))
