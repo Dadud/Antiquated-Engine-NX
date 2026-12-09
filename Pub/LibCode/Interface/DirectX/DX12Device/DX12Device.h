@@ -42,20 +42,26 @@ public:
 	bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) override;
 	bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) override;
 	bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) override;
+	bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) override;
+	void DestroyTexture(RendererTextureHandle handle) override;
+	bool SetTexture(RendererTextureHandle handle) override;
 
 	ID3D12Device* GetDevice() const;
 	ID3D12GraphicsCommandList* GetCommandList() const;
 
 private:
 	static const unsigned int kFrameCount = 2;
+	static const unsigned int kTextureCount = 128;
 
 	HRESULT CreateRenderTargets();
 	HRESULT WaitForFrame();
 	void ReleaseRenderTargets();
 	void ReleaseBuffers();
 	void ReleasePipelines();
+	void ReleaseTextures();
 	int FindBuffer(RendererBufferHandle handle) const;
 	int FindPipeline(RendererPipelineHandle handle) const;
+	int FindTexture(RendererTextureHandle handle) const;
 
 	struct BufferResource
 	{
@@ -75,6 +81,12 @@ private:
 		D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType;
 		uint32_t ulVertexStrideBytes;
 		uint32_t ulPushConstantSizeBytes;
+		uint32_t ulGeneration;
+	};
+
+	struct TextureResource
+	{
+		Microsoft::WRL::ComPtr<ID3D12Resource> pResource;
 		uint32_t ulGeneration;
 	};
 
@@ -99,6 +111,7 @@ private:
 	Microsoft::WRL::ComPtr<IDXGISwapChain3> m_swapChain;
 	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_rtvHeap;
 	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_dsvHeap;
+	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_srvHeap;
 	Microsoft::WRL::ComPtr<ID3D12CommandAllocator> m_commandAllocator[kFrameCount];
 	Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> m_commandList;
 	Microsoft::WRL::ComPtr<ID3D12Resource> m_renderTargets[kFrameCount];
@@ -106,6 +119,7 @@ private:
 	Microsoft::WRL::ComPtr<ID3D12Fence> m_fence;
 	std::vector<BufferResource> m_buffers;
 	std::vector<PipelineResource> m_pipelines;
+	std::vector<TextureResource> m_textures;
 };
 
 #endif // _WIN32

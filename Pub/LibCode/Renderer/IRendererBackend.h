@@ -131,6 +131,22 @@ struct RendererBufferHandle
 	RendererBackendType eBackend;
 };
 
+struct RendererTextureHandle
+{
+	uint32_t ulIndex;
+	uint32_t ulGeneration;
+	RendererBackendType eBackend;
+};
+
+// Initial pixels are tightly packed row-major RGBA8 UNORM and copied before return.
+struct RendererTextureCreateInfo
+{
+	uint32_t ulWidth;
+	uint32_t ulHeight;
+	uint64_t ullInitialDataSizeBytes;
+	const void* pInitialData;
+};
+
 // Initial data is copied before CreateBuffer returns. Handles are backend-owned and become stale on destroy or shutdown.
 struct RendererBufferCreateInfo
 {
@@ -157,14 +173,19 @@ public:
 	virtual void* MapBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, uint64_t ullSizeBytes) = 0;
 	virtual bool UnmapBuffer(RendererBufferHandle handle, bool bWasWritten) = 0;
 	virtual void DestroyBuffer(RendererBufferHandle handle) = 0;
-	// Shader bytes are backend-native: DXIL for DX12, SPIR-V for Vulkan. This first
-	// pipeline contract has no descriptor bindings, depth target, or blend state.
+	// Shader bytes are backend-native: DXIL for DX12, SPIR-V for Vulkan. A sampled
+	// RGBA8 texture maps to t0/s0 on DX12 and set 0/binding 0 on Vulkan; sampling uses
+	// linear filtering with repeat addressing. Push constants map to b0 or a Vulkan
+	// push-constant range. Pipelines use one color target and the backend depth target.
 	virtual bool CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle) = 0;
 	virtual void DestroyGraphicsPipeline(RendererPipelineHandle handle) = 0;
 	virtual bool SetGraphicsPipeline(RendererPipelineHandle handle) = 0;
 	virtual bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) = 0;
 	virtual bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) = 0;
 	virtual bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) = 0;
+	virtual bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) = 0;
+	virtual void DestroyTexture(RendererTextureHandle handle) = 0;
+	virtual bool SetTexture(RendererTextureHandle handle) = 0;
 	virtual bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) = 0;
 	virtual bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) = 0;
 };

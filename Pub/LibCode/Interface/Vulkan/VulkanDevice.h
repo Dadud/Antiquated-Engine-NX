@@ -37,21 +37,29 @@ public:
 	bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) override;
 	bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) override;
 	bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) override;
+	bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) override;
+	void DestroyTexture(RendererTextureHandle handle) override;
+	bool SetTexture(RendererTextureHandle handle) override;
 
 private:
 	static const unsigned int kFrameCount = 2;
+	static const unsigned int kTextureCount = 128;
 
 	bool SelectPhysicalDevice();
 	bool CreateLogicalDevice();
 	bool CreateSwapChain();
 	bool CreateFrameResources();
+	bool CreateTextureBindingResources();
 	void DestroySwapChain();
 	void DestroyFrameResources();
 	void DestroyBuffers();
 	void DestroyPipelines();
+	void DestroyTextures();
+	void DestroyTextureBindingResources();
 	bool RecreateSwapChain();
 	int FindBuffer(RendererBufferHandle handle) const;
 	int FindPipeline(RendererPipelineHandle handle) const;
+	int FindTexture(RendererTextureHandle handle) const;
 	bool FindMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags requiredFlags,
 		VkMemoryPropertyFlags preferredFlags, uint32_t* pMemoryType, VkMemoryPropertyFlags* pSelectedFlags) const;
 
@@ -75,6 +83,15 @@ private:
 		VkPrimitiveTopology topology;
 		uint32_t vertexStride;
 		uint32_t pushConstantSize;
+		uint32_t generation;
+	};
+
+	struct TextureResource
+	{
+		VkImage image;
+		VkDeviceMemory memory;
+		VkImageView view;
+		VkDescriptorSet descriptorSet;
 		uint32_t generation;
 	};
 
@@ -106,6 +123,9 @@ private:
 	VkExtent2D m_swapChainExtent;
 	VkRenderPass m_renderPass;
 	VkCommandPool m_commandPool;
+	VkDescriptorSetLayout m_textureSetLayout;
+	VkDescriptorPool m_textureDescriptorPool;
+	VkSampler m_textureSampler;
 	std::vector<VkImage> m_swapChainImages;
 	std::vector<VkImageView> m_swapChainImageViews;
 	std::vector<VkImage> m_depthImages;
@@ -119,6 +139,7 @@ private:
 	VkFence m_inFlight[kFrameCount];
 	std::vector<BufferResource> m_buffers;
 	std::vector<PipelineResource> m_pipelines;
+	std::vector<TextureResource> m_textures;
 	VkPhysicalDeviceProperties m_physicalDeviceProperties;
 	VkPhysicalDeviceMemoryProperties m_memoryProperties;
 };
