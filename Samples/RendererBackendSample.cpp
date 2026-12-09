@@ -1,4 +1,4 @@
-#include <SDL3/SDL.h>
+#include <windows.h>
 #include <StandardDef.h>
 #include <Rendering.h>
 
@@ -6,14 +6,65 @@
 #include "../Pub/LibCode/Renderer/Renderer2DBatch.h"
 #include "../Pub/LibCode/Engine/EngineMesh.h"
 #include "../Pub/LibCode/Engine/Renderer/EngineRendererModel.h"
-#include "../Pub/LibCode/Engine/Renderer/EngineRendererSDL3ImageDecoder.h"
 #include "RendererSampleATMModel.h"
+#include "RendererSampleWICImageDecoder.h"
 
 #include <cstdio>
 #include <cstddef>
 #include <cmath>
 #include <cstring>
 #include <vector>
+
+static bool LoadFile(const char* pPath, std::vector<unsigned char>* pBytes);
+
+static const char* kRendererSampleWindowClassName = "AntiquatedEngineRendererSampleWindow";
+
+static LRESULT CALLBACK RendererSampleWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+{
+	if (message == WM_CLOSE)
+	{
+		DestroyWindow(window);
+		return 0;
+	}
+	if (message == WM_DESTROY)
+	{
+		PostQuitMessage(0);
+		return 0;
+	}
+	return DefWindowProcA(window, message, wParam, lParam);
+}
+
+static HWND RendererSampleCreateWindow(const char* title)
+{
+	const HINSTANCE instance = GetModuleHandleA(NULL);
+	WNDCLASSEXA windowClass = {};
+	windowClass.cbSize = sizeof(windowClass);
+	windowClass.lpfnWndProc = RendererSampleWindowProc;
+	windowClass.hInstance = instance;
+	windowClass.hCursor = LoadCursor(NULL, IDC_ARROW);
+	windowClass.lpszClassName = kRendererSampleWindowClassName;
+	if (RegisterClassExA(&windowClass) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return NULL;
+	const DWORD style = WS_OVERLAPPEDWINDOW;
+	RECT rect = { 0, 0, 960, 540 };
+	if (!AdjustWindowRect(&rect, style, FALSE)) return NULL;
+	HWND window = CreateWindowExA(0, kRendererSampleWindowClassName, title, style, CW_USEDEFAULT, CW_USEDEFAULT,
+		rect.right - rect.left, rect.bottom - rect.top, NULL, NULL, instance, NULL);
+	if (window == NULL) return NULL;
+	ShowWindow(window, SW_SHOW);
+	UpdateWindow(window);
+	return window;
+}
+
+static void RendererSampleDestroyWindow(HWND window)
+{
+	if (window != NULL) DestroyWindow(window);
+	UnregisterClassA(kRendererSampleWindowClassName, GetModuleHandleA(NULL));
+}
+
+static bool RendererSampleReadImageFile(void*, const char* filename, std::vector<unsigned char>* fileData)
+{
+	return LoadFile(filename, fileData);
+}
 
 static void SetATMReferenceCamera(ENGINEMATRIX* pView, ENGINEMATRIX* pProjection, float aspect)
 {
@@ -331,63 +382,38 @@ int main(int argc, char** argv)
 		}
 	}
 
-	if (backendType == RENDERER_BACKEND_DX12)
-	{
-#if !defined(_WIN32)
-		std::fprintf(stderr, "DX12 is only available on Windows.\n");
-		return 2;
-#endif
-	}
-	if (!SDL_Init(SDL_INIT_VIDEO))
-	{
-		std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
-		return 1;
-	}
-	SDL_WindowFlags windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-	if (backendType == RENDERER_BACKEND_VULKAN) windowFlags |= SDL_WINDOW_VULKAN;
+	SetProcessDPIAware();
 	const char* windowTitle = blendTest ? "Antiquated Engine Renderer - blend-test" :
 		(atmReferenceTest ? "Antiquated Engine Renderer - atm-textured" : "Antiquated Engine Renderer");
-	SDL_Window* window = SDL_CreateWindow(windowTitle, 960, 540, windowFlags);
+	HWND window = RendererSampleCreateWindow(windowTitle);
 	if (window == NULL)
 	{
-		std::fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
-		SDL_Quit();
+		std::fprintf(stderr, "CreateWindowEx failed (Win32 error %lu).\n", GetLastError());
 		return 1;
 	}
-	int width = 0;
-	int height = 0;
-	if (!SDL_GetWindowSizeInPixels(window, &width, &height) || width <= 0 || height <= 0)
+	RECT clientRect = {};
+	if (!GetClientRect(window, &clientRect) || clientRect.right <= 0 || clientRect.bottom <= 0)
 	{
-		std::fprintf(stderr, "SDL_GetWindowSizeInPixels failed: %s\n", SDL_GetError());
-		SDL_DestroyWindow(window);
-		SDL_Quit();
+		std::fprintf(stderr, "GetClientRect failed (Win32 error %lu).\n", GetLastError());
+		RendererSampleDestroyWindow(window);
 		return 1;
 	}
+	int width = clientRect.right - clientRect.left;
+	int height = clientRect.bottom - clientRect.top;
 
 	RendererDeviceCreateInfo createInfo = {};
+	createInfo.eNativeWindowType = RENDERER_NATIVE_WINDOW_WIN32_HWND;
+	createInfo.pNativeWindow = window;
+	createInfo.pNativeDisplay = GetModuleHandleA(NULL);
 	createInfo.ulWidth = static_cast<uint32_t>(width);
 	createInfo.ulHeight = static_cast<uint32_t>(height);
-	if (backendType == RENDERER_BACKEND_VULKAN)
-	{
-		createInfo.eNativeWindowType = RENDERER_NATIVE_WINDOW_SDL3;
-		createInfo.pNativeWindow = window;
-	}
-#if defined(_WIN32)
-	else
-	{
-		createInfo.eNativeWindowType = RENDERER_NATIVE_WINDOW_WIN32_HWND;
-		SDL_PropertiesID properties = SDL_GetWindowProperties(window);
-		createInfo.pNativeWindow = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
-	}
-#endif
 	IRendererBackend* renderer = RendererBackendCreate(backendType);
 	if (renderer == NULL || createInfo.eNativeWindowType == RENDERER_NATIVE_WINDOW_NONE ||
 		createInfo.pNativeWindow == NULL || !renderer->Initialise(createInfo))
 	{
-		std::fprintf(stderr, "Renderer initialization failed: %s\n", SDL_GetError());
+		std::fprintf(stderr, "Renderer initialization failed (Win32 error %lu).\n", GetLastError());
 		RendererBackendDestroy(renderer);
-		SDL_DestroyWindow(window);
-		SDL_Quit();
+		RendererSampleDestroyWindow(window);
 		return 1;
 	}
 	const RendererCapabilities rendererCapabilities = renderer->GetCapabilities();
@@ -482,7 +508,7 @@ int main(int argc, char** argv)
 	MODEL_RENDER_DATA atmModelData = {};
 	ModelMaterialData atmMaterials[4];
 	EngineRendererBasicMaterialProvider engineMaterialProvider;
-	EngineRendererSDL3ImageDecoder engineImageDecoder;
+	RendererSampleWICImageDecoder engineImageDecoder;
 	EngineRendererATMTextureSource engineATMTextureSource;
 	RendererSampleTextureSource engineTextureSource;
 	EngineRendererTextureCache engineTextureCache;
@@ -496,8 +522,7 @@ int main(int argc, char** argv)
 	float engineLightColor[4] = { 0.75f, 0.75f, 0.75f, 1.0f };
 	bool engineMeshCreated = false;
 	bool atmMeshCreated = false;
-	void* pATMFileData = NULL;
-	size_t atmFileSize = 0;
+	std::vector<unsigned char> atmFileData;
 	RendererTextureHandle textures[RENDERER_TEXTURE_SLOT_COUNT] = {};
 	RendererTextureHandle fontAtlasTexture = {};
 	RendererTextureHandle renderTarget = {};
@@ -533,25 +558,30 @@ int main(int argc, char** argv)
 		const MATERIAL_COLOUR sampleSpecular = { 0.25f, 0.25f, 0.25f, 1.0f };
 		engineMaterial.SetColour(ModelMaterialData::SPECULAR, &sampleSpecular);
 #ifdef RENDERER_SAMPLE_TEXTURE_ATM_PATH
-		pATMFileData = SDL_LoadFile(RENDERER_SAMPLE_TEXTURE_ATM_PATH, &atmFileSize);
-		resourcesReady = pATMFileData != NULL && RendererSampleLoadEmbeddedATMTexture(
-			static_cast<const unsigned char*>(pATMFileData), atmFileSize, &engineMaterial);
-		SDL_free(pATMFileData);
-		pATMFileData = NULL;
+		resourcesReady = LoadFile(RENDERER_SAMPLE_TEXTURE_ATM_PATH, &atmFileData) && RendererSampleLoadEmbeddedATMTexture(
+			atmFileData.data(), atmFileData.size(), &engineMaterial);
+		atmFileData.clear();
 #endif
 		engineModelData.pMaterialData = &engineMaterial;
 	}
 	if (resourcesReady)
 	{
-		pATMFileData = SDL_LoadFile(atmModelPath, &atmFileSize);
-		resourcesReady = pATMFileData != NULL && RendererSampleLoadStaticATMModel(
-			static_cast<const unsigned char*>(pATMFileData), atmFileSize, &atmEngineMesh, &atmModelData, atmMaterials, 4);
+		resourcesReady = LoadFile(atmModelPath, &atmFileData) && RendererSampleLoadStaticATMModel(
+			atmFileData.data(), atmFileData.size(), &atmEngineMesh, &atmModelData, atmMaterials, 4);
 		if ( !resourcesReady ) std::fprintf(stderr, "Sample ATM load failed: %s\n", atmModelPath);
-		SDL_free(pATMFileData);
-		pATMFileData = NULL;
+		atmFileData.clear();
 		atmMeshCreated = resourcesReady;
 	}
 	engineIdentity._11 = engineIdentity._22 = engineIdentity._33 = engineIdentity._44 = 1.0f;
+	if (atmReferenceTest)
+	{
+		// BasicEngine's static-model path leaves fixed-function lighting disabled; match its full-bright texture pass.
+		engineAmbient[0] = engineAmbient[1] = engineAmbient[2] = 1.0f;
+		engineLightDirection[0] = -1.0f;
+		engineLightDirection[1] = 1.0f;
+		engineLightDirection[2] = -0.1f;
+		engineLightColor[0] = engineLightColor[1] = engineLightColor[2] = 0.0f;
+	}
 	ENGINEMATRIX engineLightViewProjection = {};
 	engineLightViewProjection._11 = engineLightViewProjection._22 = engineLightViewProjection._33 =
 		engineLightViewProjection._44 = 1.0f;
@@ -599,6 +629,7 @@ int main(int argc, char** argv)
 	}
 	atmMaterialContext.bEnableRelief = false;
 	Renderer2DBatch uiBatch;
+	engineImageDecoder.SetFileReadCallback(RendererSampleReadImageFile, NULL);
 	RendererBufferCreateInfo bufferInfo = {};
 	bufferInfo.ullSizeBytes = sizeof(vertices);
 	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_VERTEX | RENDERER_BUFFER_USAGE_DYNAMIC;
@@ -749,8 +780,7 @@ int main(int argc, char** argv)
 		renderer->DestroyBuffer(vertexBuffer);
 		renderer->Shutdown();
 		RendererBackendDestroy(renderer);
-		SDL_DestroyWindow(window);
-		SDL_Quit();
+		RendererSampleDestroyWindow(window);
 		return 1;
 	}
 
@@ -758,41 +788,40 @@ int main(int argc, char** argv)
 	bool surfaceSuspended = false;
 	while (running)
 	{
-		SDL_Event event;
-		while (SDL_PollEvent(&event))
+		MSG message = {};
+		while (PeekMessageA(&message, NULL, 0, 0, PM_REMOVE))
 		{
-			if (event.type == SDL_EVENT_QUIT ||
-				(event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == SDL_GetWindowID(window)))
+			if (message.message == WM_QUIT) running = false;
+			TranslateMessage(&message);
+			DispatchMessageA(&message);
+		}
+		if (!running) break;
+		RECT currentClientRect = {};
+		if (IsIconic(window) || !GetClientRect(window, &currentClientRect) ||
+			currentClientRect.right <= 0 || currentClientRect.bottom <= 0)
+		{
+			surfaceSuspended = true;
+		}
+		else
+		{
+			const int newWidth = currentClientRect.right - currentClientRect.left;
+			const int newHeight = currentClientRect.bottom - currentClientRect.top;
+			if (newWidth != width || newHeight != height)
 			{
-				running = false;
-			}
-			else if (event.type == SDL_EVENT_WINDOW_MINIMIZED && event.window.windowID == SDL_GetWindowID(window))
-			{
-				surfaceSuspended = true;
-			}
-			else if ((event.type == SDL_EVENT_WINDOW_RESTORED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
-				event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED) &&
-				event.window.windowID == SDL_GetWindowID(window))
-			{
-				if (SDL_GetWindowSizeInPixels(window, &width, &height) && width > 0 && height > 0)
+				if (!renderer->ResizeRenderSurface(static_cast<uint32_t>(newWidth), static_cast<uint32_t>(newHeight)))
 				{
-					if (!renderer->ResizeRenderSurface(static_cast<uint32_t>(width), static_cast<uint32_t>(height)))
-					{
-						std::fprintf(stderr, "Renderer surface resize failed.\n");
-						running = false;
-					}
-					surfaceSuspended = false;
+					std::fprintf(stderr, "Renderer surface resize failed.\n");
+					running = false;
 				}
-				else
-				{
-					surfaceSuspended = true;
-				}
+				width = newWidth;
+				height = newHeight;
 			}
+			surfaceSuspended = false;
 		}
 		if (!running) break;
 		if (surfaceSuspended)
 		{
-			SDL_Delay(16);
+			Sleep(16);
 			continue;
 		}
 		if (atmReferenceTest)
@@ -894,7 +923,7 @@ int main(int argc, char** argv)
 				running = false;
 			}
 		}
-		SDL_Delay(1);
+		Sleep(1);
 	}
 
 	uiBatch.Shutdown();
@@ -918,7 +947,6 @@ int main(int argc, char** argv)
 	renderer->DestroyBuffer(vertexBuffer);
 	renderer->Shutdown();
 	RendererBackendDestroy(renderer);
-	SDL_DestroyWindow(window);
-	SDL_Quit();
+	RendererSampleDestroyWindow(window);
 	return 0;
 }

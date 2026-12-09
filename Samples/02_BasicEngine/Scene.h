@@ -2,6 +2,8 @@
 #define BASICENGINE_SAMPLE_SCENE_H
 
 
+extern bool gbRendererParityMode;
+
 
 extern void		SceneInitialise( void );
 

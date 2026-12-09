@@ -3,8 +3,10 @@
 
 #if defined(ENABLE_VULKAN_RENDERER)
 
-#include <SDL3/SDL.h>
-#include <SDL3/SDL_vulkan.h>
+#ifndef VK_USE_PLATFORM_WIN32_KHR
+#define VK_USE_PLATFORM_WIN32_KHR
+#endif
+#include <windows.h>
 #include <vulkan/vulkan.h>
 
 #include <vector>
@@ -138,7 +140,8 @@ private:
 		bool depthOnly;
 	};
 
-	SDL_Window* m_pWindow;
+	HWND m_hWindow;
+	HINSTANCE m_hInstance;
 	uint32_t m_width;
 	uint32_t m_height;
 	unsigned int m_frameIndex;

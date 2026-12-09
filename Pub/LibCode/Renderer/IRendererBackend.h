@@ -24,7 +24,6 @@ enum RendererCapabilityFlag
 enum RendererNativeWindowType
 {
 	RENDERER_NATIVE_WINDOW_NONE = 0,
-	RENDERER_NATIVE_WINDOW_SDL3 = 1,
 	RENDERER_NATIVE_WINDOW_WIN32_HWND = 2,
 };
 
@@ -334,7 +333,7 @@ public:
 };
 
 // Returns a new backend instance when that backend was compiled for the target.
-// pNativeWindow's type must match eNativeWindowType (SDL_Window* or Win32 HWND).
+// pNativeWindow must be a Win32 HWND for the Windows renderer backends. Vulkan also reads pNativeDisplay as HINSTANCE.
 IRendererBackend* RendererBackendCreate(RendererBackendType eBackend);
 void RendererBackendDestroy(IRendererBackend* pBackend);
 

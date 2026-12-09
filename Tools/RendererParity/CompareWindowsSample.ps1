@@ -2,6 +2,8 @@ param(
 	[string]$Executable = (Join-Path $PSScriptRoot '..\..\build-dx12-win\Pub\LibCode\Renderer\Debug\RendererBackendSample.exe'),
 	[int]$SettleMilliseconds = 1200,
 	[ValidateSet('default', 'atm-v1', 'atm-textured', 'atm-multimaterial')][string]$ModelVariant = 'default'
+	,[switch]$CompareDX9
+	,[string]$DX9Executable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,7 +41,7 @@ function Save-BackendCapture([string]$Backend) {
 		}
 		$handle = $process.MainWindowHandle
 		if ($handle -eq [IntPtr]::Zero) { throw "$Backend sample window did not appear within 30 seconds." }
-		[void][RendererParityNative]::SetWindowPos($handle, [IntPtr]::Zero, 40, 40, 0, 0, 0x0001 -bor 0x0004)
+		[void][RendererParityNative]::SetWindowPos($handle, [IntPtr]::new(-1), 40, 40, 0, 0, 0x0001 -bor 0x0040)
 		[void][RendererParityNative]::SetForegroundWindow($handle)
 		[void][RendererParityNative]::SetCursorPos(0, 0)
 		Start-Sleep -Milliseconds $SettleMilliseconds
@@ -57,6 +59,47 @@ function Save-BackendCapture([string]$Backend) {
 		try { $graphics.CopyFromScreen($point.X, $point.Y, 0, 0, $bitmap.Size) }
 		finally { $graphics.Dispose() }
 		$path = Join-Path ([IO.Path]::GetTempPath()) "renderer-parity-$Backend-$ModelVariant.png"
+		$bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+		return $path
+	}
+	finally {
+		if ($bitmap -ne $null) { $bitmap.Dispose() }
+		if (-not $process.HasExited) { $process.Kill(); [void]$process.WaitForExit(5000) }
+		$process.Dispose()
+	}
+}
+
+function Save-DX9Capture {
+	$legacyExecutable = (Resolve-Path -LiteralPath $DX9Executable).Path
+	$process = Start-Process -FilePath $legacyExecutable -ArgumentList '-parity' -PassThru -WorkingDirectory ([IO.Path]::GetDirectoryName($legacyExecutable))
+	$bitmap = $null
+	try {
+		$deadline = [DateTime]::UtcNow.AddSeconds(30)
+		while ($process.MainWindowHandle -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline) {
+			Start-Sleep -Milliseconds 100
+			$process.Refresh()
+			if ($process.HasExited) { throw "DX9 sample exited before creating its window (code $($process.ExitCode))." }
+		}
+		$handle = $process.MainWindowHandle
+		if ($handle -eq [IntPtr]::Zero) { throw 'DX9 sample window did not appear within 30 seconds.' }
+		[void][RendererParityNative]::SetWindowPos($handle, [IntPtr]::new(-1), 40, 40, 0, 0, 0x0001 -bor 0x0040)
+		[void][RendererParityNative]::SetForegroundWindow($handle)
+		[void][RendererParityNative]::SetCursorPos(0, 0)
+		Start-Sleep -Milliseconds $SettleMilliseconds
+		$rect = New-Object RendererParityNative+RECT
+		if (-not [RendererParityNative]::GetClientRect($handle, [ref]$rect)) { throw 'Could not read DX9 client rectangle.' }
+		$width = $rect.Right - $rect.Left
+		$height = $rect.Bottom - $rect.Top
+		if ($width -le 0 -or $height -le 0) { throw "DX9 client area is empty ($width x $height)." }
+		$point = New-Object RendererParityNative+POINT
+		$point.X = $rect.Left
+		$point.Y = $rect.Top
+		if (-not [RendererParityNative]::ClientToScreen($handle, [ref]$point)) { throw 'Could not locate DX9 client area on screen.' }
+		$bitmap = New-Object System.Drawing.Bitmap($width, $height, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+		$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+		try { $graphics.CopyFromScreen($point.X, $point.Y, 0, 0, $bitmap.Size) }
+		finally { $graphics.Dispose() }
+		$path = Join-Path ([IO.Path]::GetTempPath()) 'renderer-parity-dx9.png'
 		$bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
 		return $path
 	}
@@ -106,4 +149,47 @@ try {
 finally {
 	$dx12.Dispose()
 	$vulkan.Dispose()
+}
+
+if ($CompareDX9) {
+	$dx9Path = Save-DX9Capture
+	$dx9 = [System.Drawing.Bitmap]::new($dx9Path)
+	$dx12 = [System.Drawing.Bitmap]::new($dx12Path)
+	try {
+		if ($dx12.Width -ne $dx9.Width -or $dx12.Height -ne $dx9.Height) {
+			throw "Capture dimensions differ: DX12 $($dx12.Width)x$($dx12.Height), DX9 $($dx9.Width)x$($dx9.Height)."
+		}
+		[long]$sum = 0
+		[long]$overOne = 0
+		[long]$overTen = 0
+		$pixelCount = [long]$dx12.Width * $dx12.Height
+		for ($y = 0; $y -lt $dx12.Height; $y++) {
+			for ($x = 0; $x -lt $dx12.Width; $x++) {
+				$a = $dx12.GetPixel($x, $y)
+				$b = $dx9.GetPixel($x, $y)
+				$dr = [Math]::Abs([int]$a.R - [int]$b.R)
+				$dg = [Math]::Abs([int]$a.G - [int]$b.G)
+				$db = [Math]::Abs([int]$a.B - [int]$b.B)
+				$sum += $dr + $dg + $db
+				$maximum = [Math]::Max($dr, [Math]::Max($dg, $db))
+				if ($maximum -gt 1) { $overOne++ }
+				if ($maximum -gt 10) { $overTen++ }
+			}
+		}
+		[pscustomobject]@{
+			Comparison = 'DX12 versus DX9'
+			Width = $dx12.Width
+			Height = $dx12.Height
+			Pixels = $pixelCount
+			MeanAbsoluteRGBDifference = [Math]::Round($sum / (3.0 * $pixelCount), 4)
+			PixelsOver1ChannelDifferencePercent = [Math]::Round(100.0 * $overOne / $pixelCount, 4)
+			PixelsOver10ChannelDifferencePercent = [Math]::Round(100.0 * $overTen / $pixelCount, 4)
+			DX12Capture = $dx12Path
+			DX9Capture = $dx9Path
+		}
+	}
+	finally {
+		$dx12.Dispose()
+		$dx9.Dispose()
+	}
 }

@@ -1,12 +1,10 @@
-option(ANTIQUE_ENABLE_VULKAN "Build the SDL3 Vulkan renderer backend" ON)
-if(WIN32)
-	option(ANTIQUE_ENABLE_DX12 "Build the Win32 Direct3D 12 renderer backend" ON)
-else()
-	option(ANTIQUE_ENABLE_DX12 "Build the Win32 Direct3D 12 renderer backend" OFF)
+if(NOT WIN32)
+	message(FATAL_ERROR "The renderer prototype currently uses the engine's Win32 window host and requires Windows.")
 endif()
 
-find_package(SDL3 CONFIG REQUIRED)
-find_package(SDL3_image CONFIG REQUIRED)
+option(ANTIQUE_ENABLE_VULKAN "Build the Win32 Vulkan renderer backend" ON)
+option(ANTIQUE_ENABLE_DX12 "Build the Win32 Direct3D 12 renderer backend" ON)
+
 find_package(ZLIB REQUIRED)
 find_program(DXC_EXECUTABLE NAMES dxc REQUIRED)
 
@@ -121,7 +119,8 @@ if(ANTIQUE_ENABLE_VULKAN)
 	target_sources(AntiquatedRendererBackend PRIVATE
 		../Interface/Vulkan/VulkanDevice.cpp
 	)
-	target_compile_definitions(AntiquatedRendererBackend PUBLIC ENABLE_VULKAN_RENDERER)
+	target_compile_definitions(AntiquatedRendererBackend PUBLIC ENABLE_VULKAN_RENDERER VK_USE_PLATFORM_WIN32_KHR
+		WIN32_LEAN_AND_MEAN NOMINMAX)
 	target_link_libraries(AntiquatedRendererBackend PUBLIC Vulkan::Vulkan)
 endif()
 
@@ -138,8 +137,6 @@ target_compile_features(AntiquatedRendererBackend PUBLIC cxx_std_14)
 target_include_directories(AntiquatedRendererBackend PUBLIC
 	${CMAKE_CURRENT_SOURCE_DIR}
 )
-target_link_libraries(AntiquatedRendererBackend PUBLIC SDL3::SDL3)
-
 add_executable(RendererBackendSample
 	../../../Samples/RendererBackendSample.cpp
 	../../../Samples/RendererSampleATMModel.cpp
@@ -148,12 +145,12 @@ add_executable(RendererBackendSample
 	../Engine/EngineMesh.cpp
 	../Engine/Renderer/EngineRendererMesh.cpp
 	../Engine/Renderer/EngineRendererModel.cpp
-	../Engine/Renderer/EngineRendererSDL3ImageDecoder.cpp
+	../../../Samples/RendererSampleWICImageDecoder.cpp
 )
-target_link_libraries(RendererBackendSample PRIVATE AntiquatedRendererBackend SDL3_image::SDL3_image ZLIB::ZLIB)
+target_link_libraries(RendererBackendSample PRIVATE AntiquatedRendererBackend ZLIB::ZLIB windowscodecs ole32 user32 gdi32)
 add_dependencies(RendererBackendSample RendererBackendSampleShaders)
 target_compile_definitions(RendererBackendSample PRIVATE ANTIQUE_RENDERER_SAMPLE NOMINMAX
-	ENGINE_RENDERER_USE_SDL3_IMAGE RENDERER_SAMPLE_SHADER_DIR="${RENDERER_SAMPLE_SHADER_DIR}"
+	WIN32_LEAN_AND_MEAN RENDERER_SAMPLE_SHADER_DIR="${RENDERER_SAMPLE_SHADER_DIR}"
 	RENDERER_SAMPLE_TEXTURE_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/Samples/caveman1.atm"
 	RENDERER_SAMPLE_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Tools/TreeSpriteGen/Exe/Data/TreeModel1.atm"
 	RENDERER_SAMPLE_TEXTURED_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/Samples/caveman1.atm"

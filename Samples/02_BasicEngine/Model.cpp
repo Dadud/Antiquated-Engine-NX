@@ -8,6 +8,7 @@
 #include "../../Pub/LibCode/Engine/ModelMaterialData.h"
 
 #include "Model.h"
+#include "Scene.h"
 
 
 
@@ -53,8 +54,8 @@ void	Model::Render( void )
 VECT	xPos = { 0.0f, 0.0f, 0.0f };
 VECT	xRot = { 0.0f, 0.0f, 0.0f };
 
-	// Lets set an anim going too for fun
-	ModelSetAnimationNext( m_ModelHandle, ANIM_WALK, 0, NULL, 0 );
+	// Lets set an anim going too for fun, except in the static parity capture.
+	if ( !gbRendererParityMode ) ModelSetAnimationNext( m_ModelHandle, ANIM_WALK, 0, NULL, 0 );
 
 	ModelRender( m_ModelHandle, &xPos, &xRot, 0 );
 

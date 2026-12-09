@@ -55,8 +55,8 @@ public:
 		uint32_t* pulWidth, uint32_t* pulHeight, std::vector<unsigned char>* pPixels);
 };
 
-// Implemented by the SDL3 application or another asset layer. When pEncodedData is NULL, resolve szFilename
-// through the application's normal filesystem/archive rules. Successful output is tightly packed RGBA8.
+// Implemented by the application asset layer. When pEncodedData is NULL, resolve szFilename through the
+// application's normal filesystem/archive rules. Successful output is tightly packed RGBA8.
 class EngineRendererImageDecoder
 {
 public:

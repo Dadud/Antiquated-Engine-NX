@@ -2,55 +2,8 @@
   "name": "antiquated-engine",
   "version-string": "0.1.0",
   "dependencies": [
-    {
-      "name": "sdl3",
-      "default-features": false,
-      "features": [
-        "vulkan",
-        {
-          "name": "ibus",
-          "platform": "linux"
-        },
-        {
-          "name": "udev",
-          "platform": "linux"
-        },
-        {
-          "name": "wayland",
-          "platform": "linux"
-        },
-        {
-          "name": "x11",
-          "platform": "linux"
-        }
-      ]
-    },
-    {
-      "name": "sdl3-image",
-      "default-features": false,
-      "features": [
-        "jpeg",
-        "png"
-      ]
-    },
     "zlib",
-    {
-      "name": "vulkan-loader",
-      "features": [
-        {
-          "name": "wayland",
-          "platform": "linux"
-        },
-        {
-          "name": "xcb",
-          "platform": "linux"
-        },
-        {
-          "name": "xlib",
-          "platform": "linux"
-        }
-      ]
-    },
+    "vulkan-loader",
     "directx-dxc"
   ]
 }

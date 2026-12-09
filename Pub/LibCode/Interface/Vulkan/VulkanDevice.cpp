@@ -9,7 +9,8 @@
 #include <limits>
 
 VulkanDevice::VulkanDevice()
-	: m_pWindow(NULL)
+	: m_hWindow(NULL)
+	, m_hInstance(NULL)
 	, m_width(0)
 	, m_height(0)
 	, m_frameIndex(0)
@@ -79,26 +80,20 @@ RendererBackendType VulkanDevice::GetBackendType() const
 bool VulkanDevice::Initialise(const RendererDeviceCreateInfo& createInfo)
 {
 	Shutdown();
-	if (createInfo.eNativeWindowType != RENDERER_NATIVE_WINDOW_SDL3)
+	if (createInfo.eNativeWindowType != RENDERER_NATIVE_WINDOW_WIN32_HWND)
 	{
 		return false;
 	}
-	m_pWindow = static_cast<SDL_Window*>(createInfo.pNativeWindow);
+	m_hWindow = static_cast<HWND>(createInfo.pNativeWindow);
+	m_hInstance = createInfo.pNativeDisplay != NULL ? static_cast<HINSTANCE>(createInfo.pNativeDisplay) : GetModuleHandle(NULL);
 	m_width = createInfo.ulWidth;
 	m_height = createInfo.ulHeight;
-	if (m_pWindow == NULL || m_width == 0 || m_height == 0)
+	if (m_hWindow == NULL || m_hInstance == NULL || m_width == 0 || m_height == 0)
 	{
 		Shutdown();
 		return false;
 	}
-
-	uint32_t extensionCount = 0;
-	const char* const* extensions = SDL_Vulkan_GetInstanceExtensions(&extensionCount);
-	if (extensions == NULL || extensionCount == 0)
-	{
-		Shutdown();
-		return false;
-	}
+	const char* extensions[] = { VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME };
 
 	VkApplicationInfo applicationInfo = {};
 	applicationInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
@@ -111,7 +106,7 @@ bool VulkanDevice::Initialise(const RendererDeviceCreateInfo& createInfo)
 	VkInstanceCreateInfo instanceInfo = {};
 	instanceInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
 	instanceInfo.pApplicationInfo = &applicationInfo;
-	instanceInfo.enabledExtensionCount = extensionCount;
+	instanceInfo.enabledExtensionCount = static_cast<uint32_t>(sizeof(extensions) / sizeof(extensions[0]));
 	instanceInfo.ppEnabledExtensionNames = extensions;
 	if (vkCreateInstance(&instanceInfo, NULL, &m_instance) != VK_SUCCESS)
 	{
@@ -119,7 +114,11 @@ bool VulkanDevice::Initialise(const RendererDeviceCreateInfo& createInfo)
 		return false;
 	}
 
-	if (!SDL_Vulkan_CreateSurface(m_pWindow, m_instance, NULL, &m_surface) ||
+	VkWin32SurfaceCreateInfoKHR surfaceInfo = {};
+	surfaceInfo.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
+	surfaceInfo.hinstance = m_hInstance;
+	surfaceInfo.hwnd = m_hWindow;
+	if (vkCreateWin32SurfaceKHR(m_instance, &surfaceInfo, NULL, &m_surface) != VK_SUCCESS ||
 		!SelectPhysicalDevice() ||
 		!CreateLogicalDevice())
 	{
@@ -185,7 +184,8 @@ void VulkanDevice::Shutdown()
 		vkDestroyInstance(m_instance, NULL);
 		m_instance = VK_NULL_HANDLE;
 	}
-	m_pWindow = NULL;
+	m_hWindow = NULL;
+	m_hInstance = NULL;
 	m_width = 0;
 	m_height = 0;
 	m_frameIndex = 0;
@@ -2330,14 +2330,11 @@ bool VulkanDevice::CreateSwapChain()
 	VkExtent2D extent = surfaceCapabilities.currentExtent;
 	if (extent.width == UINT32_MAX)
 	{
-		int pixelWidth = 0;
-		int pixelHeight = 0;
-		SDL_GetWindowSizeInPixels(m_pWindow, &pixelWidth, &pixelHeight);
-		if (pixelWidth <= 0 || pixelHeight <= 0) return false;
+		if (m_width == 0 || m_height == 0) return false;
 		extent.width = std::max(surfaceCapabilities.minImageExtent.width,
-			std::min(surfaceCapabilities.maxImageExtent.width, static_cast<uint32_t>(pixelWidth)));
+			std::min(surfaceCapabilities.maxImageExtent.width, m_width));
 		extent.height = std::max(surfaceCapabilities.minImageExtent.height,
-			std::min(surfaceCapabilities.maxImageExtent.height, static_cast<uint32_t>(pixelHeight)));
+			std::min(surfaceCapabilities.maxImageExtent.height, m_height));
 	}
 	if (extent.width == 0 || extent.height == 0) return false;
 	uint32_t imageCount = surfaceCapabilities.minImageCount + 1;

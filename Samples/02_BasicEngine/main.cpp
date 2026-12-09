@@ -25,6 +25,10 @@
 #include "OSD.h"
 #include "Scene.h"
 
+#include <string.h>
+
+bool gbRendererParityMode = false;
+
 //-----------------------------------------------------------------------------------------------------------------------
 
 
@@ -148,10 +152,9 @@ void	MainUpdate( uint32 ulUpdateTime )
 	EngineUpdate( TRUE );
 	ModelRenderingUpdate(ulUpdateTime);
 
-	// New frame - clear the back buffer
-	InterfaceNewFrame( 0x80808080 );
-
-	MainDrawBackground();
+	// New frame - use a matching clear color and hide sample UI for image comparison.
+	InterfaceNewFrame( gbRendererParityMode ? 0xFF090E16 : 0x80808080 );
+	if ( !gbRendererParityMode ) MainDrawBackground();
 
 	// Signal start of rendering pass
 	InterfaceBeginRender();
@@ -159,9 +162,9 @@ void	MainUpdate( uint32 ulUpdateTime )
 	SceneUpdate();
 
 	// Draw stuff here
-	InterfaceText( 0, 10, 10, "Basic Engine Sample", 0xFFFFFFFF, 1 );
+	if ( !gbRendererParityMode ) InterfaceText( 0, 10, 10, "Basic Engine Sample", 0xFFFFFFFF, 1 );
 
-	OSDRender();
+	if ( !gbRendererParityMode ) OSDRender();
 
 	// Flush the Interface renderer
 	InterfaceDraw();
@@ -195,6 +198,7 @@ void	MainShutdown( void )
 INT WINAPI WinMain( HINSTANCE hInst, HINSTANCE, LPSTR lpCmdLine, INT )
 {
 //	ghInstance = hInst;
+	gbRendererParityMode = lpCmdLine != NULL && strstr( lpCmdLine, "-parity" ) != NULL;
 
 	MainInitialise();
 
