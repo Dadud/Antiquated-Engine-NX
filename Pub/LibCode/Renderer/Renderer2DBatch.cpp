@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <cstddef>
-#include <limits>
 
 Renderer2DBatch::Renderer2DBatch()
 	: m_renderer(NULL)
@@ -12,9 +11,12 @@ Renderer2DBatch::Renderer2DBatch()
 	, m_opaquePipeline()
 	, m_alphaPipeline()
 	, m_additivePipeline()
+	, m_opaqueLinePipeline()
+	, m_alphaLinePipeline()
+	, m_additiveLinePipeline()
 	, m_width(0)
 	, m_height(0)
-	, m_maxQuadCount(0)
+	, m_maxPrimitiveCount(0)
 	, m_batchOpen(false)
 {
 }
@@ -25,19 +27,18 @@ Renderer2DBatch::~Renderer2DBatch()
 }
 
 bool Renderer2DBatch::Initialise(IRendererBackend* renderer, const void* vertexShader, uint64_t vertexShaderSizeBytes,
-	const void* pixelShader, uint64_t pixelShaderSizeBytes, uint32_t maxQuadCount)
+	const void* pixelShader, uint64_t pixelShaderSizeBytes, uint32_t maxPrimitiveCount)
 {
 	if (m_renderer != NULL || renderer == NULL || vertexShader == NULL || vertexShaderSizeBytes == 0 ||
-		pixelShader == NULL || pixelShaderSizeBytes == 0 || maxQuadCount == 0 || maxQuadCount > 16384 ||
-		maxQuadCount > std::numeric_limits<uint32_t>::max() / 6) return false;
+		pixelShader == NULL || pixelShaderSizeBytes == 0 || maxPrimitiveCount == 0 || maxPrimitiveCount > 16384) return false;
 
 	m_renderer = renderer;
-	m_maxQuadCount = maxQuadCount;
-	m_vertices.reserve(static_cast<size_t>(maxQuadCount) * 4);
-	m_drawItems.reserve(maxQuadCount);
-	const uint64_t vertexBufferSize = static_cast<uint64_t>(maxQuadCount) * 4 * sizeof(Vertex);
-	std::vector<uint16_t> indices(static_cast<size_t>(maxQuadCount) * 6);
-	for (uint32_t quad = 0; quad < maxQuadCount; ++quad)
+	m_maxPrimitiveCount = maxPrimitiveCount;
+	m_vertices.reserve(static_cast<size_t>(maxPrimitiveCount) * 4);
+	m_drawItems.reserve(maxPrimitiveCount);
+	const uint64_t vertexBufferSize = static_cast<uint64_t>(maxPrimitiveCount) * 4 * sizeof(Vertex);
+	std::vector<uint16_t> indices(static_cast<size_t>(maxPrimitiveCount) * 6);
+	for (uint32_t quad = 0; quad < maxPrimitiveCount; ++quad)
 	{
 		const uint16_t vertex = static_cast<uint16_t>(quad * 4);
 		const size_t index = static_cast<size_t>(quad) * 6;
@@ -75,11 +76,17 @@ bool Renderer2DBatch::Initialise(IRendererBackend* renderer, const void* vertexS
 	textureInfo.pInitialData = whitePixel;
 	if (!m_renderer->CreateTexture(textureInfo, &m_whiteTexture) ||
 		!CreatePipeline(vertexShader, vertexShaderSizeBytes, pixelShader, pixelShaderSizeBytes,
-			RENDERER_BLEND_OPAQUE, &m_opaquePipeline) ||
+			RENDERER_BLEND_OPAQUE, RENDERER_TOPOLOGY_TRIANGLE_LIST, &m_opaquePipeline) ||
 		!CreatePipeline(vertexShader, vertexShaderSizeBytes, pixelShader, pixelShaderSizeBytes,
-			RENDERER_BLEND_ALPHA, &m_alphaPipeline) ||
+			RENDERER_BLEND_ALPHA, RENDERER_TOPOLOGY_TRIANGLE_LIST, &m_alphaPipeline) ||
 		!CreatePipeline(vertexShader, vertexShaderSizeBytes, pixelShader, pixelShaderSizeBytes,
-			RENDERER_BLEND_ADDITIVE, &m_additivePipeline))
+			RENDERER_BLEND_ADDITIVE, RENDERER_TOPOLOGY_TRIANGLE_LIST, &m_additivePipeline) ||
+		!CreatePipeline(vertexShader, vertexShaderSizeBytes, pixelShader, pixelShaderSizeBytes,
+			RENDERER_BLEND_OPAQUE, RENDERER_TOPOLOGY_LINE_LIST, &m_opaqueLinePipeline) ||
+		!CreatePipeline(vertexShader, vertexShaderSizeBytes, pixelShader, pixelShaderSizeBytes,
+			RENDERER_BLEND_ALPHA, RENDERER_TOPOLOGY_LINE_LIST, &m_alphaLinePipeline) ||
+		!CreatePipeline(vertexShader, vertexShaderSizeBytes, pixelShader, pixelShaderSizeBytes,
+			RENDERER_BLEND_ADDITIVE, RENDERER_TOPOLOGY_LINE_LIST, &m_additiveLinePipeline))
 	{
 		Shutdown();
 		return false;
@@ -95,6 +102,9 @@ void Renderer2DBatch::Shutdown()
 		m_renderer->DestroyGraphicsPipeline(m_additivePipeline);
 		m_renderer->DestroyGraphicsPipeline(m_alphaPipeline);
 		m_renderer->DestroyGraphicsPipeline(m_opaquePipeline);
+		m_renderer->DestroyGraphicsPipeline(m_additiveLinePipeline);
+		m_renderer->DestroyGraphicsPipeline(m_alphaLinePipeline);
+		m_renderer->DestroyGraphicsPipeline(m_opaqueLinePipeline);
 		m_renderer->DestroyTexture(m_whiteTexture);
 		m_renderer->DestroyBuffer(m_indexBuffer);
 		m_renderer->DestroyBuffer(m_vertexBuffer);
@@ -102,7 +112,7 @@ void Renderer2DBatch::Shutdown()
 	m_drawItems.clear();
 	m_vertices.clear();
 	m_renderer = NULL;
-	m_maxQuadCount = 0;
+	m_maxPrimitiveCount = 0;
 	m_width = 0;
 	m_height = 0;
 }
@@ -122,13 +132,10 @@ bool Renderer2DBatch::Begin(uint32_t width, uint32_t height, const RendererSciss
 bool Renderer2DBatch::AddQuad(float x, float y, float width, float height, uint32_t rgba,
 	float u0, float v0, float u1, float v1, RendererTextureHandle texture, RendererBlendMode blendMode)
 {
-	if (!m_batchOpen || m_drawItems.size() >= m_maxQuadCount || width <= 0.0f || height <= 0.0f ||
+	if (width <= 0.0f || height <= 0.0f ||
 		!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(width) || !std::isfinite(height) ||
 		!std::isfinite(x + width) || !std::isfinite(y + height) ||
-		!std::isfinite(u0) || !std::isfinite(v0) || !std::isfinite(u1) || !std::isfinite(v1) ||
-		static_cast<uint32_t>(blendMode) > RENDERER_BLEND_ADDITIVE ||
-		(texture.eBackend != RENDERER_BACKEND_NONE && texture.eBackend != m_renderer->GetBackendType())) return false;
-	if (texture.eBackend == RENDERER_BACKEND_NONE) texture = m_whiteTexture;
+		!std::isfinite(u0) || !std::isfinite(v0) || !std::isfinite(u1) || !std::isfinite(v1)) return false;
 
 	Vertex vertices[4] = {};
 	const float positions[4][2] = {
@@ -146,10 +153,64 @@ bool Renderer2DBatch::AddQuad(float x, float y, float width, float height, uint3
 		vertices[i].u = texCoords[i][0];
 		vertices[i].v = texCoords[i][1];
 	}
-	m_vertices.insert(m_vertices.end(), vertices, vertices + 4);
+	return AppendPrimitive(vertices, 4, texture, blendMode, RENDERER_TOPOLOGY_TRIANGLE_LIST, true);
+}
+
+bool Renderer2DBatch::AddTriangle(float x1, float y1, uint32_t rgba1, float x2, float y2, uint32_t rgba2,
+	float x3, float y3, uint32_t rgba3, RendererBlendMode blendMode)
+{
+	if (!std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(x2) || !std::isfinite(y2) ||
+		!std::isfinite(x3) || !std::isfinite(y3)) return false;
+	Vertex vertices[3] = {};
+	const float positions[3][2] = { { x1, y1 }, { x2, y2 }, { x3, y3 } };
+	const uint32_t colors[3] = { rgba1, rgba2, rgba3 };
+	for (uint32_t i = 0; i < 3; ++i)
+	{
+		vertices[i].x = positions[i][0];
+		vertices[i].y = positions[i][1];
+		vertices[i].color[0] = static_cast<uint8_t>((colors[i] >> 24) & 0xff);
+		vertices[i].color[1] = static_cast<uint8_t>((colors[i] >> 16) & 0xff);
+		vertices[i].color[2] = static_cast<uint8_t>((colors[i] >> 8) & 0xff);
+		vertices[i].color[3] = static_cast<uint8_t>(colors[i] & 0xff);
+	}
+	return AppendPrimitive(vertices, 3, RendererTextureHandle(), blendMode, RENDERER_TOPOLOGY_TRIANGLE_LIST, false);
+}
+
+bool Renderer2DBatch::AddLine(float x1, float y1, uint32_t rgba1, float x2, float y2, uint32_t rgba2,
+	RendererBlendMode blendMode)
+{
+	if (!std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(x2) || !std::isfinite(y2)) return false;
+	Vertex vertices[2] = {};
+	const float positions[2][2] = { { x1, y1 }, { x2, y2 } };
+	const uint32_t colors[2] = { rgba1, rgba2 };
+	for (uint32_t i = 0; i < 2; ++i)
+	{
+		vertices[i].x = positions[i][0];
+		vertices[i].y = positions[i][1];
+		vertices[i].color[0] = static_cast<uint8_t>((colors[i] >> 24) & 0xff);
+		vertices[i].color[1] = static_cast<uint8_t>((colors[i] >> 16) & 0xff);
+		vertices[i].color[2] = static_cast<uint8_t>((colors[i] >> 8) & 0xff);
+		vertices[i].color[3] = static_cast<uint8_t>(colors[i] & 0xff);
+	}
+	return AppendPrimitive(vertices, 2, RendererTextureHandle(), blendMode, RENDERER_TOPOLOGY_LINE_LIST, false);
+}
+
+bool Renderer2DBatch::AppendPrimitive(const Vertex* vertices, uint32_t vertexCount, RendererTextureHandle texture,
+	RendererBlendMode blendMode, RendererPrimitiveTopology topology, bool indexed)
+{
+	if (!m_batchOpen || m_drawItems.size() >= m_maxPrimitiveCount || m_vertices.size() >
+		static_cast<size_t>(m_maxPrimitiveCount) * 4 - vertexCount ||
+		static_cast<uint32_t>(blendMode) > RENDERER_BLEND_ADDITIVE ||
+		(texture.eBackend != RENDERER_BACKEND_NONE && texture.eBackend != m_renderer->GetBackendType())) return false;
+	if (texture.eBackend == RENDERER_BACKEND_NONE) texture = m_whiteTexture;
 	DrawItem item = {};
 	item.texture = texture;
 	item.blendMode = blendMode;
+	item.topology = topology;
+	item.firstVertex = static_cast<uint32_t>(m_vertices.size());
+	item.vertexCount = vertexCount;
+	item.indexed = indexed;
+	m_vertices.insert(m_vertices.end(), vertices, vertices + vertexCount);
 	m_drawItems.push_back(item);
 	return true;
 }
@@ -175,16 +236,21 @@ bool Renderer2DBatch::Flush()
 			const DrawItem& nextItem = m_drawItems[endQuad];
 			if (nextItem.texture.ulIndex != firstItem.texture.ulIndex ||
 				nextItem.texture.ulGeneration != firstItem.texture.ulGeneration ||
-				nextItem.texture.eBackend != firstItem.texture.eBackend || nextItem.blendMode != firstItem.blendMode) break;
+				nextItem.texture.eBackend != firstItem.texture.eBackend || nextItem.blendMode != firstItem.blendMode ||
+				nextItem.topology != firstItem.topology || nextItem.indexed != firstItem.indexed) break;
 			++endQuad;
 		}
-		if (!m_renderer->SetGraphicsPipeline(GetPipeline(firstItem.blendMode)) ||
+		if (!m_renderer->SetGraphicsPipeline(GetPipeline(firstItem.blendMode, firstItem.topology)) ||
 			!m_renderer->SetVertexBuffer(m_vertexBuffer, 0) ||
-			!m_renderer->SetIndexBuffer(m_indexBuffer, RENDERER_INDEX_UINT16, 0) ||
 			!m_renderer->SetTexture(firstItem.texture, 0, RENDERER_TEXTURE_FILTER_LINEAR,
 				RENDERER_TEXTURE_ADDRESS_CLAMP) ||
-			!m_renderer->SetPushConstants(projection, sizeof(projection)) ||
-			!m_renderer->DrawIndexed((endQuad - firstQuad) * 6, 0, static_cast<int32_t>(firstQuad * 4))) return false;
+			!m_renderer->SetPushConstants(projection, sizeof(projection))) return false;
+		if (firstItem.indexed)
+		{
+			if (!m_renderer->SetIndexBuffer(m_indexBuffer, RENDERER_INDEX_UINT16, 0) ||
+				!m_renderer->DrawIndexed((endQuad - firstQuad) * 6, 0, static_cast<int32_t>(firstItem.firstVertex))) return false;
+		}
+		else if (!m_renderer->Draw((endQuad - firstQuad) * firstItem.vertexCount, firstItem.firstVertex)) return false;
 		firstQuad = endQuad;
 	}
 	m_drawItems.clear();
@@ -194,7 +260,7 @@ bool Renderer2DBatch::Flush()
 
 bool Renderer2DBatch::CreatePipeline(const void* vertexShader, uint64_t vertexShaderSizeBytes,
 	const void* pixelShader, uint64_t pixelShaderSizeBytes, RendererBlendMode blendMode,
-	RendererPipelineHandle* pipeline)
+	RendererPrimitiveTopology topology, RendererPipelineHandle* pipeline)
 {
 	const RendererVertexAttribute attributes[] = {
 		{ 0, static_cast<uint32_t>(offsetof(Vertex, x)), RENDERER_VERTEX_FLOAT2, "POSITION", 0 },
@@ -209,7 +275,7 @@ bool Renderer2DBatch::CreatePipeline(const void* vertexShader, uint64_t vertexSh
 	createInfo.pVertexAttributes = attributes;
 	createInfo.ulVertexAttributeCount = 3;
 	createInfo.ulVertexStrideBytes = sizeof(Vertex);
-	createInfo.eTopology = RENDERER_TOPOLOGY_TRIANGLE_LIST;
+	createInfo.eTopology = topology;
 	createInfo.ulPushConstantSizeBytes = sizeof(float) * 2;
 	createInfo.eCullMode = RENDERER_CULL_NONE;
 	createInfo.eBlendMode = blendMode;
@@ -217,8 +283,14 @@ bool Renderer2DBatch::CreatePipeline(const void* vertexShader, uint64_t vertexSh
 	return m_renderer->CreateGraphicsPipeline(createInfo, pipeline);
 }
 
-RendererPipelineHandle Renderer2DBatch::GetPipeline(RendererBlendMode blendMode) const
+RendererPipelineHandle Renderer2DBatch::GetPipeline(RendererBlendMode blendMode, RendererPrimitiveTopology topology) const
 {
+	if (topology == RENDERER_TOPOLOGY_LINE_LIST)
+	{
+		if (blendMode == RENDERER_BLEND_ALPHA) return m_alphaLinePipeline;
+		if (blendMode == RENDERER_BLEND_ADDITIVE) return m_additiveLinePipeline;
+		return m_opaqueLinePipeline;
+	}
 	if (blendMode == RENDERER_BLEND_ALPHA) return m_alphaPipeline;
 	if (blendMode == RENDERER_BLEND_ADDITIVE) return m_additivePipeline;
 	return m_opaquePipeline;

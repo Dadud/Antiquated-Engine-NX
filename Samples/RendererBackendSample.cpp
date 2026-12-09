@@ -430,6 +430,10 @@ int main(int argc, char** argv)
 					RendererTextureHandle(), RENDERER_BLEND_ALPHA) ||
 				!uiBatch.AddQuad(196.0f, 64.0f, 56.0f, 56.0f, 0x50CFFFFF, 0.0f, 0.0f, 1.0f, 1.0f,
 					RendererTextureHandle(), RENDERER_BLEND_ADDITIVE) ||
+				!uiBatch.AddLine(40.0f, 150.0f, 0x34B7F1FF, 264.0f, 150.0f, 0xFF8C40FF,
+					RENDERER_BLEND_ALPHA) ||
+				!uiBatch.AddTriangle(42.0f, 166.0f, 0x34B7F1FF, 84.0f, 210.0f, 0xFF8C40FF,
+					20.0f, 210.0f, 0x50CFFFFF, RENDERER_BLEND_ALPHA) ||
 				!uiBatch.Flush() || !renderer->EndRenderFrame())
 			{
 				std::fprintf(stderr, "Renderer frame submission failed.\n");

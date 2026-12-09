@@ -11,8 +11,9 @@ public:
 	Renderer2DBatch();
 	~Renderer2DBatch();
 
+	// maxPrimitiveCount reserves space for quads, triangles, and lines; quad capacity is limited to 16,384.
 	bool Initialise(IRendererBackend* renderer, const void* vertexShader, uint64_t vertexShaderSizeBytes,
-		const void* pixelShader, uint64_t pixelShaderSizeBytes, uint32_t maxQuadCount);
+		const void* pixelShader, uint64_t pixelShaderSizeBytes, uint32_t maxPrimitiveCount);
 	// Call after the renderer frame closes, or after an open batch has been discarded by ending the renderer.
 	void Shutdown();
 	// Build and flush one ordered UI batch during each open renderer frame.
@@ -20,6 +21,11 @@ public:
 	// rgba is 0xRRGGBBAA; a NONE texture handle selects the batch's white pixel.
 	bool AddQuad(float x, float y, float width, float height, uint32_t rgba,
 		float u0, float v0, float u1, float v1, RendererTextureHandle texture,
+		RendererBlendMode blendMode);
+	bool AddTriangle(float x1, float y1, uint32_t rgba1, float x2, float y2, uint32_t rgba2,
+		float x3, float y3, uint32_t rgba3, RendererBlendMode blendMode);
+	// Lines use the backend's one-pixel line-list rasterization.
+	bool AddLine(float x1, float y1, uint32_t rgba1, float x2, float y2, uint32_t rgba2,
 		RendererBlendMode blendMode);
 	bool Flush();
 
@@ -37,12 +43,18 @@ private:
 	{
 		RendererTextureHandle texture;
 		RendererBlendMode blendMode;
+		RendererPrimitiveTopology topology;
+		uint32_t firstVertex;
+		uint32_t vertexCount;
+		bool indexed;
 	};
 
 	bool CreatePipeline(const void* vertexShader, uint64_t vertexShaderSizeBytes,
 		const void* pixelShader, uint64_t pixelShaderSizeBytes, RendererBlendMode blendMode,
-		RendererPipelineHandle* pipeline);
-	RendererPipelineHandle GetPipeline(RendererBlendMode blendMode) const;
+		RendererPrimitiveTopology topology, RendererPipelineHandle* pipeline);
+	RendererPipelineHandle GetPipeline(RendererBlendMode blendMode, RendererPrimitiveTopology topology) const;
+	bool AppendPrimitive(const Vertex* vertices, uint32_t vertexCount, RendererTextureHandle texture,
+		RendererBlendMode blendMode, RendererPrimitiveTopology topology, bool indexed);
 
 	IRendererBackend* m_renderer;
 	RendererBufferHandle m_vertexBuffer;
@@ -51,12 +63,15 @@ private:
 	RendererPipelineHandle m_opaquePipeline;
 	RendererPipelineHandle m_alphaPipeline;
 	RendererPipelineHandle m_additivePipeline;
+	RendererPipelineHandle m_opaqueLinePipeline;
+	RendererPipelineHandle m_alphaLinePipeline;
+	RendererPipelineHandle m_additiveLinePipeline;
 	std::vector<Vertex> m_vertices;
 	std::vector<DrawItem> m_drawItems;
 	RendererScissorRect m_scissor;
 	uint32_t m_width;
 	uint32_t m_height;
-	uint32_t m_maxQuadCount;
+	uint32_t m_maxPrimitiveCount;
 	bool m_batchOpen;
 };
 
