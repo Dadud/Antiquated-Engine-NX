@@ -231,8 +231,10 @@ The SDL3 application/platform port audit and staged follow-up work are recorded 
 renderer sample and Vulkan surface; the shipped Engine/Interface platform remains Win32/DX9.
 
 `Pub/LibCode/Engine/Renderer/EngineRendererMesh` is an internal snapshot bridge for `EngineMesh` vertices and
-material-indexed subsets. It builds with the Engine DX9 project but is not yet called by `ModelRenderingDX` and
-does not translate materials or shaders; see the renderer plan for the integration sequence.
+material-indexed subsets. `EngineRendererModel` adds opt-in static/keyframe model submission through a caller-owned
+material provider. Both build with the Engine Debug DX9 project for Win32 and x64, but neither is called by
+`ModelRenderingDX`; no Vulkan/DX12 material provider or legacy pass integration exists yet. See the renderer plan
+for the SDL3 whole-engine prerequisites and integration sequence.
 
 
 Known quirks / gotchas
