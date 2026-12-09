@@ -140,6 +140,7 @@ target_link_libraries(AntiquatedRendererBackend PUBLIC SDL3::SDL3)
 
 add_executable(RendererBackendSample
 	../../../Samples/RendererBackendSample.cpp
+	../../../Samples/RendererSampleMaterialData.cpp
 	../../../Samples/RendererSampleBaseMesh.cpp
 	../Engine/EngineMesh.cpp
 	../Engine/Renderer/EngineRendererMesh.cpp
