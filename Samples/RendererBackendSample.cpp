@@ -104,6 +104,13 @@ public:
 		return true;
 	}
 
+	bool ReadMaterialRGBA8(ModelMaterialData* pMaterial, int nTextureChannel, bool bRelief,
+		uint32_t* pWidth, uint32_t* pHeight, std::vector<unsigned char>* pPixels)
+	{
+		return m_pATMTextureSource != NULL &&
+			m_pATMTextureSource->ReadMaterialRGBA8(pMaterial, nTextureChannel, bRelief, pWidth, pHeight, pPixels);
+	}
+
 private:
 	const unsigned char* m_apPixels[RENDERER_TEXTURE_SLOT_COUNT];
 	EngineRendererTextureSource* m_pATMTextureSource;
@@ -560,11 +567,8 @@ int main(int argc, char** argv)
 		engineModelVertexShader.size(), engineModelShadowVertexShader.data(), engineModelShadowVertexShader.size(),
 		engineModelShadowPixelShader.data(), engineModelShadowPixelShader.size(), engineModelPixelShader.data(),
 		engineModelPixelShader.size(), &engineTextureCache);
-	RendererTextureHandle prewarmedMaterialTexture = {};
-	resourcesReady = resourcesReady && engineTextureCache.ResolveTexture(100, &prewarmedMaterialTexture) &&
-		engineTextureCache.ResolveTexture(102, &prewarmedMaterialTexture) &&
-		engineTextureCache.ResolveTexture(103, &prewarmedMaterialTexture) &&
-		engineTextureCache.ResolveTexture(106, &prewarmedMaterialTexture);
+	resourcesReady = resourcesReady && engineTextureCache.PrewarmModel(&atmModelData) &&
+		engineTextureCache.PrewarmModel(&engineModelData);
 	RendererGraphicsPipelineCreateInfo alphaPipelineInfo = pipelineInfo;
 	alphaPipelineInfo.eBlendMode = RENDERER_BLEND_ALPHA;
 	alphaPipelineInfo.ulDepthFlags = RENDERER_DEPTH_TEST;

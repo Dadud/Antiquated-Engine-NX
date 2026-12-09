@@ -5,6 +5,39 @@
 
 static_assert(sizeof(EngineRendererBasicMaterialConstants) == 448, "EngineModelBasic.hlsl constant layout changed");
 
+bool EngineRendererTextureResolver::ResolveMaterialTexture(ModelMaterialData* pMaterial, int nTextureChannel,
+	bool bRelief, RendererTextureHandle* pRendererTexture)
+{
+	if ( pMaterial == NULL || pRendererTexture == NULL ||
+		(!bRelief && (nTextureChannel < 0 || nTextureChannel >= MAX_NUM_TEX_CHANNELS)) ) return false;
+	const TEXTURE_HANDLE hTexture = bRelief ? pMaterial->GetReliefTextureHandle() : pMaterial->GetTexture(nTextureChannel);
+	return hTexture != NOTFOUND && ResolveTexture(hTexture, pRendererTexture);
+}
+
+bool EngineRendererTextureSource::ReadMaterialRGBA8(ModelMaterialData* pMaterial, int nTextureChannel, bool bRelief,
+	uint32_t* pulWidth, uint32_t* pulHeight, std::vector<unsigned char>* pPixels)
+{
+	(void)pMaterial;
+	(void)nTextureChannel;
+	(void)bRelief;
+	(void)pulWidth;
+	(void)pulHeight;
+	(void)pPixels;
+	return false;
+}
+
+static bool EngineRendererMaterialHasTextureAsset(ModelMaterialData* pMaterial, int nTextureChannel)
+{
+int nSourceSize = 0;
+byte* pbSourceData;
+const char* szFilename;
+	if ( pMaterial->GetTexture(nTextureChannel) != NOTFOUND ) return true;
+	pbSourceData = pMaterial->GetSourceData(nTextureChannel, &nSourceSize);
+	if ( pbSourceData != NULL && nSourceSize > 0 ) return true;
+	szFilename = pMaterial->GetFilename(nTextureChannel);
+	return szFilename != NULL && szFilename[0] != 0;
+}
+
 static ModelMaterialData* FindRendererModelMaterial(MODEL_RENDER_DATA* pModelData, int nMaterialId)
 {
 ModelMaterialData* pMaterial;
@@ -165,6 +198,58 @@ std::vector<MODEL_RENDER_DATA*>::const_iterator it;
 	return( false );
 }
 
+bool EngineRendererATMTextureSource::ReadMaterialRGBA8(ModelMaterialData* pRequestedMaterial, int nTextureChannel,
+	bool bRelief, uint32_t* pulWidth, uint32_t* pulHeight, std::vector<unsigned char>* pPixels)
+{
+ModelMaterialData* pMaterial;
+byte* pbSourceData;
+int nSourceSize;
+const char* szFilename;
+std::vector<MODEL_RENDER_DATA*>::const_iterator it;
+bool bRegisteredMaterial = false;
+
+	if ( pRequestedMaterial == NULL || m_pDecoder == NULL || pulWidth == NULL || pulHeight == NULL || pPixels == NULL )
+	{
+		return( false );
+	}
+	for ( it = m_xModels.begin(); it != m_xModels.end() && !bRegisteredMaterial; ++it )
+	{
+		for ( pMaterial = (*it)->pMaterialData; pMaterial != NULL; pMaterial = pMaterial->GetNext() )
+		{
+			if ( pMaterial == pRequestedMaterial )
+			{
+				bRegisteredMaterial = true;
+				break;
+			}
+		}
+	}
+	if ( !bRegisteredMaterial ) return( false );
+
+	if ( bRelief )
+	{
+		pbSourceData = pRequestedMaterial->GetReliefSource( &nSourceSize );
+		szFilename = NULL;
+	}
+	else
+	{
+		if ( nTextureChannel < 0 || nTextureChannel >= MAX_NUM_TEX_CHANNELS ) return( false );
+		pbSourceData = pRequestedMaterial->GetSourceData( nTextureChannel, &nSourceSize );
+		szFilename = pRequestedMaterial->GetFilename( nTextureChannel );
+	}
+	if ( pbSourceData != NULL && nSourceSize > 0 )
+	{
+		pPixels->clear();
+		if ( m_pDecoder->DecodeRGBA8( pbSourceData, static_cast<uint32_t>( nSourceSize ), szFilename,
+			pulWidth, pulHeight, pPixels ) ) return( true );
+	}
+	if ( szFilename != NULL && szFilename[0] != 0 )
+	{
+		pPixels->clear();
+		if ( m_pDecoder->DecodeRGBA8( NULL, 0, szFilename, pulWidth, pulHeight, pPixels ) ) return( true );
+	}
+	return( false );
+}
+
 EngineRendererTextureCache::EngineRendererTextureCache()
 	: m_pRenderer(NULL)
 	, m_pSource(NULL)
@@ -192,8 +277,12 @@ void EngineRendererTextureCache::Shutdown()
 		for (std::map<TEXTURE_HANDLE, RendererTextureHandle>::const_iterator it = m_xTextures.begin();
 			it != m_xTextures.end(); ++it)
 			m_pRenderer->DestroyTexture(it->second);
+		for (std::map<std::pair<ModelMaterialData*, int>, RendererTextureHandle>::const_iterator it = m_xMaterialTextures.begin();
+			it != m_xMaterialTextures.end(); ++it)
+			m_pRenderer->DestroyTexture(it->second);
 	}
 	m_xTextures.clear();
+	m_xMaterialTextures.clear();
 	m_pRenderer = NULL;
 	m_pSource = NULL;
 }
@@ -227,12 +316,93 @@ bool EngineRendererTextureCache::ResolveTexture(TEXTURE_HANDLE hEngineTexture,
 	return true;
 }
 
+bool EngineRendererTextureCache::ResolveMaterialTexture(ModelMaterialData* pMaterial, int nTextureChannel,
+	bool bRelief, RendererTextureHandle* pRendererTexture)
+{
+	if ( pMaterial == NULL || pRendererTexture == NULL || m_pRenderer == NULL || m_pSource == NULL ||
+		(!bRelief && (nTextureChannel < 0 || nTextureChannel >= MAX_NUM_TEX_CHANNELS)) ) return false;
+	const int nCacheChannel = bRelief ? MAX_NUM_TEX_CHANNELS : nTextureChannel;
+	const std::pair<ModelMaterialData*, int> key(pMaterial, nCacheChannel);
+	std::map<std::pair<ModelMaterialData*, int>, RendererTextureHandle>::const_iterator existing = m_xMaterialTextures.find(key);
+	if ( existing != m_xMaterialTextures.end() )
+	{
+		*pRendererTexture = existing->second;
+		return true;
+	}
+	uint32_t width = 0;
+	uint32_t height = 0;
+	std::vector<unsigned char> pixels;
+	if ( !m_pSource->ReadMaterialRGBA8(pMaterial, nTextureChannel, bRelief, &width, &height, &pixels) )
+	{
+		return EngineRendererTextureResolver::ResolveMaterialTexture(pMaterial, nTextureChannel, bRelief, pRendererTexture);
+	}
+	if ( width == 0 || height == 0 || static_cast<uint64_t>(width) > (std::numeric_limits<uint64_t>::max)() / height / 4 ) return false;
+	const uint64_t byteCount = static_cast<uint64_t>(width) * height * 4;
+	if ( byteCount > (std::numeric_limits<size_t>::max)() || pixels.size() != static_cast<size_t>(byteCount) ) return false;
+	RendererTextureCreateInfo createInfo = {};
+	createInfo.ulWidth = width;
+	createInfo.ulHeight = height;
+	createInfo.ullInitialDataSizeBytes = byteCount;
+	createInfo.pInitialData = pixels.data();
+	RendererTextureHandle rendererTexture = {};
+	if ( !m_pRenderer->CreateTexture(createInfo, &rendererTexture) ) return false;
+	m_xMaterialTextures.insert(std::make_pair(key, rendererTexture));
+	*pRendererTexture = rendererTexture;
+	return true;
+}
+
+bool EngineRendererTextureCache::PrewarmModel(MODEL_RENDER_DATA* pModelData)
+{
+ModelMaterialData* pMaterial;
+RendererTextureHandle texture = {};
+int nReliefSourceSize;
+byte* pbReliefSource;
+	if ( pModelData == NULL ) return false;
+	for ( pMaterial = pModelData->pMaterialData; pMaterial != NULL; pMaterial = pMaterial->GetNext() )
+	{
+		for ( int nTexture = 0; nTexture < MAX_NUM_TEX_CHANNELS; ++nTexture )
+		{
+			if ( EngineRendererMaterialHasTextureAsset(pMaterial, nTexture) &&
+				!ResolveMaterialTexture(pMaterial, nTexture, false, &texture) ) return false;
+		}
+		pbReliefSource = pMaterial->GetReliefSource(&nReliefSourceSize);
+		if ( ( pMaterial->HasRelief() || (pbReliefSource != NULL && nReliefSourceSize > 0) ) &&
+			!ResolveMaterialTexture(pMaterial, 0, true, &texture) ) return false;
+	}
+	return true;
+}
+
 void EngineRendererTextureCache::InvalidateTexture(TEXTURE_HANDLE hEngineTexture)
 {
 	std::map<TEXTURE_HANDLE, RendererTextureHandle>::iterator it = m_xTextures.find(hEngineTexture);
 	if (it == m_xTextures.end()) return;
 	if (m_pRenderer != NULL) m_pRenderer->DestroyTexture(it->second);
 	m_xTextures.erase(it);
+}
+
+void EngineRendererTextureCache::InvalidateMaterialTexture(ModelMaterialData* pMaterial, int nTextureChannel, bool bRelief)
+{
+	if ( pMaterial == NULL ) return;
+	const int nCacheChannel = bRelief ? MAX_NUM_TEX_CHANNELS : nTextureChannel;
+	std::map<std::pair<ModelMaterialData*, int>, RendererTextureHandle>::iterator it =
+		m_xMaterialTextures.find(std::make_pair(pMaterial, nCacheChannel));
+	if ( it == m_xMaterialTextures.end() ) return;
+	if ( m_pRenderer != NULL ) m_pRenderer->DestroyTexture(it->second);
+	m_xMaterialTextures.erase(it);
+}
+
+void EngineRendererTextureCache::InvalidateModel(MODEL_RENDER_DATA* pModelData)
+{
+ModelMaterialData* pMaterial;
+	if ( pModelData == NULL ) return;
+	for ( pMaterial = pModelData->pMaterialData; pMaterial != NULL; pMaterial = pMaterial->GetNext() )
+	{
+		for ( int nTexture = 0; nTexture < MAX_NUM_TEX_CHANNELS; ++nTexture )
+		{
+			InvalidateMaterialTexture(pMaterial, nTexture, false);
+		}
+		InvalidateMaterialTexture(pMaterial, 0, true);
+	}
 }
 
 EngineRendererBasicMaterialProvider::EngineRendererBasicMaterialProvider()
@@ -412,7 +582,10 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 		pContext->pView, pContext->pProjection, pContext->pLightViewProjection, pContext->pfAmbient, pContext->pfLightDirection,
 		pContext->pfLightColor, pContext->bShadowPass && pMaterial->GetBlendType() == ModelMaterialData::NONE ? -1.0f :
 		(pContext->bShadowPass ? 0.5f : pContext->fAlphaCutoff), &constants)) return false;
-	const bool reliefEnabled = !pContext->bShadowPass && pContext->bEnableRelief && pMaterial->HasRelief();
+	int nReliefSourceSize = 0;
+	byte* pbReliefSource = pMaterial->GetReliefSource(&nReliefSourceSize);
+	const bool hasReliefAsset = pMaterial->HasRelief() || (pbReliefSource != NULL && nReliefSourceSize > 0);
+	const bool reliefEnabled = !pContext->bShadowPass && pContext->bEnableRelief && hasReliefAsset;
 	if (reliefEnabled)
 	{
 		constants.reliefDepth = pMaterial->GetReliefDepth() * pContext->fReliefDepthScale;
@@ -433,13 +606,12 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 	const int materialSlots[] = { DIFFUSEMAP, NORMALMAP, SPECULARMAP };
 	for (uint32_t i = 0; i < 3; ++i)
 	{
-		const TEXTURE_HANDLE engineTexture = pMaterial->GetTexture(materialSlots[i]);
-		if (engineTexture != NOTFOUND && !m_pTextureResolver->ResolveTexture(engineTexture, &textures[engineSlots[i]])) return false;
+		if ( EngineRendererMaterialHasTextureAsset(pMaterial, materialSlots[i]) &&
+			!m_pTextureResolver->ResolveMaterialTexture(pMaterial, materialSlots[i], false, &textures[engineSlots[i]]) ) return false;
 	}
 	if (reliefEnabled)
 	{
-		const TEXTURE_HANDLE reliefTexture = pMaterial->GetReliefTextureHandle();
-		if (reliefTexture != NOTFOUND && !m_pTextureResolver->ResolveTexture(reliefTexture, &textures[6])) return false;
+		if ( !m_pTextureResolver->ResolveMaterialTexture(pMaterial, 0, true, &textures[6]) ) return false;
 	}
 	for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot)
 		if (!m_pRenderer->SetTexture(textures[slot], slot, RENDERER_TEXTURE_FILTER_LINEAR, RENDERER_TEXTURE_ADDRESS_WRAP)) return false;

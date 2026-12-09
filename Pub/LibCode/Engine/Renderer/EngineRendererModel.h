@@ -40,6 +40,8 @@ class EngineRendererTextureResolver
 public:
 	virtual ~EngineRendererTextureResolver() {}
 	virtual bool ResolveTexture(TEXTURE_HANDLE hEngineTexture, RendererTextureHandle* pRendererTexture) = 0;
+	virtual bool ResolveMaterialTexture(ModelMaterialData* pMaterial, int nTextureChannel, bool bRelief,
+		RendererTextureHandle* pRendererTexture);
 };
 
 class EngineRendererTextureSource
@@ -48,6 +50,8 @@ public:
 	virtual ~EngineRendererTextureSource() {}
 	virtual bool ReadRGBA8(TEXTURE_HANDLE hEngineTexture, uint32_t* pulWidth, uint32_t* pulHeight,
 		std::vector<unsigned char>* pPixels) = 0;
+	virtual bool ReadMaterialRGBA8(ModelMaterialData* pMaterial, int nTextureChannel, bool bRelief,
+		uint32_t* pulWidth, uint32_t* pulHeight, std::vector<unsigned char>* pPixels);
 };
 
 // Implemented by the SDL3 application or another asset layer. When pEncodedData is NULL, resolve szFilename
@@ -72,6 +76,8 @@ public:
 	void Shutdown();
 	bool ReadRGBA8(TEXTURE_HANDLE hEngineTexture, uint32_t* pulWidth, uint32_t* pulHeight,
 		std::vector<unsigned char>* pPixels);
+	bool ReadMaterialRGBA8(ModelMaterialData* pMaterial, int nTextureChannel, bool bRelief,
+		uint32_t* pulWidth, uint32_t* pulHeight, std::vector<unsigned char>* pPixels);
 
 private:
 	EngineRendererImageDecoder* m_pDecoder;
@@ -87,7 +93,7 @@ public:
 };
 
 // Caches renderer-owned RGBA8 copies. Resolve new handles before BeginRenderFrame because backends may forbid resource creation mid-frame.
-// Invalidate before an Engine handle is released, reused, or its pixels change.
+// Invalidate before an Engine handle is released/reused, or before a registered material/model is released or changes pixels.
 class EngineRendererTextureCache : public EngineRendererTextureResolver
 {
 public:
@@ -96,12 +102,19 @@ public:
 	bool Initialise(IRendererBackend* pRenderer, EngineRendererTextureSource* pSource);
 	void Shutdown();
 	bool ResolveTexture(TEXTURE_HANDLE hEngineTexture, RendererTextureHandle* pRendererTexture);
+	bool ResolveMaterialTexture(ModelMaterialData* pMaterial, int nTextureChannel, bool bRelief,
+		RendererTextureHandle* pRendererTexture);
+	// Resolve every material map on a loaded model before BeginRenderFrame so the first draw cannot upload late.
+	bool PrewarmModel(MODEL_RENDER_DATA* pModelData);
 	void InvalidateTexture(TEXTURE_HANDLE hEngineTexture);
+	void InvalidateMaterialTexture(ModelMaterialData* pMaterial, int nTextureChannel, bool bRelief);
+	void InvalidateModel(MODEL_RENDER_DATA* pModelData);
 
 private:
 	IRendererBackend* m_pRenderer;
 	EngineRendererTextureSource* m_pSource;
 	std::map<TEXTURE_HANDLE, RendererTextureHandle> m_xTextures;
+	std::map<std::pair<ModelMaterialData*, int>, RendererTextureHandle> m_xMaterialTextures;
 };
 
 struct EngineRendererBasicMaterialDrawContext
