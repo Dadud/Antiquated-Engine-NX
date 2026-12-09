@@ -8,6 +8,7 @@
         "vulkan"
       ]
     },
-    "vulkan-loader"
+    "vulkan-loader",
+    "directx-dxc"
   ]
 }

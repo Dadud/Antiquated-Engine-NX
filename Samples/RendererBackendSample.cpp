@@ -3,7 +3,37 @@
 #include "../Pub/LibCode/Renderer/IRendererBackend.h"
 
 #include <cstdio>
+#include <cstddef>
 #include <cstring>
+#include <vector>
+
+struct SampleVertex
+{
+	float position[3];
+	float color[4];
+	float uv[2];
+};
+
+static bool LoadFile(const char* pPath, std::vector<unsigned char>* pBytes)
+{
+	FILE* pFile = std::fopen(pPath, "rb");
+	if (pFile == NULL) return false;
+	if (std::fseek(pFile, 0, SEEK_END) != 0)
+	{
+		std::fclose(pFile);
+		return false;
+	}
+	long size = std::ftell(pFile);
+	if (size <= 0 || std::fseek(pFile, 0, SEEK_SET) != 0)
+	{
+		std::fclose(pFile);
+		return false;
+	}
+	pBytes->resize(static_cast<size_t>(size));
+	bool success = std::fread(&(*pBytes)[0], 1, pBytes->size(), pFile) == pBytes->size();
+	std::fclose(pFile);
+	return success;
+}
 
 int main(int argc, char** argv)
 {
@@ -73,6 +103,82 @@ int main(int argc, char** argv)
 		return 1;
 	}
 
+	const char* shaderBackend = backendType == RENDERER_BACKEND_DX12 ? "dxil" : "spirv";
+	char vertexShaderPath[1024];
+	char pixelShaderPath[1024];
+	std::snprintf(vertexShaderPath, sizeof(vertexShaderPath), "%s/%s_VS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
+	std::snprintf(pixelShaderPath, sizeof(pixelShaderPath), "%s/%s_PS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
+	std::vector<unsigned char> vertexShader;
+	std::vector<unsigned char> pixelShader;
+	const SampleVertex vertices[] = {
+		{ { 0.0f, 0.65f, 0.0f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.5f, 0.0f } },
+		{ { 0.65f, -0.55f, 0.0f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f } },
+		{ { -0.65f, -0.55f, 0.0f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.0f, 1.0f } },
+	};
+	const uint16_t indices[] = { 0, 1, 2 };
+	const unsigned char pixels[] = {
+		255, 80, 60, 255,  60, 220, 100, 255,
+		60, 100, 255, 255, 255, 220, 60, 255
+	};
+	RendererBufferHandle vertexBuffer = {};
+	RendererBufferHandle indexBuffer = {};
+	RendererTextureHandle texture = {};
+	RendererPipelineHandle pipeline = {};
+	bool resourcesReady = LoadFile(vertexShaderPath, &vertexShader) && LoadFile(pixelShaderPath, &pixelShader);
+	RendererBufferCreateInfo bufferInfo = {};
+	bufferInfo.ullSizeBytes = sizeof(vertices);
+	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_VERTEX;
+	bufferInfo.ullInitialDataSizeBytes = sizeof(vertices);
+	bufferInfo.pInitialData = vertices;
+	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &vertexBuffer);
+	bufferInfo.ullSizeBytes = sizeof(indices);
+	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_INDEX;
+	bufferInfo.ullInitialDataSizeBytes = sizeof(indices);
+	bufferInfo.pInitialData = indices;
+	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &indexBuffer);
+	RendererTextureCreateInfo textureInfo = {};
+	textureInfo.ulWidth = 2;
+	textureInfo.ulHeight = 2;
+	textureInfo.ullInitialDataSizeBytes = sizeof(pixels);
+	textureInfo.pInitialData = pixels;
+	resourcesReady = resourcesReady && renderer->CreateTexture(textureInfo, &texture);
+	const RendererVertexAttribute attributes[] = {
+		{ 0, static_cast<uint32_t>(offsetof(SampleVertex, position)), RENDERER_VERTEX_FLOAT3, "POSITION", 0 },
+		{ 1, static_cast<uint32_t>(offsetof(SampleVertex, color)), RENDERER_VERTEX_FLOAT4, "COLOR", 0 },
+		{ 2, static_cast<uint32_t>(offsetof(SampleVertex, uv)), RENDERER_VERTEX_FLOAT2, "TEXCOORD", 0 },
+	};
+	RendererGraphicsPipelineCreateInfo pipelineInfo = {};
+	pipelineInfo.pVertexShader = vertexShader.empty() ? NULL : &vertexShader[0];
+	pipelineInfo.ullVertexShaderSizeBytes = vertexShader.size();
+	pipelineInfo.pPixelShader = pixelShader.empty() ? NULL : &pixelShader[0];
+	pipelineInfo.ullPixelShaderSizeBytes = pixelShader.size();
+	pipelineInfo.pVertexAttributes = attributes;
+	pipelineInfo.ulVertexAttributeCount = 3;
+	pipelineInfo.ulVertexStrideBytes = sizeof(SampleVertex);
+	pipelineInfo.eTopology = RENDERER_TOPOLOGY_TRIANGLE_LIST;
+	pipelineInfo.ulPushConstantSizeBytes = 64;
+	pipelineInfo.eCullMode = RENDERER_CULL_NONE;
+	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(pipelineInfo, &pipeline);
+	const float transform[16] = {
+		1.0f, 0.0f, 0.0f, 0.0f,
+		0.0f, 1.0f, 0.0f, 0.0f,
+		0.0f, 0.0f, 1.0f, 0.0f,
+		0.0f, 0.0f, 0.0f, 1.0f
+	};
+	if (!resourcesReady)
+	{
+		std::fprintf(stderr, "Renderer sample resource setup failed.\n");
+		renderer->DestroyGraphicsPipeline(pipeline);
+		renderer->DestroyTexture(texture);
+		renderer->DestroyBuffer(indexBuffer);
+		renderer->DestroyBuffer(vertexBuffer);
+		renderer->Shutdown();
+		RendererBackendDestroy(renderer);
+		SDL_DestroyWindow(window);
+		SDL_Quit();
+		return 1;
+	}
+
 	bool running = true;
 	while (running)
 	{
@@ -96,7 +202,12 @@ int main(int argc, char** argv)
 		if (!running) break;
 		if (renderer->BeginRenderFrame(0.035f, 0.055f, 0.085f, 1.0f))
 		{
-			if (!renderer->EndRenderFrame())
+			if (!renderer->SetGraphicsPipeline(pipeline) ||
+				!renderer->SetTexture(texture) ||
+				!renderer->SetVertexBuffer(vertexBuffer, 0) ||
+				!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
+				!renderer->SetPushConstants(transform, sizeof(transform)) ||
+				!renderer->DrawIndexed(3, 0, 0) || !renderer->EndRenderFrame())
 			{
 				std::fprintf(stderr, "Renderer frame submission failed.\n");
 				running = false;
@@ -105,6 +216,10 @@ int main(int argc, char** argv)
 		SDL_Delay(1);
 	}
 
+	renderer->DestroyGraphicsPipeline(pipeline);
+	renderer->DestroyTexture(texture);
+	renderer->DestroyBuffer(indexBuffer);
+	renderer->DestroyBuffer(vertexBuffer);
 	renderer->Shutdown();
 	RendererBackendDestroy(renderer);
 	SDL_DestroyWindow(window);

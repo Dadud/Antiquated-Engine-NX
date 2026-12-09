@@ -222,7 +222,8 @@ When changing a public function, update the live DX9 implementation; update othe
 contain that function and the change is mechanical (signature), so they don't silently rot further.
 
 The root CMake project builds the experimental `AntiquatedRendererBackend` library with SDL3 and Vulkan
-dependencies and the `RendererBackendSample` window/clear/present executable. It is not yet a CMake build of the
+dependencies and the `RendererBackendSample` indexed textured-triangle executable. DXC compiles its sample shader to
+DXIL and SPIR-V. It is not yet a CMake build of the
 Engine or Interface modules.
 
 
