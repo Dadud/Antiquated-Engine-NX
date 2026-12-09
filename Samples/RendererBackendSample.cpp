@@ -131,6 +131,47 @@ static bool LoadFile(const char* pPath, std::vector<unsigned char>* pBytes)
 	return success;
 }
 
+static int InspectATMModel(const char* pPath)
+{
+	std::vector<unsigned char> fileData;
+	EngineMesh mesh;
+	MODEL_RENDER_DATA modelData = {};
+	ModelMaterialData materials[64];
+	EngineRendererWICImageDecoder decoder;
+	uint32_t decodedMaps = 0;
+	if (!LoadFile(pPath, &fileData) || !RendererSampleLoadStaticATMModel(fileData.data(), fileData.size(),
+		&mesh, &modelData, materials, sizeof(materials) / sizeof(materials[0])))
+	{
+		std::fprintf(stderr, "Sample ATM reader does not support: %s\n", pPath);
+		return 1;
+	}
+	for (ModelMaterialData* material = modelData.pMaterialData; material != NULL; material = material->GetNext())
+	{
+		for (int channel = 0; channel < MAX_NUM_TEX_CHANNELS; ++channel)
+		{
+			int encodedSize = 0;
+			byte* encodedData = material->GetSourceData(channel, &encodedSize);
+			if (encodedData == NULL || encodedSize <= 0) continue;
+			uint32_t width = 0;
+			uint32_t height = 0;
+			std::vector<unsigned char> pixels;
+			if (!decoder.DecodeRGBA8(encodedData, static_cast<uint32_t>(encodedSize), material->GetFilename(channel),
+				&width, &height, &pixels) || width == 0 || height == 0 ||
+				pixels.size() != static_cast<size_t>(width) * height * 4)
+			{
+				std::fprintf(stderr, "WIC cannot decode embedded channel %d on %s.\n", channel, pPath);
+				mesh.Release();
+				return 1;
+			}
+			decodedMaps++;
+		}
+	}
+	std::printf("%s: vertices=%d faces=%d materials=%d decodedEmbeddedMaps=%u\n", pPath, modelData.xStats.nNumVertices,
+		modelData.xStats.nNumIndices / 3, modelData.xStats.nNumMaterials, decodedMaps);
+	mesh.Release();
+	return 0;
+}
+
 static bool BindSampleDrawResources(IRendererBackend* renderer, RendererPipelineHandle pipeline,
 	RendererBufferHandle vertexBuffer, RendererBufferHandle indexBuffer, RendererBufferHandle uniformBuffer,
 	const RendererTextureHandle* textures, RendererTextureHandle linearDepthTarget, RendererTextureHandle depthTarget,
@@ -324,6 +365,15 @@ static bool PopulateSampleEngineMesh(EngineMesh* mesh)
 
 int main(int argc, char** argv)
 {
+	if (argc > 1 && std::strcmp(argv[1], "inspect-atm") == 0)
+	{
+		if (argc != 3)
+		{
+			std::fprintf(stderr, "Usage: RendererBackendSample inspect-atm <path>\n");
+			return 2;
+		}
+		return InspectATMModel(argv[2]);
+	}
 #if defined(RENDERER_SAMPLE_HAS_VULKAN)
 	RendererBackendType backendType = RENDERER_BACKEND_VULKAN;
 #elif defined(RENDERER_SAMPLE_HAS_DX12)

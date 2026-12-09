@@ -97,8 +97,9 @@ uint32_t ulVertex;
 uint32_t ulFace;
 uint32_t ulIndex;
 uint32_t ulMaterialFlags;
-uint32_t ulTextureFilenameSize;
-uint32_t ulTextureDataSize;
+uint32_t textureFilenameSizes[MAX_NUM_TEX_CHANNELS];
+uint32_t textureDataSizes[MAX_NUM_TEX_CHANNELS];
+uint32_t embeddedTextureCount;
 const unsigned char* pbTexturePayload;
 uint32_t ulMaterialIndex;
 uint32_t ulMaterialPayloadOffset;
@@ -165,6 +166,8 @@ VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 	}
 
 	if ( !RendererSampleATMGetChunk(chunks, 0x06, &indicesChunk) ) return false;
+	// This reader builds a static EngineMesh and must not silently drop production skinning data.
+	if ( chunks[0x1C].pbData != NULL || chunks[0x1D].pbData != NULL || chunks[0x1E].pbData != NULL ) return false;
 	const bool hasMaterialChunk = RendererSampleATMGetChunk(chunks, 0x19, &materialChunk);
 	if ( !hasMaterialChunk && !RendererSampleATMGetChunk(chunks, 0x00, &basicChunk) ) return false;
 	ulFaceCount = indicesChunk.ulCount;
@@ -233,9 +236,8 @@ VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 			ulMaterialTextures = pbMaterial[65];
 			ulMaterialBlend = pbMaterial[66];
 			ulMaterialFlags = pbMaterial[67];
-			if ( ulMaterialAttrib >= ulMaterialCount || ulMaterialTextures > 1 || ulMaterialBlend >= ModelMaterialData::NUM_BLEND_TYPES ||
-				RendererSampleATMReadU32(pbMaterial + 80) != 0 || pbMaterial[86] != 0 || pbMaterial[87] != 0 ||
-				RendererSampleATMReadU32(pbMaterial + 88) != 0 || pbMaterial[84] != 0 || pbMaterial[85] != 0 ) return false;
+			if ( ulMaterialAttrib >= ulMaterialCount || ulMaterialTextures > MAX_NUM_TEX_CHANNELS || ulMaterialBlend >= ModelMaterialData::NUM_BLEND_TYPES ||
+				pbMaterial[84] != 0 || pbMaterial[85] != 0 ) return false;
 			for ( uint32_t previousMaterial = 0; previousMaterial < ulMaterialIndex; previousMaterial++ )
 				if ( pMaterials[previousMaterial].GetAttrib() == static_cast<int>(ulMaterialAttrib) ) return false;
 			for ( ulIndex = 0; ulIndex < 16; ulIndex++ ) values[ulIndex] = RendererSampleATMReadFloat(pbMaterial + ulIndex * 4);
@@ -253,25 +255,32 @@ VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 			pMaterial->SetDoubleSided((ulMaterialFlags & 0x2) != 0);
 			pMaterial->SetMaterialPropertiesNightOnly((ulMaterialFlags & 0x4) != 0);
 			pMaterial->SetSpecularPower(RendererSampleATMReadFloat(pbMaterial + 76));
-			if ( ulMaterialTextures != 0 )
+			textureFilenameSizes[DIFFUSEMAP] = RendererSampleATMReadU32(pbMaterial + 68);
+			textureDataSizes[DIFFUSEMAP] = RendererSampleATMReadU32(pbMaterial + 72);
+			textureDataSizes[NORMALMAP] = RendererSampleATMReadU32(pbMaterial + 80);
+			textureFilenameSizes[NORMALMAP] = pbMaterial[86];
+			textureFilenameSizes[SPECULARMAP] = pbMaterial[87];
+			textureDataSizes[SPECULARMAP] = RendererSampleATMReadU32(pbMaterial + 88);
+			embeddedTextureCount = 0;
+			for ( int channel = 0; channel < MAX_NUM_TEX_CHANNELS; ++channel )
 			{
-				ulTextureFilenameSize = RendererSampleATMReadU32(pbMaterial + 68);
-				ulTextureDataSize = RendererSampleATMReadU32(pbMaterial + 72);
-				if ( ulTextureFilenameSize == 0 || ulTextureDataSize == 0 ||
-					static_cast<uint64_t>(ulMaterialPayloadOffset) + ulTextureFilenameSize + ulTextureDataSize > materialChunk.ulElementSize ||
-					ulTextureDataSize > static_cast<uint32_t>((std::numeric_limits<int>::max)()) ) return false;
+				if ( textureFilenameSizes[channel] == 0 && textureDataSizes[channel] == 0 ) continue;
+				if ( textureFilenameSizes[channel] == 0 || textureDataSizes[channel] == 0 ||
+					static_cast<uint64_t>(ulMaterialPayloadOffset) + textureFilenameSizes[channel] + textureDataSizes[channel] > materialChunk.ulElementSize ||
+					textureDataSizes[channel] > static_cast<uint32_t>((std::numeric_limits<int>::max)()) ) return false;
 				pbTexturePayload = materialChunk.pbData + ulMaterialPayloadOffset;
-				std::string textureFilename(reinterpret_cast<const char*>(pbTexturePayload), ulTextureFilenameSize);
+				std::string textureFilename(reinterpret_cast<const char*>(pbTexturePayload), textureFilenameSizes[channel]);
 				const size_t filenameEnd = textureFilename.find('\0');
 				if ( filenameEnd != std::string::npos ) textureFilename.resize(filenameEnd);
 				if ( textureFilename.empty() ) return false;
-				pMaterial->SetSourceData(DIFFUSEMAP, const_cast<unsigned char*>(pbTexturePayload + ulTextureFilenameSize),
-					static_cast<int>(ulTextureDataSize));
-				pMaterial->SetFilename(DIFFUSEMAP, textureFilename.c_str());
-				pMaterial->SetIsEmbeddedTexture(DIFFUSEMAP, true);
-				pMaterial->SetRendererSampleTextureHandle(DIFFUSEMAP, 100);
-				ulMaterialPayloadOffset += ulTextureFilenameSize + ulTextureDataSize;
+				pMaterial->SetSourceData(channel, const_cast<unsigned char*>(pbTexturePayload + textureFilenameSizes[channel]),
+					static_cast<int>(textureDataSizes[channel]));
+				pMaterial->SetFilename(channel, textureFilename.c_str());
+				pMaterial->SetIsEmbeddedTexture(channel, true);
+				ulMaterialPayloadOffset += textureFilenameSizes[channel] + textureDataSizes[channel];
+				embeddedTextureCount++;
 			}
+			if ( embeddedTextureCount != ulMaterialTextures ) return false;
 		}
 		else
 		{

@@ -16,13 +16,15 @@ The live engine remains the existing Win32/DX9 application. The DX12 and Vulkan 
 - Existing `EngineRendererRetainCPUAssets=true` MSBuild opt-in for retaining encoded ATM texture bytes.
 - `EngineRendererATMAssetBridge` now coordinates model registration, material texture prewarming, invalidation, and shutdown ordering.
 - `EngineRendererSceneAdapter` registers Engine model snapshots and draws them in caller order; the standalone sample now exercises this adapter.
+- The sample ATM reader handles all three embedded material texture channels and multiple materials; a repository audit parsed 9 of 10 ATM files and explicitly rejected the skinned asset.
+- `inspect-atm` checks sample parsing and WIC decoding without opening a window; a generated three-channel fixture decoded embedded diffuse, normal, and specular data.
 - DX12 and Vulkan sample coverage for ATM geometry, material maps, shadow maps, and legacy blend modes.
 - CMake and vcpkg no longer fetch or link SDL3 or SDL3_image.
 
 ## Next implementation stages
 
 1. **Production asset bridge.** Use `EngineRendererATMAssetBridge` from an opt-in Win32 app lifecycle: initialize after the backend, register loaded models before a frame, unregister before model/material release, and shut down while the frame is closed. Enable `EngineRendererRetainCPUAssets` in that target, install its file/archive resolver, and verify embedded and external diffuse, alpha, normal, specular, and relief maps against the Engine texture manager's channel and alpha behavior.
-2. **Real model coverage.** Extend the sample ATM path and compare more repository assets, multiple materials, keyframes, and supported geometry layouts. Keep the parser sample-only until production compatibility is demonstrated.
+2. **Real model coverage.** Render and compare the nine statically parsed repository ATM files, then add supported keyframe animation and verify multi-channel embedded maps with fixtures. Keep the parser sample-only until production compatibility is demonstrated; the skinned asset and external/archive map behavior remain outside this reader.
 3. **Scene integration.** Connect `EngineRendererSceneAdapter` to an opt-in application lifecycle using real `ModelLoad` handles. Match transform, lighting, transparency ordering, and shadow behavior against the DX9 path without changing shipped public interfaces.
 4. **2D/UI integration.** Map the existing Interface drawing operations onto `Renderer2DBatch`, then validate clipping, font atlas behavior, blend modes, and ordering in representative screens.
 5. **Parity and driver coverage.** Resolve measured DX9 camera/render differences, capture representative scenes, and validate on NVIDIA and Intel hardware. Continue DX12/Vulkan cross-backend image comparisons after each shared feature change. The focused caveman capture's DX12-to-DX9 mean RGB difference is currently 1.08 after a capture-fitted origin correction; model bounds are within 4 pixels horizontally and 1 pixel vertically, while material/geometry differences remain.

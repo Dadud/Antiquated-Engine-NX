@@ -249,13 +249,17 @@ outside an open frame, and live handle invalidation remains caller responsibilit
 local/archive path resolution for production assets.
 
 The sample loads `Tools/TreeSpriteGen/Exe/Data/TreeModel1.atm` by default through `RendererSampleLoadStaticATMModel`; pass
-`atm-v1` after the backend name to load `Exe/Data/ball1.atm`. This sample-only reader inflates ATM v1 and v2 and supports
-one static material, standard/compressed positions, standard normals, standard/compressed UVs, 16-bit face indices,
-colours, and per-face material attributes. The v1 `ball1.atm` asset has no material chunk, so the reader supplies one
-default material. Both assets submit through the production Engine renderer wrapper/provider on Vulkan and DX12. The
-separate fixture continues to cover texture slots and relief. This is not a replacement for the production ATM loader;
-embedded and file-backed material maps on the rendered mesh, multiple materials, nested models, keyframes, skinning, and
-legacy scene ordering remain unsupported by the sample reader.
+`atm-v1` after the backend name to load `Exe/Data/ball1.atm`, or run `RendererBackendSample inspect-atm <path>` to report
+sample-reader coverage and WIC-decode embedded material maps without opening a window. The sample-only reader inflates ATM v1 and v2 and supports standard or
+compressed positions, normals when present, standard or compressed UVs, 16-bit face indices, colours, per-face material
+attributes, multiple materials, and embedded diffuse/normal/specular channels. It reads only the first vertex-keyframe
+pose and submits it as static geometry; it explicitly rejects skeleton and skin chunks. A repository audit inspected all
+10 ATM files under `Exe` and `Tools`: 9 static files parsed, including the three-material tractor, while the skinned
+caveman was rejected. The caveman diffuse payload decoded through WIC; a generated multi-channel fixture decoded the same
+embedded BMP payload through diffuse, normal, and specular channels. `ball1.atm` has no material chunk, so the reader supplies one default material. Both default assets
+submit through the production Engine renderer wrapper/provider on Vulkan and DX12. A separate fixture continues to cover
+relief and multiple material maps. This is not a replacement for the production ATM loader; nested models, animated
+keyframes, skinning, external/archive texture resolution, and legacy scene ordering remain unsupported by the sample.
 
 `EngineRendererATMTextureSource` now maps the material texture handles of registered loaded models to an injected image
 decoder, using retained encoded channel bytes when available or delegating file-backed names to the application's
