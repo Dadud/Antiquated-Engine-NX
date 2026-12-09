@@ -96,9 +96,11 @@ private:
 	Microsoft::WRL::ComPtr<ID3D12CommandQueue> m_commandQueue;
 	Microsoft::WRL::ComPtr<IDXGISwapChain3> m_swapChain;
 	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_rtvHeap;
+	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_dsvHeap;
 	Microsoft::WRL::ComPtr<ID3D12CommandAllocator> m_commandAllocator[kFrameCount];
 	Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> m_commandList;
 	Microsoft::WRL::ComPtr<ID3D12Resource> m_renderTargets[kFrameCount];
+	Microsoft::WRL::ComPtr<ID3D12Resource> m_depthStencil[kFrameCount];
 	Microsoft::WRL::ComPtr<ID3D12Fence> m_fence;
 	std::vector<BufferResource> m_buffers;
 	std::vector<PipelineResource> m_pipelines;

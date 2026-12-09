@@ -207,11 +207,11 @@ Live vs dead code paths
 | Path | Status |
 |------|--------|
 | DirectX 9 (D3D9Ex) on Win32 | **Live** — the only fully working renderer |
-| DirectX 12 (Win32) | Internal prototype — `DX12Device` creates a device, queue, flip-model swapchain, render targets, upload buffers, shader pipelines, and supports clear/present/resize plus vertex/index draws; no textures, descriptors, depth, or Engine/Interface integration |
-| Renderer seam | Internal `IRendererBackend` has lifecycle, generation-checked vertex/index/uniform buffer handles, shader pipeline creation, and non-indexed/indexed draws; no texture/resource binding, depth/shadow, or legacy Engine/Interface adapter yet |
+| DirectX 12 (Win32) | Internal prototype — `DX12Device` creates a device, queue, flip-model swapchain, color/depth targets, upload buffers and shader pipelines; supports clear/present/resize plus vertex/index draws; no textures/descriptors/shadows or Engine/Interface integration |
+| Renderer seam | Internal `IRendererBackend` has lifecycle, generation-checked vertex/index/uniform buffer handles, shader pipeline creation, optional depth test/write, and non-indexed/indexed draws; no texture/resource binding, shadow path, or legacy Engine/Interface adapter yet |
 | OpenGL (`USING_OPENGL`) | Partial; compiles in places, not maintained |
 | DirectX 11 (`TUD11`) | Experimental; many `#ifdef TUD11` branches in DX code but not a working build |
-| Vulkan (SDL3 surface) | Internal prototype — the optional backend target creates an instance/device/swapchain, host-visible buffers, shader pipelines, and supports clear/present/resize plus vertex/index draws; requires an SDL3 Vulkan window and is not connected to Interface or Engine rendering; no textures, descriptors, depth, or shadows |
+| Vulkan (SDL3 surface) | Internal prototype — the optional backend target creates an instance/device/swapchain, per-image depth targets, host-visible buffers and shader pipelines; supports clear/present/resize plus vertex/index draws; requires an SDL3 Vulkan window and is not connected to Interface or Engine rendering; no textures/descriptors or shadows |
 | Marmalade (mobile SDK) | Dead (SDK discontinued); keep files, don't extend |
 | Unix / GTK CodeUtil | Historic server/tool builds; not built from these solutions (`CodeUtilLinux.vcxproj` exists) |
 | Oculus VR (`OculusDX`, `EngineEnableVR`) | Legacy, old LibOVR |

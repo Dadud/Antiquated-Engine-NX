@@ -62,6 +62,12 @@ enum RendererIndexFormat
 	RENDERER_INDEX_UINT32 = 2,
 };
 
+enum RendererDepthFlag
+{
+	RENDERER_DEPTH_TEST = 1 << 0,
+	RENDERER_DEPTH_WRITE = 1 << 1,
+};
+
 struct RendererVertexAttribute
 {
 	uint32_t ulLocation;
@@ -81,6 +87,7 @@ struct RendererGraphicsPipelineCreateInfo
 	uint32_t ulVertexAttributeCount;
 	uint32_t ulVertexStrideBytes;
 	RendererPrimitiveTopology eTopology;
+	uint32_t ulDepthFlags;
 };
 
 struct RendererPipelineHandle

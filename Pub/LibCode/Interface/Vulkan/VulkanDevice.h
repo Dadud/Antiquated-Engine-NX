@@ -100,11 +100,15 @@ private:
 	uint32_t m_presentQueueFamily;
 	VkSwapchainKHR m_swapChain;
 	VkFormat m_swapChainFormat;
+	VkFormat m_depthFormat;
 	VkExtent2D m_swapChainExtent;
 	VkRenderPass m_renderPass;
 	VkCommandPool m_commandPool;
 	std::vector<VkImage> m_swapChainImages;
 	std::vector<VkImageView> m_swapChainImageViews;
+	std::vector<VkImage> m_depthImages;
+	std::vector<VkDeviceMemory> m_depthMemories;
+	std::vector<VkImageView> m_depthImageViews;
 	std::vector<VkFramebuffer> m_framebuffers;
 	VkCommandBuffer m_commandBuffers[kFrameCount];
 	VkSemaphore m_imageAvailable[kFrameCount];
