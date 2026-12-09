@@ -980,6 +980,26 @@ HRESULT DX12Device::Resize(unsigned int width, unsigned int height)
 	return CreateRenderTargets();
 }
 
+bool DX12Device::SetScissorRect(const RendererScissorRect& rect)
+{
+	if (!m_frameOpen || !m_commandList) return false;
+	const int64_t right = static_cast<int64_t>(rect.lX) + rect.ulWidth;
+	const int64_t bottom = static_cast<int64_t>(rect.lY) + rect.ulHeight;
+	int64_t leftClipped = rect.lX < 0 ? 0 : (rect.lX > m_width ? m_width : rect.lX);
+	int64_t topClipped = rect.lY < 0 ? 0 : (rect.lY > m_height ? m_height : rect.lY);
+	int64_t rightClipped = right < 0 ? 0 : (right > m_width ? m_width : right);
+	int64_t bottomClipped = bottom < 0 ? 0 : (bottom > m_height ? m_height : bottom);
+	if (rightClipped < leftClipped) rightClipped = leftClipped;
+	if (bottomClipped < topClipped) bottomClipped = topClipped;
+	D3D12_RECT scissor = {};
+	scissor.left = static_cast<LONG>(leftClipped);
+	scissor.top = static_cast<LONG>(topClipped);
+	scissor.right = static_cast<LONG>(rightClipped);
+	scissor.bottom = static_cast<LONG>(bottomClipped);
+	m_commandList->RSSetScissorRects(1, &scissor);
+	return true;
+}
+
 ID3D12Device* DX12Device::GetDevice() const
 {
 	return m_device.Get();

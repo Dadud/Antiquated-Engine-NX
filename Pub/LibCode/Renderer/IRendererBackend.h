@@ -146,6 +146,14 @@ struct RendererTextureHandle
 	RendererBackendType eBackend;
 };
 
+struct RendererScissorRect
+{
+	int32_t lX;
+	int32_t lY;
+	uint32_t ulWidth;
+	uint32_t ulHeight;
+};
+
 enum
 {
 	RENDERER_TEXTURE_SLOT_COUNT = 7,
@@ -179,6 +187,8 @@ public:
 	virtual bool BeginRenderFrame(float red, float green, float blue, float alpha) = 0;
 	virtual bool EndRenderFrame() = 0;
 	virtual bool ResizeRenderSurface(uint32_t width, uint32_t height) = 0;
+	// Clips the rectangle to the active render surface. Call during an open frame.
+	virtual bool SetScissorRect(const RendererScissorRect& rect) = 0;
 	virtual RendererCapabilities GetCapabilities() const = 0;
 	virtual bool CreateBuffer(const RendererBufferCreateInfo& createInfo, RendererBufferHandle* pHandle) = 0;
 	// Buffer updates may wait for submitted GPU work before writing host-visible memory.

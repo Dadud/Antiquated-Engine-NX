@@ -329,6 +329,30 @@ bool VulkanDevice::ResizeRenderSurface(uint32_t width, uint32_t height)
 	return RecreateSwapChain();
 }
 
+bool VulkanDevice::SetScissorRect(const RendererScissorRect& rect)
+{
+	if (!m_frameOpen || m_commandBuffers[m_frameIndex] == VK_NULL_HANDLE) return false;
+	const int64_t right = static_cast<int64_t>(rect.lX) + rect.ulWidth;
+	const int64_t bottom = static_cast<int64_t>(rect.lY) + rect.ulHeight;
+	const int64_t leftClipped = rect.lX < 0 ? 0 : (rect.lX > static_cast<int64_t>(m_swapChainExtent.width) ?
+		m_swapChainExtent.width : rect.lX);
+	const int64_t topClipped = rect.lY < 0 ? 0 : (rect.lY > static_cast<int64_t>(m_swapChainExtent.height) ?
+		m_swapChainExtent.height : rect.lY);
+	int64_t rightClipped = right < 0 ? 0 : (right > static_cast<int64_t>(m_swapChainExtent.width) ?
+		m_swapChainExtent.width : right);
+	int64_t bottomClipped = bottom < 0 ? 0 : (bottom > static_cast<int64_t>(m_swapChainExtent.height) ?
+		m_swapChainExtent.height : bottom);
+	if (rightClipped < leftClipped) rightClipped = leftClipped;
+	if (bottomClipped < topClipped) bottomClipped = topClipped;
+	VkRect2D scissor = {};
+	scissor.offset.x = static_cast<int32_t>(leftClipped);
+	scissor.offset.y = static_cast<int32_t>(topClipped);
+	scissor.extent.width = static_cast<uint32_t>(rightClipped - leftClipped);
+	scissor.extent.height = static_cast<uint32_t>(bottomClipped - topClipped);
+	vkCmdSetScissor(m_commandBuffers[m_frameIndex], 0, 1, &scissor);
+	return true;
+}
+
 RendererCapabilities VulkanDevice::GetCapabilities() const
 {
 	RendererCapabilities capabilities = {};

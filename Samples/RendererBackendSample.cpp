@@ -244,7 +244,8 @@ int main(int argc, char** argv)
 		if (!running) break;
 		if (renderer->BeginRenderFrame(0.035f, 0.055f, 0.085f, 1.0f))
 		{
-			bool frameReady = renderer->SetGraphicsPipeline(pipeline);
+			RendererScissorRect scissor = { 0, 0, static_cast<uint32_t>(width), static_cast<uint32_t>(height) };
+			bool frameReady = renderer->SetScissorRect(scissor) && renderer->SetGraphicsPipeline(pipeline);
 			for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
 			{
 				frameReady = frameReady && renderer->SetTexture(textures[i], i);
