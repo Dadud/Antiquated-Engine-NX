@@ -3,7 +3,7 @@
 #include <Rendering.h>
 #include "../Pub/LibCode/Engine/ModelMaterialData.h"
 
-// Standalone renderer target shim: mirrors ModelMaterialData's defaults without linking its D3D9-coupled implementation.
+// Standalone renderer fixture: mirrors ModelMaterialData defaults and adds synthetic Engine texture IDs for the sample resolver.
 ModelMaterialData::ModelMaterialData()
 	: m_bMaterialPropertiesActive(false)
 	, m_bMaterialPropertiesNightOnly(false)
@@ -18,10 +18,10 @@ ModelMaterialData::ModelMaterialData()
 	, m_bDoubleSided(false)
 	, m_nSurfaceType(SURFACE_NONE)
 	, m_nPhysicsSurface(0)
-	, m_hReliefTexture(NOTFOUND)
-	, m_fReliefDepth(0.0f)
-	, m_nReliefTextureWidth(0)
-	, m_nReliefTextureHeight(0)
+	, m_hReliefTexture(106)
+	, m_fReliefDepth(0.03f)
+	, m_nReliefTextureWidth(2)
+	, m_nReliefTextureHeight(2)
 	, m_pReliefSource(NULL)
 	, m_nReliefSourceSize(0)
 {
@@ -34,6 +34,9 @@ ModelMaterialData::ModelMaterialData()
 		m_aTexChannels[i].m_bAllowOverrideTexture = true;
 		m_aTexChannels[i].m_bEmbeddedTexture = false;
 	}
+	m_aTexChannels[DIFFUSEMAP].mhTexture = 100;
+	m_aTexChannels[NORMALMAP].mhTexture = 102;
+	m_aTexChannels[SPECULARMAP].mhTexture = 103;
 	for (int i = 0; i < 7; ++i) m_afSurface[i] = 0.0f;
 	for (int i = 0; i < NUM_COLOUR_CHANNELS; ++i)
 		m_aColours[i] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -50,6 +53,11 @@ ModelMaterialData::~ModelMaterialData()
 MATERIAL_COLOUR ModelMaterialData::GetColour(eCOLOUR_CHANNELS channel)
 {
 	return m_aColours[channel];
+}
+
+void ModelMaterialData::SetColour(eCOLOUR_CHANNELS channel, const MATERIAL_COLOUR* pColor)
+{
+	if (pColor != NULL) m_aColours[channel] = *pColor;
 }
 
 bool ModelMaterialData::IsActiveGlass(void)

@@ -73,12 +73,27 @@ static bool BindSampleDrawResources(IRendererBackend* renderer, RendererPipeline
 class RendererSampleTextureResolver : public EngineRendererTextureResolver
 {
 public:
+	RendererSampleTextureResolver() : m_pTextures(NULL) {}
+	void Initialise(const RendererTextureHandle* pTextures) { m_pTextures = pTextures; }
+
 	bool ResolveTexture(TEXTURE_HANDLE hEngineTexture, RendererTextureHandle* pRendererTexture)
 	{
-		(void)hEngineTexture;
-		(void)pRendererTexture;
-		return false;
+		if (m_pTextures == NULL || pRendererTexture == NULL) return false;
+		uint32_t textureIndex = RENDERER_TEXTURE_SLOT_COUNT;
+		switch (hEngineTexture)
+		{
+		case 100: textureIndex = 0; break;
+		case 102: textureIndex = 2; break;
+		case 103: textureIndex = 3; break;
+		case 106: textureIndex = 6; break;
+		default: return false;
+		}
+		*pRendererTexture = m_pTextures[textureIndex];
+		return pRendererTexture->ulGeneration != 0;
 	}
+
+private:
+	const RendererTextureHandle* m_pTextures;
 };
 
 static bool DrawEngineModelSample(EngineRendererModel* model, MODEL_RENDER_DATA* pModelData,
@@ -340,7 +355,10 @@ int main(int argc, char** argv)
 		engineModelData.pxBaseMesh = &engineMesh;
 		engineModelData.bModelType = ASSETTYPE_STATIC_MESH;
 		engineMaterial.SetAttrib(0);
-		engineMaterial.SetBlendType(ModelMaterialData::NONE);
+		engineMaterial.SetBlendType(ModelMaterialData::ALPHABLEND);
+		engineMaterial.SetSpecularPower(16.0f);
+		const MATERIAL_COLOUR sampleSpecular = { 0.25f, 0.25f, 0.25f, 1.0f };
+		engineMaterial.SetColour(ModelMaterialData::SPECULAR, &sampleSpecular);
 		engineModelData.pMaterialData = &engineMaterial;
 	}
 	engineIdentity._11 = engineIdentity._22 = engineIdentity._33 = engineIdentity._44 = 1.0f;
@@ -353,7 +371,7 @@ int main(int argc, char** argv)
 	engineMaterialContext.pfLightDirection = engineLightDirection;
 	engineMaterialContext.pfLightColor = engineLightColor;
 	engineMaterialContext.fAlphaCutoff = 0.5f;
-	engineMaterialContext.bEnableRelief = false;
+	engineMaterialContext.bEnableRelief = true;
 	engineMaterialContext.fReliefDepthScale = 1.0f;
 	Renderer2DBatch uiBatch;
 	RendererBufferCreateInfo bufferInfo = {};
@@ -388,6 +406,7 @@ int main(int argc, char** argv)
 		textureInfo.pInitialData = pixels[i];
 		resourcesReady = resourcesReady && renderer->CreateTexture(textureInfo, &textures[i]);
 	}
+	engineTextureResolver.Initialise(textures);
 	RendererTextureCreateInfo fontTextureInfo = {};
 	fontTextureInfo.ulWidth = 20;
 	fontTextureInfo.ulHeight = 10;
