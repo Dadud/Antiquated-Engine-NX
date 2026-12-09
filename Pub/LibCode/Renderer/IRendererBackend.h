@@ -199,6 +199,8 @@ public:
 	virtual bool SetUniformBuffer(RendererBufferHandle handle) = 0;
 	virtual bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) = 0;
 	virtual bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) = 0;
+	// Replaces a texture's full RGBA8 image outside a render frame. Dimensions stay unchanged; updates may wait for GPU work.
+	virtual bool UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes) = 0;
 	virtual void DestroyTexture(RendererTextureHandle handle) = 0;
 	virtual bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot) = 0;
 	virtual bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) = 0;

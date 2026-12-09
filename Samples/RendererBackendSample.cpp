@@ -178,6 +178,11 @@ int main(int argc, char** argv)
 		textureInfo.pInitialData = pixels[i];
 		resourcesReady = resourcesReady && renderer->CreateTexture(textureInfo, &textures[i]);
 	}
+	const unsigned char updatedReliefPixels[16] = {
+		150, 160, 170, 255, 170, 180, 190, 255,
+		190, 200, 210, 255, 210, 220, 230, 255
+	};
+	resourcesReady = resourcesReady && renderer->UpdateTexture(textures[6], updatedReliefPixels, sizeof(updatedReliefPixels));
 	const RendererVertexAttribute attributes[] = {
 		{ 0, static_cast<uint32_t>(offsetof(SampleVertex, position)), RENDERER_VERTEX_FLOAT3, "POSITION", 0 },
 		{ 1, static_cast<uint32_t>(offsetof(SampleVertex, color)), RENDERER_VERTEX_FLOAT4, "COLOR", 0 },

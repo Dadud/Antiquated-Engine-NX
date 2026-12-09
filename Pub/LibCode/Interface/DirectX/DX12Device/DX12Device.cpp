@@ -646,6 +646,8 @@ bool DX12Device::CreateTexture(const RendererTextureCreateInfo& createInfo, Rend
 	TextureResource& slot = m_textures[index];
 	if (slot.ulGeneration == 0) slot.ulGeneration = 1;
 	slot.pResource = texture;
+	slot.ulWidth = createInfo.ulWidth;
+	slot.ulHeight = createInfo.ulHeight;
 	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
 	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -658,6 +660,79 @@ bool DX12Device::CreateTexture(const RendererTextureCreateInfo& createInfo, Rend
 	pHandle->ulGeneration = slot.ulGeneration;
 	pHandle->eBackend = RENDERER_BACKEND_DX12;
 	return true;
+}
+
+bool DX12Device::UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes)
+{
+	const int index = FindTexture(handle);
+	if (index < 0 || pData == NULL || m_frameOpen || !m_commandQueue || !m_commandList ||
+		!m_commandAllocator[m_frameIndex] || !m_fence) return false;
+	const uint64_t sourceRowPitch = static_cast<uint64_t>(m_textures[index].ulWidth) * 4;
+	const uint64_t sourceSize = sourceRowPitch * m_textures[index].ulHeight;
+	if (ullDataSizeBytes < sourceSize || sourceSize > std::numeric_limits<SIZE_T>::max()) return false;
+	if (FAILED(WaitForFrame())) return false;
+
+	const D3D12_RESOURCE_DESC textureDesc = m_textures[index].pResource->GetDesc();
+	D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint = {};
+	UINT rowCount = 0;
+	UINT64 rowSize = 0;
+	UINT64 uploadSize = 0;
+	m_device->GetCopyableFootprints(&textureDesc, 0, 1, 0, &footprint, &rowCount, &rowSize, &uploadSize);
+	if (rowCount != m_textures[index].ulHeight || rowSize != sourceRowPitch ||
+		uploadSize > std::numeric_limits<SIZE_T>::max()) return false;
+	D3D12_RESOURCE_DESC uploadDesc = {};
+	uploadDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+	uploadDesc.Width = uploadSize;
+	uploadDesc.Height = 1;
+	uploadDesc.DepthOrArraySize = 1;
+	uploadDesc.MipLevels = 1;
+	uploadDesc.SampleDesc.Count = 1;
+	uploadDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+	D3D12_HEAP_PROPERTIES uploadHeap = {};
+	uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
+	uploadHeap.CreationNodeMask = 1;
+	uploadHeap.VisibleNodeMask = 1;
+	Microsoft::WRL::ComPtr<ID3D12Resource> upload;
+	if (FAILED(m_device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc,
+		D3D12_RESOURCE_STATE_GENERIC_READ, NULL, IID_PPV_ARGS(&upload)))) return false;
+	D3D12_RANGE readRange = { 0, 0 };
+	void* pUploadData = NULL;
+	if (FAILED(upload->Map(0, &readRange, &pUploadData))) return false;
+	for (uint32_t row = 0; row < rowCount; ++row)
+	{
+		unsigned char* pDestination = static_cast<unsigned char*>(pUploadData) + footprint.Offset +
+			static_cast<uint64_t>(row) * footprint.Footprint.RowPitch;
+		const unsigned char* pSource = static_cast<const unsigned char*>(pData) +
+			static_cast<uint64_t>(row) * sourceRowPitch;
+		std::memcpy(pDestination, pSource, static_cast<size_t>(sourceRowPitch));
+	}
+	D3D12_RANGE writtenRange = { 0, static_cast<SIZE_T>(uploadSize) };
+	upload->Unmap(0, &writtenRange);
+	if (FAILED(m_commandAllocator[m_frameIndex]->Reset()) ||
+		FAILED(m_commandList->Reset(m_commandAllocator[m_frameIndex].Get(), NULL))) return false;
+	D3D12_RESOURCE_BARRIER toCopy = {};
+	toCopy.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+	toCopy.Transition.pResource = m_textures[index].pResource.Get();
+	toCopy.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+	toCopy.Transition.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+	toCopy.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+	m_commandList->ResourceBarrier(1, &toCopy);
+	D3D12_TEXTURE_COPY_LOCATION destination = {};
+	destination.pResource = m_textures[index].pResource.Get();
+	destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	D3D12_TEXTURE_COPY_LOCATION source = {};
+	source.pResource = upload.Get();
+	source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+	source.PlacedFootprint = footprint;
+	m_commandList->CopyTextureRegion(&destination, 0, 0, 0, &source, NULL);
+	D3D12_RESOURCE_BARRIER toShader = toCopy;
+	toShader.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+	toShader.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+	m_commandList->ResourceBarrier(1, &toShader);
+	if (FAILED(m_commandList->Close())) return false;
+	ID3D12CommandList* commandLists[] = { m_commandList.Get() };
+	m_commandQueue->ExecuteCommandLists(1, commandLists);
+	return SUCCEEDED(WaitForFrame());
 }
 
 int DX12Device::FindTexture(RendererTextureHandle handle) const
@@ -676,6 +751,8 @@ void DX12Device::DestroyTexture(RendererTextureHandle handle)
 	if (index < 0 || FAILED(WaitForFrame())) return;
 	TextureResource& texture = m_textures[index];
 	texture.pResource.Reset();
+	texture.ulWidth = 0;
+	texture.ulHeight = 0;
 	++texture.ulGeneration;
 	if (texture.ulGeneration == 0) texture.ulGeneration = 1;
 }
@@ -1027,6 +1104,8 @@ void DX12Device::ReleaseTextures()
 	for (size_t i = 0; i < m_textures.size(); ++i)
 	{
 		m_textures[i].pResource.Reset();
+		m_textures[i].ulWidth = 0;
+		m_textures[i].ulHeight = 0;
 		++m_textures[i].ulGeneration;
 		if (m_textures[i].ulGeneration == 0) m_textures[i].ulGeneration = 1;
 	}

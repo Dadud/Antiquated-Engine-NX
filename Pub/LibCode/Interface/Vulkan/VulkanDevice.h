@@ -39,6 +39,7 @@ public:
 	bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) override;
 	bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) override;
 	bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) override;
+	bool UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes) override;
 	void DestroyTexture(RendererTextureHandle handle) override;
 	bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot) override;
 
@@ -95,6 +96,8 @@ private:
 		VkDeviceMemory memory;
 		VkImageView view;
 		VkDescriptorSet descriptorSet;
+		uint32_t width;
+		uint32_t height;
 		uint32_t generation;
 	};
 

@@ -79,5 +79,5 @@ The seam now exposes seven independently bound texture slots, including the exis
 
 - No SDL3 implementation of `Platform.h`, no SDL3 event translation for engine input, no SDL3-owned application loop, and no build target for Engine/Interface/GameCommon on SDL3.
 - No old Interface/Engine rendering adapter; the triangle sample proves only the internal seam's basic draw path.
-- The seam now binds up to seven textures per draw and one uniform buffer (`b1` on DX12, set 7/binding 0 on Vulkan), limited to 64 KiB. Vulkan initialization requires at least eight bound descriptor sets for this layout. The seam still lacks dynamic per-frame buffer streaming, configurable samplers, render targets, compute, and shadows.
+- The seam now binds up to seven textures per draw and one uniform buffer (`b1` on DX12, set 7/binding 0 on Vulkan), limited to 64 KiB. RGBA8 textures support full-image updates outside an active render frame at their original dimensions. Vulkan initialization requires at least eight bound descriptor sets for this layout. The seam still lacks dynamic per-frame buffer streaming, configurable samplers, render targets, compute, and shadows.
 - No end-to-end build or runtime evidence from this environment; CMake, DXC, and MSBuild are unavailable here.
