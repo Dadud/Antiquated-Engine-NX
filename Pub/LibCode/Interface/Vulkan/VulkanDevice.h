@@ -48,6 +48,7 @@ private:
 	static const unsigned int kFrameCount = 2;
 	static const unsigned int kTextureCount = 129;
 	static const unsigned int kDrawDescriptorSetsPerPool = 256;
+	struct BufferResource;
 
 	bool SelectPhysicalDevice();
 	bool CreateLogicalDevice();
@@ -65,6 +66,9 @@ private:
 	void DestroyTextureBindingResources();
 	bool RecreateSwapChain();
 	int FindBuffer(RendererBufferHandle handle) const;
+	VkBuffer GetBufferResource(const BufferResource& buffer) const;
+	VkDeviceMemory GetBufferMemory(const BufferResource& buffer) const;
+	VkMemoryPropertyFlags GetBufferMemoryFlags(const BufferResource& buffer) const;
 	int FindPipeline(RendererPipelineHandle handle) const;
 	int FindTexture(RendererTextureHandle handle) const;
 	bool FindMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags requiredFlags,
@@ -73,9 +77,12 @@ private:
 	struct BufferResource
 	{
 		VkBuffer buffer;
+	VkBuffer secondFrameBuffer;
 		VkDeviceMemory memory;
+	VkDeviceMemory secondFrameMemory;
 		VkDeviceSize size;
 		VkMemoryPropertyFlags memoryFlags;
+		VkMemoryPropertyFlags secondFrameMemoryFlags;
 		uint32_t usageFlags;
 		uint32_t generation;
 		void* mappedData;

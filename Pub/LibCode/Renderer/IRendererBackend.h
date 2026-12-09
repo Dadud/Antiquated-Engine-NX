@@ -47,6 +47,7 @@ enum RendererBufferUsageFlag
 	RENDERER_BUFFER_USAGE_VERTEX = 1 << 0,
 	RENDERER_BUFFER_USAGE_INDEX = 1 << 1,
 	RENDERER_BUFFER_USAGE_UNIFORM = 1 << 2,
+	RENDERER_BUFFER_USAGE_DYNAMIC = 1 << 3,
 };
 
 enum RendererVertexFormat
@@ -191,7 +192,8 @@ public:
 	virtual bool SetScissorRect(const RendererScissorRect& rect) = 0;
 	virtual RendererCapabilities GetCapabilities() const = 0;
 	virtual bool CreateBuffer(const RendererBufferCreateInfo& createInfo, RendererBufferHandle* pHandle) = 0;
-	// Buffer updates may wait for submitted GPU work before writing host-visible memory.
+	// Static buffers update outside frames and may wait for GPU work. Dynamic buffers keep one copy per frame;
+	// frame-local updates/maps select the active copy, while outside-frame updates refresh every copy. Initial data fills every copy.
 	virtual bool UpdateBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, const void* pData, uint64_t ullSizeBytes) = 0;
 	virtual void* MapBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, uint64_t ullSizeBytes) = 0;
 	virtual bool UnmapBuffer(RendererBufferHandle handle, bool bWasWritten) = 0;

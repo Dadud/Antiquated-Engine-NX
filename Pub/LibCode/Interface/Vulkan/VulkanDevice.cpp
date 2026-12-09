@@ -286,6 +286,11 @@ bool VulkanDevice::BeginRenderFrame(float red, float green, float blue, float al
 bool VulkanDevice::EndRenderFrame()
 {
 	if (m_device == VK_NULL_HANDLE || !m_frameOpen) return false;
+	for (size_t i = 0; i < m_buffers.size(); ++i)
+	{
+		if ((m_buffers[i].usageFlags & RENDERER_BUFFER_USAGE_DYNAMIC) != 0 && m_buffers[i].mappedData != NULL)
+			return false;
+	}
 	VkCommandBuffer commandBuffer = m_commandBuffers[m_frameIndex];
 	vkCmdEndRenderPass(commandBuffer);
 	if (vkEndCommandBuffer(commandBuffer) != VK_SUCCESS)
@@ -398,8 +403,10 @@ bool VulkanDevice::CreateBuffer(const RendererBufferCreateInfo& createInfo, Rend
 	pHandle->ulIndex = static_cast<uint32_t>(-1);
 	pHandle->ulGeneration = 0;
 	pHandle->eBackend = RENDERER_BACKEND_NONE;
-	const uint32_t validFlags = RENDERER_BUFFER_USAGE_VERTEX | RENDERER_BUFFER_USAGE_INDEX | RENDERER_BUFFER_USAGE_UNIFORM;
-	if (m_device == VK_NULL_HANDLE || createInfo.ullSizeBytes == 0 || createInfo.ulUsageFlags == 0 ||
+	const uint32_t validFlags = RENDERER_BUFFER_USAGE_VERTEX | RENDERER_BUFFER_USAGE_INDEX |
+		RENDERER_BUFFER_USAGE_UNIFORM | RENDERER_BUFFER_USAGE_DYNAMIC;
+	const uint32_t resourceFlags = createInfo.ulUsageFlags & ~RENDERER_BUFFER_USAGE_DYNAMIC;
+	if (m_device == VK_NULL_HANDLE || m_frameOpen || createInfo.ullSizeBytes == 0 || resourceFlags == 0 ||
 		(createInfo.ulUsageFlags & ~validFlags) != 0 ||
 		((createInfo.ulUsageFlags & RENDERER_BUFFER_USAGE_UNIFORM) != 0 &&
 			(createInfo.ullSizeBytes > 65536 || createInfo.ullSizeBytes > m_physicalDeviceProperties.limits.maxUniformBufferRange)) ||
@@ -448,11 +455,49 @@ bool VulkanDevice::CreateBuffer(const RendererBufferCreateInfo& createInfo, Rend
 		vkDestroyBuffer(m_device, buffer, NULL);
 		return false;
 	}
+	VkBuffer secondFrameBuffer = VK_NULL_HANDLE;
+	VkDeviceMemory secondFrameMemory = VK_NULL_HANDLE;
+	VkMemoryPropertyFlags secondFrameMemoryFlags = 0;
+	if ((createInfo.ulUsageFlags & RENDERER_BUFFER_USAGE_DYNAMIC) != 0)
+	{
+		VkMemoryRequirements secondRequirements = {};
+		uint32_t secondMemoryType = 0;
+		if (vkCreateBuffer(m_device, &bufferInfo, NULL, &secondFrameBuffer) != VK_SUCCESS)
+		{
+			vkFreeMemory(m_device, memory, NULL);
+			vkDestroyBuffer(m_device, buffer, NULL);
+			return false;
+		}
+		vkGetBufferMemoryRequirements(m_device, secondFrameBuffer, &secondRequirements);
+		if (!FindMemoryType(secondRequirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+			VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &secondMemoryType, &secondFrameMemoryFlags))
+		{
+			vkDestroyBuffer(m_device, secondFrameBuffer, NULL);
+			vkDestroyBuffer(m_device, buffer, NULL);
+			vkFreeMemory(m_device, memory, NULL);
+			return false;
+		}
+		VkMemoryAllocateInfo secondAllocation = {};
+		secondAllocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+		secondAllocation.allocationSize = secondRequirements.size;
+		secondAllocation.memoryTypeIndex = secondMemoryType;
+		if (vkAllocateMemory(m_device, &secondAllocation, NULL, &secondFrameMemory) != VK_SUCCESS ||
+			vkBindBufferMemory(m_device, secondFrameBuffer, secondFrameMemory, 0) != VK_SUCCESS)
+		{
+			if (secondFrameMemory != VK_NULL_HANDLE) vkFreeMemory(m_device, secondFrameMemory, NULL);
+			vkDestroyBuffer(m_device, secondFrameBuffer, NULL);
+			vkFreeMemory(m_device, memory, NULL);
+			vkDestroyBuffer(m_device, buffer, NULL);
+			return false;
+		}
+	}
 
 	if (m_buffers.size() >= std::numeric_limits<uint32_t>::max())
 	{
-		vkFreeMemory(m_device, memory, NULL);
+		if (secondFrameBuffer != VK_NULL_HANDLE) vkDestroyBuffer(m_device, secondFrameBuffer, NULL);
+		if (secondFrameMemory != VK_NULL_HANDLE) vkFreeMemory(m_device, secondFrameMemory, NULL);
 		vkDestroyBuffer(m_device, buffer, NULL);
+		vkFreeMemory(m_device, memory, NULL);
 		return false;
 	}
 	uint32_t index = 0;
@@ -468,9 +513,12 @@ bool VulkanDevice::CreateBuffer(const RendererBufferCreateInfo& createInfo, Rend
 	}
 	BufferResource& slot = m_buffers[index];
 	slot.buffer = buffer;
+	slot.secondFrameBuffer = secondFrameBuffer;
 	slot.memory = memory;
+	slot.secondFrameMemory = secondFrameMemory;
 	slot.size = createInfo.ullSizeBytes;
 	slot.memoryFlags = memoryFlags;
+	slot.secondFrameMemoryFlags = secondFrameMemoryFlags;
 	slot.usageFlags = createInfo.ulUsageFlags;
 	pHandle->ulIndex = index;
 	pHandle->ulGeneration = slot.generation;
@@ -490,6 +538,35 @@ bool VulkanDevice::CreateBuffer(const RendererBufferCreateInfo& createInfo, Rend
 bool VulkanDevice::UpdateBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, const void* pData, uint64_t ullSizeBytes)
 {
 	if (pData == NULL || ullSizeBytes == 0) return false;
+	const int index = FindBuffer(handle);
+	if (index < 0) return false;
+	BufferResource& buffer = m_buffers[index];
+	if ((buffer.usageFlags & RENDERER_BUFFER_USAGE_DYNAMIC) != 0 && !m_frameOpen)
+	{
+		if (ullOffsetBytes > buffer.size || ullSizeBytes > buffer.size - ullOffsetBytes ||
+			vkDeviceWaitIdle(m_device) != VK_SUCCESS) return false;
+		VkDeviceMemory memories[kFrameCount] = { buffer.memory, buffer.secondFrameMemory };
+		VkMemoryPropertyFlags flags[kFrameCount] = { buffer.memoryFlags, buffer.secondFrameMemoryFlags };
+		for (unsigned int frame = 0; frame < kFrameCount; ++frame)
+		{
+			void* mapped = NULL;
+			if (vkMapMemory(m_device, memories[frame], 0, VK_WHOLE_SIZE, 0, &mapped) != VK_SUCCESS) return false;
+			std::memcpy(static_cast<unsigned char*>(mapped) + static_cast<size_t>(ullOffsetBytes),
+				pData, static_cast<size_t>(ullSizeBytes));
+			bool flushed = true;
+			if ((flags[frame] & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0)
+			{
+				VkMappedMemoryRange range = {};
+				range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+				range.memory = memories[frame];
+				range.size = VK_WHOLE_SIZE;
+				flushed = vkFlushMappedMemoryRanges(m_device, 1, &range) == VK_SUCCESS;
+			}
+			vkUnmapMemory(m_device, memories[frame]);
+			if (!flushed) return false;
+		}
+		return true;
+	}
 	void* pMapped = MapBuffer(handle, ullOffsetBytes, ullSizeBytes);
 	if (pMapped == NULL) return false;
 	std::memcpy(pMapped, pData, static_cast<size_t>(ullSizeBytes));
@@ -499,14 +576,17 @@ bool VulkanDevice::UpdateBuffer(RendererBufferHandle handle, uint64_t ullOffsetB
 void* VulkanDevice::MapBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, uint64_t ullSizeBytes)
 {
 	const int index = FindBuffer(handle);
-	if (m_frameOpen || index < 0 || ullSizeBytes == 0 || m_buffers[index].mappedData != NULL ||
+	if (index < 0 || ullSizeBytes == 0 || m_buffers[index].mappedData != NULL ||
 		ullOffsetBytes > m_buffers[index].size || ullSizeBytes > m_buffers[index].size - ullOffsetBytes)
 	{
 		return NULL;
 	}
-	if (vkDeviceWaitIdle(m_device) != VK_SUCCESS) return NULL;
 	BufferResource& buffer = m_buffers[index];
-	if (vkMapMemory(m_device, buffer.memory, 0, VK_WHOLE_SIZE, 0, &buffer.mappedData) != VK_SUCCESS) return NULL;
+	const bool dynamic = (buffer.usageFlags & RENDERER_BUFFER_USAGE_DYNAMIC) != 0;
+	if ((dynamic && !m_frameOpen) || (!dynamic && m_frameOpen)) return NULL;
+	if (!dynamic && vkDeviceWaitIdle(m_device) != VK_SUCCESS) return NULL;
+	const VkDeviceMemory memory = GetBufferMemory(buffer);
+	if (memory == VK_NULL_HANDLE || vkMapMemory(m_device, memory, 0, VK_WHOLE_SIZE, 0, &buffer.mappedData) != VK_SUCCESS) return NULL;
 	buffer.mappedOffset = ullOffsetBytes;
 	buffer.mappedSize = ullSizeBytes;
 	return static_cast<unsigned char*>(buffer.mappedData) + static_cast<size_t>(ullOffsetBytes);
@@ -517,17 +597,20 @@ bool VulkanDevice::UnmapBuffer(RendererBufferHandle handle, bool bWasWritten)
 	const int index = FindBuffer(handle);
 	if (index < 0 || m_buffers[index].mappedData == NULL) return false;
 	BufferResource& buffer = m_buffers[index];
+	const VkDeviceMemory memory = GetBufferMemory(buffer);
+	const VkMemoryPropertyFlags memoryFlags = GetBufferMemoryFlags(buffer);
+	if (memory == VK_NULL_HANDLE) return false;
 	bool flushed = true;
-	if (bWasWritten && (buffer.memoryFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0)
+	if (bWasWritten && (memoryFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0)
 	{
 		VkMappedMemoryRange range = {};
 		range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
-		range.memory = buffer.memory;
+		range.memory = memory;
 		range.offset = 0;
 		range.size = VK_WHOLE_SIZE;
 		flushed = vkFlushMappedMemoryRanges(m_device, 1, &range) == VK_SUCCESS;
 	}
-	vkUnmapMemory(m_device, buffer.memory);
+	vkUnmapMemory(m_device, memory);
 	buffer.mappedData = NULL;
 	buffer.mappedOffset = 0;
 	buffer.mappedSize = 0;
@@ -544,13 +627,18 @@ void VulkanDevice::DestroyBuffer(RendererBufferHandle handle)
 	if (vkDeviceWaitIdle(m_device) != VK_SUCCESS || !ResetDrawDescriptorPools()) return;
 	if (m_boundUniformBuffer == index) m_boundUniformBuffer = -1;
 	if (buffer.buffer != VK_NULL_HANDLE) vkDestroyBuffer(m_device, buffer.buffer, NULL);
+	if (buffer.secondFrameBuffer != VK_NULL_HANDLE) vkDestroyBuffer(m_device, buffer.secondFrameBuffer, NULL);
 	if (buffer.memory != VK_NULL_HANDLE) vkFreeMemory(m_device, buffer.memory, NULL);
+	if (buffer.secondFrameMemory != VK_NULL_HANDLE) vkFreeMemory(m_device, buffer.secondFrameMemory, NULL);
 	buffer.buffer = VK_NULL_HANDLE;
+	buffer.secondFrameBuffer = VK_NULL_HANDLE;
 	m_vertexBufferBound = false;
 	m_indexBufferBound = false;
 	buffer.memory = VK_NULL_HANDLE;
+	buffer.secondFrameMemory = VK_NULL_HANDLE;
 	buffer.size = 0;
 	buffer.memoryFlags = 0;
+	buffer.secondFrameMemoryFlags = 0;
 	buffer.usageFlags = 0;
 	++buffer.generation;
 	if (buffer.generation == 0) buffer.generation = 1;
@@ -833,7 +921,9 @@ bool VulkanDevice::SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffs
 		(m_buffers[index].usageFlags & RENDERER_BUFFER_USAGE_VERTEX) == 0 ||
 		ullOffsetBytes >= m_buffers[index].size || m_buffers[index].mappedData != NULL) return false;
 	VkDeviceSize offset = ullOffsetBytes;
-	vkCmdBindVertexBuffers(m_commandBuffers[m_frameIndex], 0, 1, &m_buffers[index].buffer, &offset);
+	const VkBuffer buffer = GetBufferResource(m_buffers[index]);
+	if (buffer == VK_NULL_HANDLE) return false;
+	vkCmdBindVertexBuffers(m_commandBuffers[m_frameIndex], 0, 1, &buffer, &offset);
 	m_vertexBufferBound = true;
 	m_boundVertexCount = (m_buffers[index].size - ullOffsetBytes) / m_pipelines[m_boundPipeline].vertexStride;
 	return true;
@@ -853,7 +943,9 @@ bool VulkanDevice::SetIndexBuffer(RendererBufferHandle handle, RendererIndexForm
 	}
 	else if (eFormat != RENDERER_INDEX_UINT16) return false;
 	if (ullOffsetBytes % stride != 0) return false;
-	vkCmdBindIndexBuffer(m_commandBuffers[m_frameIndex], m_buffers[index].buffer, ullOffsetBytes, type);
+	const VkBuffer buffer = GetBufferResource(m_buffers[index]);
+	if (buffer == VK_NULL_HANDLE) return false;
+	vkCmdBindIndexBuffer(m_commandBuffers[m_frameIndex], buffer, ullOffsetBytes, type);
 	m_indexBufferBound = true;
 	m_boundIndexCount = (m_buffers[index].size - ullOffsetBytes) / stride;
 	return true;
@@ -922,7 +1014,7 @@ bool VulkanDevice::BindDrawResources()
 	{
 		const BufferResource& buffer = m_buffers[m_boundUniformBuffer];
 		VkDescriptorBufferInfo bufferInfo = {};
-		bufferInfo.buffer = buffer.buffer;
+		bufferInfo.buffer = GetBufferResource(buffer);
 		bufferInfo.range = buffer.size;
 		bufferInfos.push_back(bufferInfo);
 		VkWriteDescriptorSet write = {};
@@ -1365,6 +1457,27 @@ int VulkanDevice::FindBuffer(RendererBufferHandle handle) const
 	const BufferResource& buffer = m_buffers[handle.ulIndex];
 	if (buffer.buffer == VK_NULL_HANDLE || buffer.generation != handle.ulGeneration) return -1;
 	return static_cast<int>(handle.ulIndex);
+}
+
+VkBuffer VulkanDevice::GetBufferResource(const BufferResource& buffer) const
+{
+	if ((buffer.usageFlags & RENDERER_BUFFER_USAGE_DYNAMIC) != 0 && m_frameIndex != 0)
+		return buffer.secondFrameBuffer;
+	return buffer.buffer;
+}
+
+VkDeviceMemory VulkanDevice::GetBufferMemory(const BufferResource& buffer) const
+{
+	if ((buffer.usageFlags & RENDERER_BUFFER_USAGE_DYNAMIC) != 0 && m_frameIndex != 0)
+		return buffer.secondFrameMemory;
+	return buffer.memory;
+}
+
+VkMemoryPropertyFlags VulkanDevice::GetBufferMemoryFlags(const BufferResource& buffer) const
+{
+	if ((buffer.usageFlags & RENDERER_BUFFER_USAGE_DYNAMIC) != 0 && m_frameIndex != 0)
+		return buffer.secondFrameMemoryFlags;
+	return buffer.memoryFlags;
 }
 
 bool VulkanDevice::FindMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags requiredFlags,
@@ -1884,15 +1997,20 @@ void VulkanDevice::DestroyBuffers()
 	{
 		if (m_buffers[i].mappedData != NULL)
 		{
-			vkUnmapMemory(m_device, m_buffers[i].memory);
+			vkUnmapMemory(m_device, GetBufferMemory(m_buffers[i]));
 			m_buffers[i].mappedData = NULL;
 		}
 		if (m_buffers[i].buffer != VK_NULL_HANDLE) vkDestroyBuffer(m_device, m_buffers[i].buffer, NULL);
+		if (m_buffers[i].secondFrameBuffer != VK_NULL_HANDLE) vkDestroyBuffer(m_device, m_buffers[i].secondFrameBuffer, NULL);
 		if (m_buffers[i].memory != VK_NULL_HANDLE) vkFreeMemory(m_device, m_buffers[i].memory, NULL);
+		if (m_buffers[i].secondFrameMemory != VK_NULL_HANDLE) vkFreeMemory(m_device, m_buffers[i].secondFrameMemory, NULL);
 		m_buffers[i].buffer = VK_NULL_HANDLE;
+		m_buffers[i].secondFrameBuffer = VK_NULL_HANDLE;
 		m_buffers[i].memory = VK_NULL_HANDLE;
+		m_buffers[i].secondFrameMemory = VK_NULL_HANDLE;
 		m_buffers[i].size = 0;
 		m_buffers[i].memoryFlags = 0;
+		m_buffers[i].secondFrameMemoryFlags = 0;
 		m_buffers[i].usageFlags = 0;
 		++m_buffers[i].generation;
 		if (m_buffers[i].generation == 0) m_buffers[i].generation = 1;

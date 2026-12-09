@@ -154,18 +154,18 @@ int main(int argc, char** argv)
 	bool resourcesReady = LoadFile(vertexShaderPath, &vertexShader) && LoadFile(pixelShaderPath, &pixelShader);
 	RendererBufferCreateInfo bufferInfo = {};
 	bufferInfo.ullSizeBytes = sizeof(vertices);
-	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_VERTEX;
+	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_VERTEX | RENDERER_BUFFER_USAGE_DYNAMIC;
 	bufferInfo.ullInitialDataSizeBytes = sizeof(vertices);
 	bufferInfo.pInitialData = vertices;
 	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &vertexBuffer);
 	bufferInfo.ullSizeBytes = sizeof(indices);
-	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_INDEX;
+	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_INDEX | RENDERER_BUFFER_USAGE_DYNAMIC;
 	bufferInfo.ullInitialDataSizeBytes = sizeof(indices);
 	bufferInfo.pInitialData = indices;
 	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &indexBuffer);
 	const float tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	bufferInfo.ullSizeBytes = sizeof(tint);
-	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_UNIFORM;
+	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_UNIFORM | RENDERER_BUFFER_USAGE_DYNAMIC;
 	bufferInfo.ullInitialDataSizeBytes = sizeof(tint);
 	bufferInfo.pInitialData = tint;
 	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &uniformBuffer);
@@ -245,7 +245,10 @@ int main(int argc, char** argv)
 		if (renderer->BeginRenderFrame(0.035f, 0.055f, 0.085f, 1.0f))
 		{
 			RendererScissorRect scissor = { 0, 0, static_cast<uint32_t>(width), static_cast<uint32_t>(height) };
-			bool frameReady = renderer->SetScissorRect(scissor) && renderer->SetGraphicsPipeline(pipeline);
+			bool frameReady = renderer->UpdateBuffer(vertexBuffer, 0, vertices, sizeof(vertices)) &&
+				renderer->UpdateBuffer(indexBuffer, 0, indices, sizeof(indices)) &&
+				renderer->UpdateBuffer(uniformBuffer, 0, tint, sizeof(tint)) &&
+				renderer->SetScissorRect(scissor) && renderer->SetGraphicsPipeline(pipeline);
 			for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
 			{
 				frameReady = frameReady && renderer->SetTexture(textures[i], i);

@@ -55,6 +55,7 @@ public:
 private:
 	static const unsigned int kFrameCount = 2;
 	static const unsigned int kTextureCount = 128;
+	struct BufferResource;
 
 	HRESULT CreateRenderTargets();
 	HRESULT WaitForFrame();
@@ -63,12 +64,14 @@ private:
 	void ReleasePipelines();
 	void ReleaseTextures();
 	int FindBuffer(RendererBufferHandle handle) const;
+	ID3D12Resource* GetBufferResource(const BufferResource& buffer) const;
 	int FindPipeline(RendererPipelineHandle handle) const;
 	int FindTexture(RendererTextureHandle handle) const;
 
 	struct BufferResource
 	{
 		Microsoft::WRL::ComPtr<ID3D12Resource> pResource;
+		Microsoft::WRL::ComPtr<ID3D12Resource> pSecondFrameResource;
 		uint64_t ullSizeBytes;
 		uint32_t ulUsageFlags;
 		uint32_t ulGeneration;
