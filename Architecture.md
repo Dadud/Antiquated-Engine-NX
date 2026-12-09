@@ -207,8 +207,11 @@ Live vs dead code paths
 | Path | Status |
 |------|--------|
 | DirectX 9 (D3D9Ex) on Win32 | **Live** — the only fully working renderer |
+| DirectX 12 (Win32) | Bootstrap only — internal `DX12Device` creates a device, queue, flip-model swapchain, render targets, and supports clear/present/resize; not connected to Interface or Engine rendering |
+| Renderer seam | Internal shared `IRendererBackend` lifecycle contract exists in `Pub\LibCode\Renderer`; DX9 still uses its original path, and the contract does not yet cover draw/resource operations |
 | OpenGL (`USING_OPENGL`) | Partial; compiles in places, not maintained |
 | DirectX 11 (`TUD11`) | Experimental; many `#ifdef TUD11` branches in DX code but not a working build |
+| Vulkan | Not implemented |
 | Marmalade (mobile SDK) | Dead (SDK discontinued); keep files, don't extend |
 | Unix / GTK CodeUtil | Historic server/tool builds; not built from these solutions (`CodeUtilLinux.vcxproj` exists) |
 | Oculus VR (`OculusDX`, `EngineEnableVR`) | Legacy, old LibOVR |

@@ -52,6 +52,9 @@
     <Filter Include="RenderScene">
       <UniqueIdentifier>{a03b6a19-2689-40cc-9af8-0e1bea27242e}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Renderer">
+      <UniqueIdentifier>{1cf8b2f3-c7b6-4e17-9b09-d47e078a4211}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Include\DirectX">
       <UniqueIdentifier>{66f778e6-cf21-424f-9149-1146162ac745}</UniqueIdentifier>
     </Filter>
@@ -118,6 +121,9 @@
       <Filter>Include</Filter>
     </ClInclude>
     <ClInclude Include="..\LibCode\Engine\BaseMesh.h" />
+    <ClInclude Include="..\LibCode\Renderer\IRendererBackend.h">
+      <Filter>Renderer</Filter>
+    </ClInclude>
     <ClInclude Include="..\LibCode\Engine\CollisionMaths.h" />
     <ClInclude Include="..\LibCode\Engine\EngineCamera.h" />
     <ClInclude Include="..\Include\EngineMaths.h" />

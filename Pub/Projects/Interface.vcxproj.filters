@@ -43,6 +43,12 @@
     <Filter Include="DirectX\DX11Device">
       <UniqueIdentifier>{55298229-f1e7-4c72-ae3e-7857799daf16}</UniqueIdentifier>
     </Filter>
+    <Filter Include="DirectX\DX12Device">
+      <UniqueIdentifier>{edb582a6-f4ef-48ad-a59b-6770c982913b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Renderer">
+      <UniqueIdentifier>{4ab55b1f-19c9-48cb-b52f-473020e85b86}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Common\Font">
       <UniqueIdentifier>{915baba3-5292-45ff-b484-2095a020104c}</UniqueIdentifier>
     </Filter>
@@ -107,6 +113,9 @@
     </ClCompile>
     <ClCompile Include="..\LibCode\Interface\DirectX\DX11Device\DX11Device.cpp">
       <Filter>DirectX\DX11Device</Filter>
+    </ClCompile>
+    <ClCompile Include="..\LibCode\Interface\DirectX\DX12Device\DX12Device.cpp">
+      <Filter>DirectX\DX12Device</Filter>
     </ClCompile>
     <ClCompile Include="..\LibCode\Interface\Common\Font\FontCommon.cpp">
       <Filter>Common\Font</Filter>
@@ -175,6 +184,12 @@
     </ClInclude>
     <ClInclude Include="..\LibCode\Interface\DirectX\DX11Device\DX11Device.h">
       <Filter>DirectX\DX11Device</Filter>
+    </ClInclude>
+    <ClInclude Include="..\LibCode\Interface\DirectX\DX12Device\DX12Device.h">
+      <Filter>DirectX\DX12Device</Filter>
+    </ClInclude>
+    <ClInclude Include="..\LibCode\Renderer\IRendererBackend.h">
+      <Filter>Renderer</Filter>
     </ClInclude>
     <ClInclude Include="..\LibCode\Interface\Common\Font\FontCommon.h">
       <Filter>Common\Font</Filter>

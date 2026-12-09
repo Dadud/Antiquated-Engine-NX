@@ -999,6 +999,7 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Tool Release|x64'">true</ExcludedFromBuild>
     </CustomBuild>
     <ClInclude Include="..\LibCode\Engine\BaseMesh.h" />
+    <ClInclude Include="..\LibCode\Renderer\IRendererBackend.h" />
     <ClInclude Include="..\LibCode\Engine\CollisionMaths.h" />
     <ClInclude Include="..\Include\Engine.h" />
     <ClInclude Include="..\LibCode\Engine\EngineCamera.h" />
