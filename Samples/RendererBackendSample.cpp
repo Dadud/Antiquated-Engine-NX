@@ -14,6 +14,12 @@ struct SampleVertex
 	float uv[2];
 };
 
+struct SampleMaterial
+{
+	float lightTransform[16];
+	float tint[4];
+};
+
 static bool LoadFile(const char* pPath, std::vector<unsigned char>* pBytes)
 {
 	FILE* pFile = std::fopen(pPath, "rb");
@@ -132,11 +138,14 @@ int main(int argc, char** argv)
 	std::vector<unsigned char> vertexShader;
 	std::vector<unsigned char> pixelShader;
 	const SampleVertex vertices[] = {
-		{ { 0.0f, 0.65f, 0.0f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.5f, 0.0f } },
-		{ { 0.65f, -0.55f, 0.0f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f } },
-		{ { -0.65f, -0.55f, 0.0f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.0f, 1.0f } },
+		{ { 0.0f, 0.65f, 0.6f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.5f, 0.0f } },
+		{ { 0.65f, -0.55f, 0.6f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f } },
+		{ { -0.65f, -0.55f, 0.6f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.0f, 1.0f } },
+		{ { -0.25f, 0.65f, 0.2f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.5f, 0.0f } },
+		{ { 0.4f, -0.55f, 0.2f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f } },
+		{ { -0.9f, -0.55f, 0.2f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.0f, 1.0f } },
 	};
-	const uint16_t indices[] = { 0, 1, 2 };
+	const uint16_t indices[] = { 0, 1, 2, 3, 4, 5 };
 	const unsigned char pixels[RENDERER_TEXTURE_SLOT_COUNT][16] = {
 		{ 255, 80, 60, 255,  60, 220, 100, 255, 60, 100, 255, 255, 255, 220, 60, 255 },
 		{ 180, 190, 210, 255, 220, 210, 180, 255, 150, 170, 190, 255, 230, 220, 200, 255 },
@@ -164,11 +173,15 @@ int main(int argc, char** argv)
 	bufferInfo.ullInitialDataSizeBytes = sizeof(indices);
 	bufferInfo.pInitialData = indices;
 	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &indexBuffer);
-	const float tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-	bufferInfo.ullSizeBytes = sizeof(tint);
+	SampleMaterial material = {
+		{ 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+			0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f },
+		{ 1.0f, 1.0f, 1.0f, 1.0f }
+	};
 	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_UNIFORM | RENDERER_BUFFER_USAGE_DYNAMIC;
-	bufferInfo.ullInitialDataSizeBytes = sizeof(tint);
-	bufferInfo.pInitialData = tint;
+	bufferInfo.ullSizeBytes = sizeof(material);
+	bufferInfo.ullInitialDataSizeBytes = sizeof(material);
+	bufferInfo.pInitialData = &material;
 	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &uniformBuffer);
 	RendererTextureCreateInfo textureInfo = {};
 	textureInfo.ulWidth = 2;
@@ -255,26 +268,31 @@ int main(int argc, char** argv)
 			RendererScissorRect surfaceScissor = { 0, 0, static_cast<uint32_t>(width), static_cast<uint32_t>(height) };
 			bool frameReady = renderer->UpdateBuffer(vertexBuffer, 0, vertices, sizeof(vertices)) &&
 				renderer->UpdateBuffer(indexBuffer, 0, indices, sizeof(indices)) &&
-				renderer->UpdateBuffer(uniformBuffer, 0, tint, sizeof(tint)) &&
+				renderer->UpdateBuffer(uniformBuffer, 0, &material, sizeof(material)) &&
 				renderer->SetGraphicsPipeline(pipeline) &&
 				renderer->SetRenderTarget(renderTarget, 0.015f, 0.02f, 0.03f, 1.0f) &&
 				renderer->SetScissorRect(targetScissor);
-			for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
-			{
-				const RendererTextureHandle texture = i == 1 ? textures[0] : textures[i];
-				const RendererTextureFilter filter = i == 0 ? RENDERER_TEXTURE_FILTER_POINT : RENDERER_TEXTURE_FILTER_LINEAR;
-				const RendererTextureAddressMode address = i == 0 ? RENDERER_TEXTURE_ADDRESS_CLAMP : RENDERER_TEXTURE_ADDRESS_WRAP;
-				frameReady = frameReady && renderer->SetTexture(texture, i, filter, address);
-			}
 			if (!frameReady ||
 				!renderer->SetVertexBuffer(vertexBuffer, 0) ||
 				!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
 				!renderer->SetUniformBuffer(uniformBuffer) ||
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
-				!renderer->DrawIndexed(3, 0, 0) ||
+				!renderer->DrawIndexed(3, 3, 0) ||
 				!renderer->SetDefaultRenderTarget() ||
-				!renderer->SetScissorRect(surfaceScissor) ||
-				!renderer->SetTexture(renderTarget, 0) ||
+				!renderer->SetScissorRect(surfaceScissor))
+			{
+				std::fprintf(stderr, "Renderer shadow pass setup failed.\n");
+				running = false;
+			}
+			for (uint32_t i = 0; running && i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
+			{
+				if (i == 4) continue;
+				const RendererTextureHandle texture = i == 0 ? renderTarget : (i == 1 ? textures[0] : textures[i]);
+				const RendererTextureFilter filter = i == 0 ? RENDERER_TEXTURE_FILTER_POINT : RENDERER_TEXTURE_FILTER_LINEAR;
+				const RendererTextureAddressMode address = i == 0 ? RENDERER_TEXTURE_ADDRESS_CLAMP : RENDERER_TEXTURE_ADDRESS_WRAP;
+				if (!renderer->SetTexture(texture, i, filter, address)) running = false;
+			}
+			if (!running ||
 				!renderer->SetRenderTargetDepthTexture(renderTarget, 4, RENDERER_TEXTURE_FILTER_POINT,
 					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 				!renderer->DrawIndexed(3, 0, 0) || !renderer->EndRenderFrame())

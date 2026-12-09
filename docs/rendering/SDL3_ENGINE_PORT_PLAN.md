@@ -80,15 +80,19 @@ Backend completion criteria:
 - DX12 allocates target RTV/DSV/SRV descriptors without overlapping swapchain or color-texture descriptors, creates sampleable color/depth resources, transitions both attachments between write and shader-read states, and restores the swapchain viewport/scissor and depth attachment when switching back.
 - Vulkan creates format-compatible sampleable color/depth images and framebuffers, transitions target attachments to shader-read layouts when leaving them, and preserves the current window color when returning from an offscreen pass. Its clear, load, and target render passes remain compatible with the existing graphics pipelines.
 - Both backends reject target creation at zero or unsupported dimensions, reject invalid/stale/backend-mismatched handles, clip scissor rectangles to the selected target dimensions, and report the render-target capability only after the path is implemented.
-- The sample now renders into a small target, switches back to the surface, samples its color and depth, then presents. The SDL3 Interface work should use this behavior for post effects and shadow maps rather than inventing a second target model. Build and runtime verification are still required.
+- The sample now renders an occluder into a small target's depth attachment, switches back to the surface, compares receiver depth against the sampled map, then presents a hard-shadow result. This exercises the target transitions needed by a basic shadow pass. Build and runtime verification are still required.
 
 ### Texture sampling (implemented; mipmap work remains)
 
 Per-slot sampler state now supports point or linear filtering and wrap or clamp addressing. The sample binds the same image with point/clamp in one slot and linear/wrap in another. DX12 uses four prebuilt shader-visible samplers; Vulkan selects from four sampler objects when it snapshots each draw's descriptor set. Textures have one mip level, so mip selection and mip generation remain follow-up work. Upload/update and destruction synchronization stay governed by the existing outside-frame resource rules.
 
+### Shadow map sample (implemented; verification pending)
+
+The sample uses a first draw to write an offset occluder into the target depth attachment, then a second draw samples that attachment and compares light-space receiver depth with a small bias. UV conversion accounts for Vulkan and D3D viewport conventions. This is a basic hard-shadow demonstration; it does not provide depth-only targets, PCF filtering, cascades, or the legacy Engine shadow/material integration. The target still carries a color attachment because the current seam creates paired color/depth targets.
+
 ### After the seam: SDL3 application and legacy rendering
 
-With low-level targets implemented, the SDL3 host spike and Interface 2D path are the next integration workstreams in the order above. Do not treat this renderer milestone as whole-engine SDL3 support: platform event translation, engine build selection, direct D3D9 call sites, Engine mesh/material parity, shadows, and CodeUtil OS services remain separate planned work.
+With low-level targets and a sample hard-shadow pass implemented, the SDL3 host spike and Interface 2D path are the next integration workstreams in the order above. Do not treat this renderer milestone as whole-engine SDL3 support: platform event translation, engine build selection, direct D3D9 call sites, Engine mesh/material parity and shadow integration, and CodeUtil OS services remain separate planned work.
 
 ## SDL3 API references
 

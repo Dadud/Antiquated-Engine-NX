@@ -10,6 +10,7 @@ struct VertexOutput
 	float4 position : SV_Position;
 	float4 color : COLOR0;
 	float2 uv : TEXCOORD0;
+	float4 shadowPosition : TEXCOORD1;
 };
 
 #if defined(RENDERER_VULKAN)
@@ -32,6 +33,7 @@ struct SampleConstants
 [[vk::combinedImageSampler]][[vk::binding(6, 0)]] SamplerState reliefSampler : register(s6);
 struct SampleMaterial
 {
+	float4x4 lightTransform;
 	float4 tint;
 };
 [[vk::binding(7, 0)]] ConstantBuffer<SampleMaterial> sampleMaterial;
@@ -54,6 +56,7 @@ Texture2D<float4> reliefTexture : register(t6);
 SamplerState reliefSampler : register(s6);
 cbuffer SampleMaterial : register(b1)
 {
+	float4x4 lightTransform;
 	float4 tint;
 };
 #endif
@@ -68,6 +71,11 @@ VertexOutput VSMain(VertexInput input)
 #endif
 	output.color = input.color;
 	output.uv = input.uv;
+#if defined(RENDERER_VULKAN)
+	output.shadowPosition = mul(sampleMaterial.lightTransform, float4(input.position, 1.0));
+#else
+	output.shadowPosition = mul(lightTransform, float4(input.position, 1.0));
+#endif
 	return output;
 }
 
@@ -77,11 +85,18 @@ float4 PSMain(VertexOutput input) : SV_Target0
 	float4 detailColor = detailTexture.Sample(detailSampler, input.uv);
 	float mask = maskTexture.Sample(maskSampler, input.uv).r;
 	float4 glowColor = glowTexture.Sample(glowSampler, input.uv);
-	float depth = depthTexture.Sample(depthSampler, input.uv);
+	float2 shadowUV = input.shadowPosition.xy / input.shadowPosition.w;
+#if defined(RENDERER_VULKAN)
+	shadowUV = float2(shadowUV.x * 0.5 + 0.5, shadowUV.y * 0.5 + 0.5);
+#else
+	shadowUV = float2(shadowUV.x * 0.5 + 0.5, 0.5 - shadowUV.y * 0.5);
+#endif
+	float shadowDepth = depthTexture.Sample(depthSampler, shadowUV);
+	float lit = input.shadowPosition.z / input.shadowPosition.w <= shadowDepth + 0.005 ? 1.0 : 0.35;
 	float relief = reliefTexture.Sample(reliefSampler, input.uv).r;
 #if defined(RENDERER_VULKAN)
-	return (input.color * lerp(baseColor, detailColor, mask) * sampleMaterial.tint + glowColor * 0.1 + relief * 0.02) * (0.5 + depth * 0.5);
+	return (input.color * lerp(baseColor, detailColor, mask) * sampleMaterial.tint + glowColor * 0.1 + relief * 0.02) * lit;
 #else
-	return (input.color * lerp(baseColor, detailColor, mask) * tint + glowColor * 0.1 + relief * 0.02) * (0.5 + depth * 0.5);
+	return (input.color * lerp(baseColor, detailColor, mask) * tint + glowColor * 0.1 + relief * 0.02) * lit;
 #endif
 }
