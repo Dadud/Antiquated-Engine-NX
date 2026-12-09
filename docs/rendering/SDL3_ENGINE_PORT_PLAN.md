@@ -73,14 +73,14 @@ The SDL3 host, platform services, and legacy renderer bridge are separate workst
 
 ### Offscreen color/depth targets (implemented; verification pending)
 
-`RENDERER_CAPABILITY_RENDER_TARGETS` and `RENDERER_CAPABILITY_SAMPLEABLE_DEPTH` are available when the relevant backend paths are initialized. The internal API has additive target creation and selection calls, plus depth-attachment binding. DX12 implements RGBA8 color targets with typeless R32 depth attachments, explicit depth-write/shader-read transitions, and depth sampling after switching away. Vulkan implements format-compatible color/depth targets, a read-only depth layout for sampling, and render-pass switching that preserves the window image for compositing. Both backends reject color or depth feedback from the active target. Destroying a target waits for GPU use and invalidates its handle.
+`RENDERER_CAPABILITY_RENDER_TARGETS` and `RENDERER_CAPABILITY_SAMPLEABLE_DEPTH` are available when the relevant backend paths are initialized. The internal API has paired color/depth and depth-only target creation, matching color and depth-only pipeline modes, target selection, and depth-attachment binding. DX12 implements RGBA8 color targets and typeless R32 depth attachments, explicit depth-write/shader-read transitions, and depth sampling after switching away. Vulkan implements format-compatible paired/depth-only targets, read-only depth layouts for sampling, and render-pass switching that preserves the window image for compositing. Both backends reject feedback from the active target. Destroying a target waits for GPU use and invalidates its handle.
 
 Backend completion criteria:
 
 - DX12 allocates target RTV/DSV/SRV descriptors without overlapping swapchain or color-texture descriptors, creates sampleable color/depth resources, transitions both attachments between write and shader-read states, and restores the swapchain viewport/scissor and depth attachment when switching back.
 - Vulkan creates format-compatible sampleable color/depth images and framebuffers, transitions target attachments to shader-read layouts when leaving them, and preserves the current window color when returning from an offscreen pass. Its clear, load, and target render passes remain compatible with the existing graphics pipelines.
 - Both backends reject target creation at zero or unsupported dimensions, reject invalid/stale/backend-mismatched handles, clip scissor rectangles to the selected target dimensions, and report the render-target capability only after the path is implemented.
-- The sample now renders an occluder into a small target's depth attachment, switches back to the surface, compares receiver depth against the sampled map, then presents a PCF shadow result. This exercises the target transitions needed by a basic shadow pass. Build and runtime verification are still required.
+- The sample now renders an occluder into a depth-only target, switches back to the surface, compares receiver depth against the sampled map, then presents a PCF shadow result. This exercises the target transitions needed by a basic shadow pass. Build and runtime verification are still required.
 
 ### Texture sampling (implemented; mipmap work remains)
 
@@ -88,14 +88,13 @@ Per-slot sampler state now supports point or linear filtering and wrap or clamp 
 
 ### Shadow map sample (implemented; verification pending)
 
-The sample uses a first draw to write an offset occluder into the target depth attachment, then a second draw samples a 3×3 neighborhood and compares light-space receiver depth with a small bias. UV conversion accounts for Vulkan and D3D viewport conventions. This is a basic PCF shadow demonstration; it does not provide depth-only targets, cascades, or the legacy Engine shadow/material integration. The target still carries a color attachment because the current seam creates paired color/depth targets.
+The sample uses a first draw with a depth-only pipeline and target to write an offset occluder, then a second draw samples a 3×3 neighborhood and compares light-space receiver depth with a small bias. UV conversion accounts for Vulkan and D3D viewport conventions. This is a basic PCF shadow demonstration; it does not provide cascades or the legacy Engine shadow/material integration.
 
 Next renderer additions, before claiming Engine shadow parity:
 
-1. Add depth-only render targets with a compatible graphics-pipeline path so shadow passes do not allocate or write an unused color attachment.
-2. Add reusable shadow-pass helpers for light-space transforms, bias and filtering, then validate the same shader path on DX12 and Vulkan.
-3. Map the Engine's existing light, mesh, material and shadow data into those passes through an internal adapter while keeping the shipped `Engine.h` interface and layouts unchanged.
-4. Build and run the renderer sample on both backends before promoting this prototype to a supported renderer path.
+1. Add reusable shadow-pass helpers for light-space transforms, bias and filtering, then validate the same shader path on DX12 and Vulkan.
+2. Map the Engine's existing light, mesh, material and shadow data into those passes through an internal adapter while keeping the shipped `Engine.h` interface and layouts unchanged.
+3. Build and run the renderer sample on both backends before promoting this prototype to a supported renderer path.
 
 ### After the seam: SDL3 application and legacy rendering
 

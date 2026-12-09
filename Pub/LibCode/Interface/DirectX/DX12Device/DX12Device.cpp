@@ -262,14 +262,18 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 	pHandle->ulGeneration = 0;
 	pHandle->eBackend = RENDERER_BACKEND_NONE;
 	if (!m_device || createInfo.pVertexShader == NULL || createInfo.ullVertexShaderSizeBytes == 0 ||
-		createInfo.pPixelShader == NULL || createInfo.ullPixelShaderSizeBytes == 0 ||
+		(!createInfo.bDepthOnly && (createInfo.pPixelShader == NULL || createInfo.ullPixelShaderSizeBytes == 0)) ||
+		(createInfo.bDepthOnly && (createInfo.pPixelShader != NULL || createInfo.ullPixelShaderSizeBytes != 0)) ||
+		createInfo.bDepthOnly > 1 ||
 		createInfo.ullVertexShaderSizeBytes > std::numeric_limits<SIZE_T>::max() ||
-		createInfo.ullPixelShaderSizeBytes > std::numeric_limits<SIZE_T>::max() ||
+		(!createInfo.bDepthOnly && createInfo.ullPixelShaderSizeBytes > std::numeric_limits<SIZE_T>::max()) ||
 		createInfo.ulVertexStrideBytes == 0 || createInfo.pVertexAttributes == NULL || createInfo.ulVertexAttributeCount == 0 ||
 		createInfo.ulPushConstantSizeBytes > 128 || (createInfo.ulPushConstantSizeBytes & 3) != 0 ||
 		static_cast<uint32_t>(createInfo.eCullMode) > RENDERER_CULL_FRONT ||
 		static_cast<uint32_t>(createInfo.eBlendMode) > RENDERER_BLEND_ADDITIVE ||
-		static_cast<uint32_t>(createInfo.eDepthCompare) > RENDERER_DEPTH_ALWAYS)
+		static_cast<uint32_t>(createInfo.eDepthCompare) > RENDERER_DEPTH_ALWAYS ||
+		(createInfo.bDepthOnly && (createInfo.ulDepthFlags & (RENDERER_DEPTH_TEST | RENDERER_DEPTH_WRITE)) !=
+		(RENDERER_DEPTH_TEST | RENDERER_DEPTH_WRITE)))
 	{
 		return false;
 	}
@@ -376,7 +380,7 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 	blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
 	blend.LogicOp = D3D12_LOGIC_OP_NOOP;
 	blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-	if (createInfo.eBlendMode != RENDERER_BLEND_OPAQUE)
+	if (!createInfo.bDepthOnly && createInfo.eBlendMode != RENDERER_BLEND_OPAQUE)
 	{
 		blend.BlendEnable = TRUE;
 		blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
@@ -429,14 +433,15 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 	case RENDERER_TOPOLOGY_POINT_LIST: pipelineDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT; break;
 	default: return false;
 	}
-	pipelineDesc.NumRenderTargets = 1;
-	pipelineDesc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+	pipelineDesc.NumRenderTargets = createInfo.bDepthOnly ? 0 : 1;
+	if (!createInfo.bDepthOnly) pipelineDesc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
 	pipelineDesc.SampleDesc.Count = 1;
 	hr = m_device->CreateGraphicsPipelineState(&pipelineDesc, IID_PPV_ARGS(&resource.pPipelineState));
 	if (FAILED(hr)) return false;
 	resource.topologyType = pipelineDesc.PrimitiveTopologyType;
 	resource.ulVertexStrideBytes = createInfo.ulVertexStrideBytes;
 	resource.ulPushConstantSizeBytes = createInfo.ulPushConstantSizeBytes;
+	resource.bDepthOnly = createInfo.bDepthOnly != 0;
 	if (m_pipelines.size() >= std::numeric_limits<uint32_t>::max()) return false;
 	uint32_t index = 0;
 	for (; index < m_pipelines.size(); ++index)
@@ -573,6 +578,7 @@ bool DX12Device::SetUniformBuffer(RendererBufferHandle handle)
 bool DX12Device::Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex)
 {
 	if (!m_frameOpen || m_boundPipeline < 0 || !m_vertexBufferBound || ulVertexCount == 0 ||
+		m_pipelines[m_boundPipeline].bDepthOnly != (m_activeRenderTarget >= 0 && m_textures[m_activeRenderTarget].bDepthOnly) ||
 		ulFirstVertex > m_boundVertexCount || ulVertexCount > m_boundVertexCount - ulFirstVertex) return false;
 	m_commandList->DrawInstanced(ulVertexCount, 1, ulFirstVertex, 0);
 	return true;
@@ -581,6 +587,7 @@ bool DX12Device::Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex)
 bool DX12Device::DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex)
 {
 	if (!m_frameOpen || m_boundPipeline < 0 || !m_vertexBufferBound || !m_indexBufferBound || ulIndexCount == 0 ||
+		m_pipelines[m_boundPipeline].bDepthOnly != (m_activeRenderTarget >= 0 && m_textures[m_activeRenderTarget].bDepthOnly) ||
 		ulFirstIndex > m_boundIndexCount || ulIndexCount > m_boundIndexCount - ulFirstIndex) return false;
 	m_commandList->DrawIndexedInstanced(ulIndexCount, 1, ulFirstIndex, lBaseVertex, 0);
 	return true;
@@ -607,7 +614,7 @@ bool DX12Device::CreateTexture(const RendererTextureCreateInfo& createInfo, Rend
 	uint32_t index = 0;
 	for (; index < kTextureCount; ++index)
 	{
-		if (index >= m_textures.size() || !m_textures[index].pResource) break;
+		if (index >= m_textures.size() || (!m_textures[index].pResource && !m_textures[index].pDepthStencil)) break;
 	}
 	if (index == kTextureCount) return false;
 	if (index >= m_textures.size()) m_textures.resize(index + 1);
@@ -703,6 +710,7 @@ bool DX12Device::CreateTexture(const RendererTextureCreateInfo& createInfo, Rend
 	slot.eState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 	slot.bRenderTarget = false;
 	slot.bInitialized = true;
+	slot.bDepthOnly = false;
 	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
 	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -723,13 +731,13 @@ bool DX12Device::CreateRenderTarget(const RendererRenderTargetCreateInfo& create
 	pHandle->ulIndex = static_cast<uint32_t>(-1);
 	pHandle->ulGeneration = 0;
 	pHandle->eBackend = RENDERER_BACKEND_NONE;
-	if (!m_device || m_frameOpen || createInfo.ulWidth == 0 || createInfo.ulHeight == 0 ||
+	if (!m_device || m_frameOpen || createInfo.bDepthOnly > 1 || createInfo.ulWidth == 0 || createInfo.ulHeight == 0 ||
 		createInfo.ulWidth > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
 		createInfo.ulHeight > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION) return false;
 	uint32_t index = 0;
 	for (; index < kTextureCount; ++index)
 	{
-		if (index >= m_textures.size() || !m_textures[index].pResource) break;
+		if (index >= m_textures.size() || (!m_textures[index].pResource && !m_textures[index].pDepthStencil)) break;
 	}
 	if (index == kTextureCount) return false;
 	if (index >= m_textures.size()) m_textures.resize(index + 1);
@@ -750,9 +758,13 @@ bool DX12Device::CreateRenderTarget(const RendererRenderTargetCreateInfo& create
 	D3D12_CLEAR_VALUE colorClear = {};
 	colorClear.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	Microsoft::WRL::ComPtr<ID3D12Resource> color;
-	HRESULT hr = m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &colorDesc,
-		D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &colorClear, IID_PPV_ARGS(&color));
-	if (FAILED(hr)) return false;
+	HRESULT hr = S_OK;
+	if (!createInfo.bDepthOnly)
+	{
+		hr = m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &colorDesc,
+			D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &colorClear, IID_PPV_ARGS(&color));
+		if (FAILED(hr)) return false;
+	}
 	D3D12_RESOURCE_DESC depthDesc = colorDesc;
 	depthDesc.Format = DXGI_FORMAT_R32_TYPELESS;
 	depthDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
@@ -772,6 +784,7 @@ bool DX12Device::CreateRenderTarget(const RendererRenderTargetCreateInfo& create
 	texture.eState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 	texture.bRenderTarget = true;
 	texture.bInitialized = false;
+	texture.bDepthOnly = createInfo.bDepthOnly != 0;
 	texture.eDepthState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
 	D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
 	srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
@@ -780,7 +793,7 @@ bool DX12Device::CreateRenderTarget(const RendererRenderTargetCreateInfo& create
 	srv.Texture2D.MipLevels = 1;
 	D3D12_CPU_DESCRIPTOR_HANDLE descriptor = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
 	descriptor.ptr += static_cast<SIZE_T>(index) * m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-	m_device->CreateShaderResourceView(color.Get(), &srv, descriptor);
+	if (color.Get() != NULL) m_device->CreateShaderResourceView(color.Get(), &srv, descriptor);
 	D3D12_SHADER_RESOURCE_VIEW_DESC depthSrv = {};
 	depthSrv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	depthSrv.Format = DXGI_FORMAT_R32_FLOAT;
@@ -792,7 +805,7 @@ bool DX12Device::CreateRenderTarget(const RendererRenderTargetCreateInfo& create
 	m_device->CreateShaderResourceView(depth.Get(), &depthSrv, depthDescriptor);
 	D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_rtvHeap->GetCPUDescriptorHandleForHeapStart();
 	rtv.ptr += static_cast<SIZE_T>(kFrameCount + index) * m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-	m_device->CreateRenderTargetView(color.Get(), NULL, rtv);
+	if (color.Get() != NULL) m_device->CreateRenderTargetView(color.Get(), NULL, rtv);
 	D3D12_CPU_DESCRIPTOR_HANDLE dsv = m_dsvHeap->GetCPUDescriptorHandleForHeapStart();
 	dsv.ptr += static_cast<SIZE_T>(kFrameCount + index) * m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
 	D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
@@ -815,13 +828,16 @@ bool DX12Device::SetRenderTarget(RendererTextureHandle handle, float red, float 
 	if (m_activeRenderTarget >= 0 && !SetDefaultRenderTarget()) return false;
 	TextureResource& target = m_textures[index];
 	D3D12_RESOURCE_BARRIER barrier = {};
-	barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-	barrier.Transition.pResource = target.pResource.Get();
-	barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-	barrier.Transition.StateBefore = target.eState;
-	barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
-	m_commandList->ResourceBarrier(1, &barrier);
-	target.eState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+	if (!target.bDepthOnly)
+	{
+		barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+		barrier.Transition.pResource = target.pResource.Get();
+		barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+		barrier.Transition.StateBefore = target.eState;
+		barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+		m_commandList->ResourceBarrier(1, &barrier);
+		target.eState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+	}
 	if (target.eDepthState != D3D12_RESOURCE_STATE_DEPTH_WRITE)
 	{
 		barrier.Transition.pResource = target.pDepthStencil.Get();
@@ -834,7 +850,7 @@ bool DX12Device::SetRenderTarget(RendererTextureHandle handle, float red, float 
 	rtv.ptr += static_cast<SIZE_T>(kFrameCount + index) * m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
 	D3D12_CPU_DESCRIPTOR_HANDLE dsv = m_dsvHeap->GetCPUDescriptorHandleForHeapStart();
 	dsv.ptr += static_cast<SIZE_T>(kFrameCount + index) * m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
-	m_commandList->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
+	m_commandList->OMSetRenderTargets(target.bDepthOnly ? 0 : 1, target.bDepthOnly ? NULL : &rtv, FALSE, &dsv);
 	m_viewport.Width = static_cast<float>(target.ulWidth);
 	m_viewport.Height = static_cast<float>(target.ulHeight);
 	m_scissorRect.right = static_cast<LONG>(target.ulWidth);
@@ -842,7 +858,7 @@ bool DX12Device::SetRenderTarget(RendererTextureHandle handle, float red, float 
 	m_commandList->RSSetViewports(1, &m_viewport);
 	m_commandList->RSSetScissorRects(1, &m_scissorRect);
 	const float clear[] = { red, green, blue, alpha };
-	m_commandList->ClearRenderTargetView(rtv, clear, 0, NULL);
+	if (!target.bDepthOnly) m_commandList->ClearRenderTargetView(rtv, clear, 0, NULL);
 	m_commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, NULL);
 	m_activeRenderTarget = index;
 	return true;
@@ -855,13 +871,16 @@ bool DX12Device::SetDefaultRenderTarget()
 	{
 		TextureResource& target = m_textures[m_activeRenderTarget];
 		D3D12_RESOURCE_BARRIER barrier = {};
-		barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-		barrier.Transition.pResource = target.pResource.Get();
-		barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-		barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
-		barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-		m_commandList->ResourceBarrier(1, &barrier);
-		target.eState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+		if (!target.bDepthOnly)
+		{
+			barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+			barrier.Transition.pResource = target.pResource.Get();
+			barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+			barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+			barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+			m_commandList->ResourceBarrier(1, &barrier);
+			target.eState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+		}
 		D3D12_RESOURCE_BARRIER depthBarrier = {};
 		depthBarrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 		depthBarrier.Transition.pResource = target.pDepthStencil.Get();
@@ -987,7 +1006,7 @@ int DX12Device::FindTexture(RendererTextureHandle handle) const
 	if (handle.eBackend != RENDERER_BACKEND_DX12 || handle.ulIndex >= m_textures.size() ||
 		handle.ulIndex > static_cast<uint32_t>(std::numeric_limits<int>::max())) return -1;
 	const TextureResource& texture = m_textures[handle.ulIndex];
-	if (!texture.pResource || texture.ulGeneration != handle.ulGeneration) return -1;
+	if ((!texture.pResource && !texture.pDepthStencil) || texture.ulGeneration != handle.ulGeneration) return -1;
 	return static_cast<int>(handle.ulIndex);
 }
 
@@ -1003,6 +1022,7 @@ void DX12Device::DestroyTexture(RendererTextureHandle handle)
 	texture.ulHeight = 0;
 	texture.bRenderTarget = false;
 	texture.bInitialized = false;
+	texture.bDepthOnly = false;
 	++texture.ulGeneration;
 	if (texture.ulGeneration == 0) texture.ulGeneration = 1;
 }
@@ -1012,7 +1032,7 @@ bool DX12Device::SetTexture(RendererTextureHandle handle, uint32_t ulSlot, Rende
 {
 	const int index = FindTexture(handle);
 	if (!m_frameOpen || m_boundPipeline < 0 || index < 0 || ulSlot >= RENDERER_TEXTURE_SLOT_COUNT ||
-		(m_textures[index].bRenderTarget && !m_textures[index].bInitialized) ||
+		(m_textures[index].bRenderTarget && (!m_textures[index].bInitialized || m_textures[index].bDepthOnly)) ||
 		(eFilter != RENDERER_TEXTURE_FILTER_POINT && eFilter != RENDERER_TEXTURE_FILTER_LINEAR) ||
 		(eAddressMode != RENDERER_TEXTURE_ADDRESS_WRAP && eAddressMode != RENDERER_TEXTURE_ADDRESS_CLAMP)) return false;
 	if (index == m_activeRenderTarget) return false;
@@ -1440,6 +1460,7 @@ void DX12Device::ReleaseTextures()
 		m_textures[i].ulHeight = 0;
 		m_textures[i].bRenderTarget = false;
 		m_textures[i].bInitialized = false;
+		m_textures[i].bDepthOnly = false;
 		m_textures[i].eDepthState = D3D12_RESOURCE_STATE_COMMON;
 		++m_textures[i].ulGeneration;
 		if (m_textures[i].ulGeneration == 0) m_textures[i].ulGeneration = 1;

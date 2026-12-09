@@ -161,6 +161,7 @@ int main(int argc, char** argv)
 	RendererTextureHandle textures[RENDERER_TEXTURE_SLOT_COUNT] = {};
 	RendererTextureHandle renderTarget = {};
 	RendererPipelineHandle pipeline = {};
+	RendererPipelineHandle shadowPipeline = {};
 	bool resourcesReady = LoadFile(vertexShaderPath, &vertexShader) && LoadFile(pixelShaderPath, &pixelShader);
 	RendererBufferCreateInfo bufferInfo = {};
 	bufferInfo.ullSizeBytes = sizeof(vertices);
@@ -195,6 +196,7 @@ int main(int argc, char** argv)
 	RendererRenderTargetCreateInfo renderTargetInfo = {};
 	renderTargetInfo.ulWidth = 256;
 	renderTargetInfo.ulHeight = 256;
+	renderTargetInfo.bDepthOnly = 1;
 	resourcesReady = resourcesReady && renderer->CreateRenderTarget(renderTargetInfo, &renderTarget);
 	const unsigned char updatedReliefPixels[16] = {
 		150, 160, 170, 255, 170, 180, 190, 255,
@@ -219,6 +221,11 @@ int main(int argc, char** argv)
 	pipelineInfo.ulPushConstantSizeBytes = 64;
 	pipelineInfo.eCullMode = RENDERER_CULL_NONE;
 	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(pipelineInfo, &pipeline);
+	RendererGraphicsPipelineCreateInfo shadowPipelineInfo = pipelineInfo;
+	shadowPipelineInfo.pPixelShader = NULL;
+	shadowPipelineInfo.ullPixelShaderSizeBytes = 0;
+	shadowPipelineInfo.bDepthOnly = 1;
+	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(shadowPipelineInfo, &shadowPipeline);
 	const float transform[16] = {
 		1.0f, 0.0f, 0.0f, 0.0f,
 		0.0f, 1.0f, 0.0f, 0.0f,
@@ -229,6 +236,7 @@ int main(int argc, char** argv)
 	{
 		std::fprintf(stderr, "Renderer sample resource setup failed.\n");
 		renderer->DestroyGraphicsPipeline(pipeline);
+		renderer->DestroyGraphicsPipeline(shadowPipeline);
 		renderer->DestroyTexture(renderTarget);
 		for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) renderer->DestroyTexture(textures[i]);
 		renderer->DestroyBuffer(uniformBuffer);
@@ -269,7 +277,7 @@ int main(int argc, char** argv)
 			bool frameReady = renderer->UpdateBuffer(vertexBuffer, 0, vertices, sizeof(vertices)) &&
 				renderer->UpdateBuffer(indexBuffer, 0, indices, sizeof(indices)) &&
 				renderer->UpdateBuffer(uniformBuffer, 0, &material, sizeof(material)) &&
-				renderer->SetGraphicsPipeline(pipeline) &&
+				renderer->SetGraphicsPipeline(shadowPipeline) &&
 				renderer->SetRenderTarget(renderTarget, 0.015f, 0.02f, 0.03f, 1.0f) &&
 				renderer->SetScissorRect(targetScissor);
 			if (!frameReady ||
@@ -279,7 +287,12 @@ int main(int argc, char** argv)
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
 				!renderer->SetDefaultRenderTarget() ||
-				!renderer->SetScissorRect(surfaceScissor))
+				!renderer->SetScissorRect(surfaceScissor) ||
+				!renderer->SetGraphicsPipeline(pipeline) ||
+				!renderer->SetVertexBuffer(vertexBuffer, 0) ||
+				!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
+				!renderer->SetUniformBuffer(uniformBuffer) ||
+				!renderer->SetPushConstants(transform, sizeof(transform)))
 			{
 				std::fprintf(stderr, "Renderer shadow pass setup failed.\n");
 				running = false;
@@ -287,7 +300,7 @@ int main(int argc, char** argv)
 			for (uint32_t i = 0; running && i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
 			{
 				if (i == 4) continue;
-				const RendererTextureHandle texture = i == 0 ? renderTarget : (i == 1 ? textures[0] : textures[i]);
+				const RendererTextureHandle texture = i == 1 ? textures[0] : textures[i];
 				const RendererTextureFilter filter = i == 0 ? RENDERER_TEXTURE_FILTER_POINT : RENDERER_TEXTURE_FILTER_LINEAR;
 				const RendererTextureAddressMode address = i == 0 ? RENDERER_TEXTURE_ADDRESS_CLAMP : RENDERER_TEXTURE_ADDRESS_WRAP;
 				if (!renderer->SetTexture(texture, i, filter, address)) running = false;
@@ -305,6 +318,7 @@ int main(int argc, char** argv)
 	}
 
 	renderer->DestroyGraphicsPipeline(pipeline);
+	renderer->DestroyGraphicsPipeline(shadowPipeline);
 	renderer->DestroyTexture(renderTarget);
 	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) renderer->DestroyTexture(textures[i]);
 	renderer->DestroyBuffer(uniformBuffer);

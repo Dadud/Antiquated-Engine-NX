@@ -94,6 +94,7 @@ private:
 		uint32_t ulVertexStrideBytes;
 		uint32_t ulPushConstantSizeBytes;
 		uint32_t ulGeneration;
+		bool bDepthOnly;
 	};
 
 	struct TextureResource
@@ -107,6 +108,7 @@ private:
 		D3D12_RESOURCE_STATES eDepthState;
 		bool bRenderTarget;
 		bool bInitialized;
+		bool bDepthOnly;
 	};
 
 	HWND m_hWindow;

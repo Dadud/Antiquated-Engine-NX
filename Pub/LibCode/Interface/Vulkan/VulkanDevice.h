@@ -106,6 +106,7 @@ private:
 		uint32_t vertexStride;
 		uint32_t pushConstantSize;
 		uint32_t generation;
+		bool depthOnly;
 	};
 
 	struct TextureResource
@@ -124,6 +125,7 @@ private:
 		uint32_t generation;
 		bool renderTarget;
 		bool initialized;
+		bool depthOnly;
 	};
 
 	SDL_Window* m_pWindow;
@@ -157,6 +159,7 @@ private:
 	VkRenderPass m_renderPass;
 	VkRenderPass m_loadRenderPass;
 	VkRenderPass m_targetRenderPass;
+	VkRenderPass m_depthTargetRenderPass;
 	VkCommandPool m_commandPool;
 	VkDescriptorSetLayout m_resourceSetLayout;
 	std::vector<VkDescriptorPool> m_drawDescriptorPools[kFrameCount];
