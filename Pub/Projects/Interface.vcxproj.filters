@@ -123,6 +123,9 @@
     <ClCompile Include="..\LibCode\Interface\Vulkan\VulkanDevice.cpp">
       <Filter>Vulkan</Filter>
     </ClCompile>
+    <ClCompile Include="..\LibCode\Renderer\RendererBackendFactory.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
     <ClCompile Include="..\LibCode\Interface\Common\Font\FontCommon.cpp">
       <Filter>Common\Font</Filter>
     </ClCompile>

@@ -221,8 +221,9 @@ Live vs dead code paths
 When changing a public function, update the live DX9 implementation; update other back-ends only if they
 contain that function and the change is mechanical (signature), so they don't silently rot further.
 
-The root CMake project currently builds only the experimental `AntiquatedRendererBackend` library with SDL3 and
-Vulkan dependencies. It is not yet a CMake build of the Engine or Interface modules.
+The root CMake project builds the experimental `AntiquatedRendererBackend` library with SDL3 and Vulkan
+dependencies and the `RendererBackendSample` window/clear/present executable. It is not yet a CMake build of the
+Engine or Interface modules.
 
 
 Known quirks / gotchas

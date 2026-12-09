@@ -558,6 +558,7 @@
     </ClCompile>
     <ClCompile Include="..\LibCode\Interface\DirectX\DX12Device\DX12Device.cpp" />
     <ClCompile Include="..\LibCode\Interface\Vulkan\VulkanDevice.cpp" />
+    <ClCompile Include="..\LibCode\Renderer\RendererBackendFactory.cpp" />
     <ClCompile Include="..\LibCode\Interface\DirectX\DX9Device\DX9Device.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug DX11|Win32'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug DX11|x64'">true</ExcludedFromBuild>

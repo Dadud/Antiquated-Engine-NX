@@ -190,4 +190,9 @@ public:
 	virtual bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) = 0;
 };
 
+// Returns a new backend instance when that backend was compiled for the target.
+// Vulkan windows are SDL_Window*; DX12 windows are Win32 HWND values.
+IRendererBackend* RendererBackendCreate(RendererBackendType eBackend);
+void RendererBackendDestroy(IRendererBackend* pBackend);
+
 #endif // PUB_RENDERER_IRENDERERBACKEND_H

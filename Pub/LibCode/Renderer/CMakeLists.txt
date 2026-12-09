@@ -2,6 +2,7 @@ find_package(SDL3 CONFIG REQUIRED)
 find_package(Vulkan REQUIRED)
 
 add_library(AntiquatedRendererBackend STATIC
+	RendererBackendFactory.cpp
 	../Interface/Vulkan/VulkanDevice.cpp
 )
 
@@ -18,3 +19,6 @@ target_include_directories(AntiquatedRendererBackend PUBLIC
 	${CMAKE_CURRENT_SOURCE_DIR}
 )
 target_link_libraries(AntiquatedRendererBackend PUBLIC SDL3::SDL3 Vulkan::Vulkan)
+
+add_executable(RendererBackendSample ../../../Samples/RendererBackendSample.cpp)
+target_link_libraries(RendererBackendSample PRIVATE AntiquatedRendererBackend)
