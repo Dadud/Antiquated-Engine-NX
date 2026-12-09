@@ -731,6 +731,9 @@
     <ClCompile Include="..\LibCode\Engine\Renderer\EngineRendererModel.cpp">
       <Filter>Renderer</Filter>
     </ClCompile>
+    <None Include="..\LibCode\Engine\Renderer\EngineModelBasic.hlsl">
+      <Filter>Renderer</Filter>
+    </None>
     <ClCompile Include="..\LibCode\Engine\Maths.cpp" />
     <ClCompile Include="..\LibCode\Engine\ModelArchive.cpp" />
     <ClCompile Include="..\LibCode\Engine\ModelFiles.cpp" />

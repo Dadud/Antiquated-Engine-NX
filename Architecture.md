@@ -236,6 +236,10 @@ material provider. Both build with the Engine Debug DX9 project for Win32 and x6
 `ModelRenderingDX`; no Vulkan/DX12 material provider or legacy pass integration exists yet. See the renderer plan
 for the SDL3 whole-engine prerequisites and integration sequence.
 
+`Engine/Renderer/EngineModelBasic.hlsl` defines a first static-mesh shader variant and compiles for DXIL and SPIR-V
+through the renderer CMake target. `EngineRendererBuildBasicMaterialConstants` packs its uniform layout, but no
+concrete material provider or runtime submission uses the shader yet.
+
 
 Known quirks / gotchas
 ----------------------
