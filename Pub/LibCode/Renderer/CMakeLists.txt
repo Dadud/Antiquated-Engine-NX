@@ -155,7 +155,8 @@ add_dependencies(RendererBackendSample RendererBackendSampleShaders)
 target_compile_definitions(RendererBackendSample PRIVATE ANTIQUE_RENDERER_SAMPLE NOMINMAX
 	ENGINE_RENDERER_USE_SDL3_IMAGE RENDERER_SAMPLE_SHADER_DIR="${RENDERER_SAMPLE_SHADER_DIR}"
 	RENDERER_SAMPLE_TEXTURE_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/Samples/caveman1.atm"
-	RENDERER_SAMPLE_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Tools/TreeSpriteGen/Exe/Data/TreeModel1.atm")
+	RENDERER_SAMPLE_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Tools/TreeSpriteGen/Exe/Data/TreeModel1.atm"
+	RENDERER_SAMPLE_ATM_V1_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/ball1.atm")
 target_include_directories(RendererBackendSample PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/../../Include
 	${CMAKE_CURRENT_SOURCE_DIR}/../Engine

@@ -256,13 +256,14 @@ outside an open frame, and live handle invalidation remains caller responsibilit
 `EngineRendererDX9TextureSource` extracts loaded D3D9 textures into RGBA8, but requires a live D3D9 device and does not solve
 SDL3/non-Windows asset loading.
 
-The sample also loads `Tools/TreeSpriteGen/Exe/Data/TreeModel1.atm` through `RendererSampleLoadStaticATMModel`. That
-sample-only reader inflates ATM v2 and supports one untextured material, standard/compressed positions, standard normals,
-standard/compressed UVs, 16-bit face indices, colours, and per-face material attributes. It submits the decoded mesh and
-material through the production Engine renderer wrapper/provider on both backends. The separate fixture continues to
-cover texture slots and relief. This is evidence for the renderer using a real ATM geometry/material record, not a
-replacement for the production ATM loader; embedded and file-backed material maps, multiple materials, nested models,
-keyframes, skinning, and legacy scene ordering remain unsupported by the sample reader.
+The sample loads `Tools/TreeSpriteGen/Exe/Data/TreeModel1.atm` by default through `RendererSampleLoadStaticATMModel`; pass
+`atm-v1` after the backend name to load `Exe/Data/ball1.atm`. This sample-only reader inflates ATM v1 and v2 and supports
+one static material, standard/compressed positions, standard normals, standard/compressed UVs, 16-bit face indices,
+colours, and per-face material attributes. The v1 `ball1.atm` asset has no material chunk, so the reader supplies one
+default material. Both assets submit through the production Engine renderer wrapper/provider on Vulkan and DX12. The
+separate fixture continues to cover texture slots and relief. This is not a replacement for the production ATM loader;
+embedded and file-backed material maps on the rendered mesh, multiple materials, nested models, keyframes, skinning, and
+legacy scene ordering remain unsupported by the sample reader.
 
 `EngineRendererATMTextureSource` now maps the material texture handles of registered loaded models to an injected image
 decoder, using retained encoded channel bytes when available or delegating file-backed names to the application's

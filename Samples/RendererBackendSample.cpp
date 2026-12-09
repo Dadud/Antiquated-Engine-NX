@@ -205,6 +205,18 @@ int main(int argc, char** argv)
 		std::fprintf(stderr, "Usage: RendererBackendSample [vulkan|dx12]\n");
 		return 2;
 	}
+	const char* atmModelPath = RENDERER_SAMPLE_ATM_PATH;
+	if (argc > 2)
+	{
+#if defined(RENDERER_SAMPLE_ATM_V1_PATH)
+		if (std::strcmp(argv[2], "atm-v1") == 0) atmModelPath = RENDERER_SAMPLE_ATM_V1_PATH;
+		else
+#endif
+		{
+			std::fprintf(stderr, "Usage: RendererBackendSample [vulkan|dx12] [atm-v1]\n");
+			return 2;
+		}
+	}
 
 	if (backendType == RENDERER_BACKEND_DX12)
 	{
@@ -414,7 +426,7 @@ int main(int argc, char** argv)
 	}
 	if (resourcesReady)
 	{
-		pATMFileData = SDL_LoadFile(RENDERER_SAMPLE_ATM_PATH, &atmFileSize);
+		pATMFileData = SDL_LoadFile(atmModelPath, &atmFileSize);
 		resourcesReady = pATMFileData != NULL && RendererSampleLoadStaticATMModel(
 			static_cast<const unsigned char*>(pATMFileData), atmFileSize, &atmEngineMesh, &atmModelData, &atmMaterial);
 		SDL_free(pATMFileData);
