@@ -270,11 +270,11 @@ path/archive loader. Models must be unregistered before their render data is rel
 relief bytes are retained only when `ModelFiles.cpp` is compiled with
 `ENGINE_RENDERER_RETAIN_CPU_ASSETS` (the legacy DX9 configurations leave it off). This keeps the decoder and archive
 policy outside the renderer. `EngineRendererSDL3ImageDecoder` converts SDL3_image surfaces to tightly packed RGBA8, and
-the standalone sample routes its fixture diffuse handle through this source using a repository PNG. CMake/vcpkg enable
+the standalone sample routes its fixture diffuse handle through this source using embedded BMP bytes extracted from `Exe/Data/Samples/caveman1.atm` legacy material data. CMake/vcpkg enable
 SDL3_image with PNG and JPEG support; the existing Engine Visual Studio target compiles the decoder's disabled stub and
 does not link SDL3_image. The Windows CMake sample target builds with the decoder, and vcpkg app-local deployment copies
 SDL3_image and its PNG/JPEG DLLs beside the executable. Short DX12 and Vulkan sample runs on the NVIDIA RTX 3060 remained
-active without the resource-setup failure path, exercising the repository PNG decode and static ATM load. Archive-aware
+active without the resource-setup failure path, exercising embedded ATM BMP decode and static ATM geometry load. Archive-aware
 Engine file loading and full ATM model parsing remain unverified. A full app can enable
 `ENGINE_RENDERER_USE_ENGINE_FILE_IO` so file paths use `SysFileAllocateAndLoad` and retain the engine's path/archive
 behavior.

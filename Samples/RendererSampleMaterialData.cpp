@@ -80,6 +80,17 @@ byte* ModelMaterialData::GetSourceData(int texnum, int* pnSize)
 	return m_aTexChannels[texnum].m_pSourceData;
 }
 
+void ModelMaterialData::SetSourceData(int texchannel, byte* pbData, int nDataSize)
+{
+	if (texchannel < 0 || texchannel >= MAX_NUM_TEX_CHANNELS || pbData == NULL || nDataSize <= 0) return;
+	byte* pCopy = static_cast<byte*>(std::malloc(static_cast<size_t>(nDataSize)));
+	if (pCopy == NULL) return;
+	std::memcpy(pCopy, pbData, static_cast<size_t>(nDataSize));
+	std::free(m_aTexChannels[texchannel].m_pSourceData);
+	m_aTexChannels[texchannel].m_pSourceData = pCopy;
+	m_aTexChannels[texchannel].m_nSizeOfSourceData = nDataSize;
+}
+
 void ModelMaterialData::SetFilename(int texnum, const char* szFilename)
 {
 	std::free(m_aTexChannels[texnum].mszFilename);

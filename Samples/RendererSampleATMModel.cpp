@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <string>
 #include <vector>
 
 #include <zlib.h>
@@ -353,4 +354,85 @@ VECT fallbackNormal = { 0.0f, 0.0f, 1.0f };
 	pModelData->xStats.nNumIndices = static_cast<int>(ulIndexCount);
 	pModelData->xStats.nNumMaterials = static_cast<int>(ulMaterialCount);
 	return true;
+}
+
+bool RendererSampleLoadEmbeddedATMTexture(const unsigned char* pbFileData, size_t fileSize,
+	ModelMaterialData* pMaterial)
+{
+	std::vector<unsigned char> uncompressedData;
+	const unsigned char* pbModelData;
+	size_t modelDataSize;
+	size_t offset;
+	uint32_t ulHeaderSize;
+	uint32_t ulChunkHeaderSize;
+	uint32_t ulUncompressedSize;
+	uint32_t ulChunkId;
+	uint32_t ulChunkCount;
+	uint32_t ulChunkElementSize;
+	uint64_t chunkBytes;
+	uint32_t ulMaterialCount;
+	uint32_t ulMaterialHeaderSize;
+	const unsigned char* pbMaterial;
+	const unsigned char* pbPayload;
+	uint32_t ulFilenameSize;
+	uint32_t ulImageSize;
+	std::string filename;
+
+	if ( pbFileData == NULL || pMaterial == NULL || fileSize < 12 || RendererSampleATMReadU16(pbFileData) != 0x923B ) return false;
+	if ( RendererSampleATMReadU16(pbFileData + 2) != 1 ) return false;
+	ulHeaderSize = pbFileData[4];
+	ulChunkHeaderSize = pbFileData[5];
+	if ( ulHeaderSize < 12 || ulHeaderSize > fileSize || ulChunkHeaderSize < 12 ) return false;
+	ulUncompressedSize = RendererSampleATMReadU32(pbFileData + 8);
+	if ( pbFileData[6] != 0 )
+	{
+		if ( ulUncompressedSize == 0 ) return false;
+		uncompressedData.resize(ulUncompressedSize);
+		uLongf outputSize = static_cast<uLongf>(ulUncompressedSize);
+		if ( uncompress(uncompressedData.data(), &outputSize, pbFileData + ulHeaderSize,
+			static_cast<uLong>(fileSize - ulHeaderSize)) != Z_OK || outputSize != ulUncompressedSize ) return false;
+		pbModelData = uncompressedData.data();
+		modelDataSize = uncompressedData.size();
+	}
+	else
+	{
+		pbModelData = pbFileData + ulHeaderSize;
+		modelDataSize = fileSize - ulHeaderSize;
+	}
+
+	for ( offset = 0; offset + ulChunkHeaderSize <= modelDataSize; )
+	{
+		const unsigned char* pbChunkHeader = pbModelData + offset;
+		if ( pbChunkHeader[0] != 0x55 ) return false;
+		ulChunkId = RendererSampleATMReadU16(pbChunkHeader + 2);
+		ulChunkCount = RendererSampleATMReadU32(pbChunkHeader + 4);
+		ulChunkElementSize = RendererSampleATMReadU32(pbChunkHeader + 8);
+		chunkBytes = static_cast<uint64_t>(ulChunkCount) * ulChunkElementSize;
+		if ( chunkBytes > modelDataSize || offset + ulChunkHeaderSize > modelDataSize - static_cast<size_t>(chunkBytes) ) return false;
+		if ( ulChunkId == 0x19 && ulChunkCount == 1 && ulChunkElementSize >= 4 )
+		{
+			pbMaterial = pbChunkHeader + ulChunkHeaderSize;
+			ulMaterialCount = pbMaterial[0];
+			ulMaterialHeaderSize = pbMaterial[1];
+			if ( ulMaterialCount == 0 || ulMaterialHeaderSize < 4 ||
+				static_cast<uint64_t>(ulMaterialHeaderSize) + static_cast<uint64_t>(ulMaterialCount) * 92 > ulChunkElementSize ) return false;
+			pbMaterial += ulMaterialHeaderSize;
+			pbPayload = pbMaterial + ulMaterialCount * 92;
+			ulFilenameSize = RendererSampleATMReadU32(pbMaterial + 68);
+			ulImageSize = RendererSampleATMReadU32(pbMaterial + 72);
+			if ( ulFilenameSize == 0 || ulImageSize == 0 || ulImageSize > (std::numeric_limits<int>::max)() ||
+				static_cast<uint64_t>(ulMaterialHeaderSize) + static_cast<uint64_t>(ulMaterialCount) * 92 +
+				ulFilenameSize + ulImageSize > ulChunkElementSize ) return false;
+			filename.assign(reinterpret_cast<const char*>(pbPayload), ulFilenameSize);
+			const size_t terminator = filename.find('\0');
+			if ( terminator != std::string::npos ) filename.resize(terminator);
+			pMaterial->SetSourceData(DIFFUSEMAP, const_cast<unsigned char*>(pbPayload + ulFilenameSize), static_cast<int>(ulImageSize));
+			pMaterial->SetFilename(DIFFUSEMAP, filename.c_str());
+			pMaterial->SetIsEmbeddedTexture(DIFFUSEMAP, true);
+			return true;
+		}
+		offset += ulChunkHeaderSize + static_cast<size_t>(chunkBytes);
+		offset = (offset + 3) & ~static_cast<size_t>(3);
+	}
+	return false;
 }

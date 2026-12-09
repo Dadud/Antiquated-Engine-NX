@@ -403,8 +403,12 @@ int main(int argc, char** argv)
 		engineMaterial.SetSpecularPower(16.0f);
 		const MATERIAL_COLOUR sampleSpecular = { 0.25f, 0.25f, 0.25f, 1.0f };
 		engineMaterial.SetColour(ModelMaterialData::SPECULAR, &sampleSpecular);
-#ifdef RENDERER_SAMPLE_TEXTURE_PATH
-		engineMaterial.SetFilename(DIFFUSEMAP, RENDERER_SAMPLE_TEXTURE_PATH);
+#ifdef RENDERER_SAMPLE_TEXTURE_ATM_PATH
+		pATMFileData = SDL_LoadFile(RENDERER_SAMPLE_TEXTURE_ATM_PATH, &atmFileSize);
+		resourcesReady = pATMFileData != NULL && RendererSampleLoadEmbeddedATMTexture(
+			static_cast<const unsigned char*>(pATMFileData), atmFileSize, &engineMaterial);
+		SDL_free(pATMFileData);
+		pATMFileData = NULL;
 #endif
 		engineModelData.pMaterialData = &engineMaterial;
 	}

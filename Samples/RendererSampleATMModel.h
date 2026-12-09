@@ -12,4 +12,8 @@
 bool RendererSampleLoadStaticATMModel(const unsigned char* pbFileData, size_t fileSize,
 	EngineMesh* pMesh, MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterial);
 
+// Copies the first embedded diffuse image from a legacy ATM material into the sample material.
+bool RendererSampleLoadEmbeddedATMTexture(const unsigned char* pbFileData, size_t fileSize,
+	ModelMaterialData* pMaterial);
+
 #endif // RENDERER_SAMPLE_ATM_MODEL_H
