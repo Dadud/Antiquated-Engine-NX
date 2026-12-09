@@ -13,9 +13,18 @@ static bool DX12SupportsSampledRenderTarget(ID3D12Device* pDevice, DXGI_FORMAT f
 	D3D12_FEATURE_DATA_FORMAT_SUPPORT support = {};
 	support.Format = format;
 	const D3D12_FORMAT_SUPPORT1 required = static_cast<D3D12_FORMAT_SUPPORT1>(
-		D3D12_FORMAT_SUPPORT1_TEXTURE2D | D3D12_FORMAT_SUPPORT1_RENDER_TARGET | D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE);
+		D3D12_FORMAT_SUPPORT1_TEXTURE2D | D3D12_FORMAT_SUPPORT1_RENDER_TARGET);
 	return SUCCEEDED(pDevice->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) &&
 		(support.Support1 & required) == required;
+}
+
+static bool DX12SupportsLinearSample(ID3D12Device* pDevice, DXGI_FORMAT format)
+{
+	if (pDevice == NULL) return false;
+	D3D12_FEATURE_DATA_FORMAT_SUPPORT support = {};
+	support.Format = format;
+	return SUCCEEDED(pDevice->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) &&
+		(support.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE) != 0;
 }
 
 DX12Device::DX12Device()
@@ -1152,6 +1161,9 @@ bool DX12Device::SetTexture(RendererTextureHandle handle, uint32_t ulSlot, Rende
 		(eFilter != RENDERER_TEXTURE_FILTER_POINT && eFilter != RENDERER_TEXTURE_FILTER_LINEAR) ||
 		(eAddressMode != RENDERER_TEXTURE_ADDRESS_WRAP && eAddressMode != RENDERER_TEXTURE_ADDRESS_CLAMP)) return false;
 	if (index == m_activeRenderTarget) return false;
+	if (eFilter == RENDERER_TEXTURE_FILTER_LINEAR && m_textures[index].bRenderTarget &&
+		m_textures[index].eColorFormat == RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT &&
+		!DX12SupportsLinearSample(m_device.Get(), DXGI_FORMAT_R32_FLOAT)) return false;
 	ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get(), m_samplerHeap.Get() };
 	m_commandList->SetDescriptorHeaps(2, heaps);
 	D3D12_GPU_DESCRIPTOR_HANDLE descriptor = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
