@@ -4,6 +4,7 @@ param(
 	[ValidateSet('default', 'atm-v1', 'atm-textured', 'atm-multimaterial')][string]$ModelVariant = 'default'
 	,[switch]$CompareDX9
 	,[string]$DX9Executable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe')
+	,[string]$ModelPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,8 +31,9 @@ public static class RendererParityNative
 
 function Save-BackendCapture([string]$Backend) {
 	$arguments = @($Backend)
-	if ($ModelVariant -ne 'default') { $arguments += $ModelVariant }
-	$process = Start-Process -FilePath $Executable -ArgumentList $arguments -PassThru -WorkingDirectory ([IO.Path]::GetDirectoryName($Executable))
+	if ($ModelPath) { $arguments += @('atm-file', ('"' + $ModelPath + '"')) }
+	elseif ($ModelVariant -ne 'default') { $arguments += $ModelVariant }
+	$process = Start-Process -FilePath $Executable -ArgumentList ($arguments -join ' ') -PassThru -WorkingDirectory ([IO.Path]::GetDirectoryName($Executable))
 	$bitmap = $null
 	try {
 		$deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -60,7 +62,8 @@ function Save-BackendCapture([string]$Backend) {
 		$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
 		try { $graphics.CopyFromScreen($point.X, $point.Y, 0, 0, $bitmap.Size) }
 		finally { $graphics.Dispose() }
-		$path = Join-Path ([IO.Path]::GetTempPath()) "renderer-parity-$Backend-$ModelVariant.png"
+		$modeName = if ($ModelPath) { [IO.Path]::GetFileNameWithoutExtension($ModelPath) } else { $ModelVariant }
+		$path = Join-Path ([IO.Path]::GetTempPath()) "renderer-parity-$Backend-$modeName.png"
 		$bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
 		return $path
 	}
@@ -73,7 +76,9 @@ function Save-BackendCapture([string]$Backend) {
 
 function Save-DX9Capture {
 	$legacyExecutable = (Resolve-Path -LiteralPath $DX9Executable).Path
-	$process = Start-Process -FilePath $legacyExecutable -ArgumentList '-parity' -PassThru -WorkingDirectory ([IO.Path]::GetDirectoryName($legacyExecutable))
+	$dx9Arguments = '-parity'
+	if ($ModelPath) { $dx9Arguments += ' "' + $ModelPath + '"' }
+	$process = Start-Process -FilePath $legacyExecutable -ArgumentList $dx9Arguments -PassThru -WorkingDirectory ([IO.Path]::GetDirectoryName($legacyExecutable))
 	$bitmap = $null
 	try {
 		$deadline = [DateTime]::UtcNow.AddSeconds(30)

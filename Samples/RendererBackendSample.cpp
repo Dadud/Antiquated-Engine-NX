@@ -404,7 +404,8 @@ int main(int argc, char** argv)
 	}
 	const char* atmModelPath = RENDERER_SAMPLE_ATM_PATH;
 	const bool blendTest = argc > 2 && std::strcmp(argv[2], "blend-test") == 0;
-	const bool atmReferenceTest = argc > 2 && std::strcmp(argv[2], "atm-textured") == 0;
+	const bool atmFileMode = argc > 2 && std::strcmp(argv[2], "atm-file") == 0;
+	const bool atmReferenceTest = argc > 2 && (std::strcmp(argv[2], "atm-textured") == 0 || atmFileMode);
 	if (argc > 2)
 	{
 		bool knownSampleMode = blendTest;
@@ -424,17 +425,23 @@ int main(int argc, char** argv)
 			atmModelPath = RENDERER_SAMPLE_MULTIMATERIAL_ATM_PATH;
 			knownSampleMode = true;
 		}
+		else if (atmFileMode && argc == 4 && argv[3][0] != 0)
+		{
+			atmModelPath = argv[3];
+			knownSampleMode = true;
+		}
 #endif
 		if (!knownSampleMode)
 		{
-			std::fprintf(stderr, "Usage: RendererBackendSample [vulkan|dx12] [atm-v1|atm-textured|atm-multimaterial|blend-test]\n");
+			std::fprintf(stderr, "Usage: RendererBackendSample [vulkan|dx12] [atm-v1|atm-textured|atm-multimaterial|atm-file <path>|blend-test]\n");
 			return 2;
 		}
 	}
 
 	SetProcessDPIAware();
 	const char* windowTitle = blendTest ? "Antiquated Engine Renderer - blend-test" :
-		(atmReferenceTest ? "Antiquated Engine Renderer - atm-textured" : "Antiquated Engine Renderer");
+		(atmFileMode ? "Antiquated Engine Renderer - atm-file" :
+		(atmReferenceTest ? "Antiquated Engine Renderer - atm-textured" : "Antiquated Engine Renderer"));
 	HWND window = RendererSampleCreateWindow(windowTitle);
 	if (window == NULL)
 	{
@@ -655,9 +662,11 @@ int main(int argc, char** argv)
 	engineMaterialContext.fShadowFloor = 0.35f;
 	engineMaterialContext.bEnableShadows = true;
 	float atmModelScale = atmReferenceTest ? 1.0f : 0.45f;
-	// Capture-fitted origin correction aligns the sample parser's model center with DX9's screen space.
-	float atmModelOffsetX = atmReferenceTest ? -0.013f : 0.0f;
-	float atmModelOffsetY = atmReferenceTest ? -0.034f : 0.20f;
+	const bool cavemanParityOriginCorrection = atmReferenceTest &&
+		std::strcmp(atmModelPath, RENDERER_SAMPLE_TEXTURED_ATM_PATH) == 0;
+	// Capture-fitted origin correction aligns the caveman reader's model center with DX9's screen space.
+	float atmModelOffsetX = cavemanParityOriginCorrection ? -0.013f : 0.0f;
+	float atmModelOffsetY = cavemanParityOriginCorrection ? -0.034f : (atmReferenceTest ? 0.0f : 0.20f);
 	if ( argc > 2 && std::strcmp(argv[2], "atm-multimaterial") == 0 )
 	{
 		atmModelScale = 0.13f;

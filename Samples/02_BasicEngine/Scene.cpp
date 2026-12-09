@@ -54,7 +54,7 @@ void		SceneInitialise( void )
 //	m_pTestModel->Load( "Data\\Samples\\fatdude.x" );
 //	m_pTestModel->Load( "Data\\Samples\\tiny.x" );
 	//-------------------------------------------- TEMP for testing
-	m_pTestModel->Load( "Data\\Samples\\caveman1.atm" );
+	m_pTestModel->Load( gbRendererParityMode ? gszRendererParityModelPath : "Data\\Samples\\caveman1.atm" );
 
 	// Set up the camera
 	SceneUpdateCamera();

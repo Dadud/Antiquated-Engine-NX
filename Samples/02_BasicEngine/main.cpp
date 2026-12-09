@@ -28,6 +28,7 @@
 #include <string.h>
 
 bool gbRendererParityMode = false;
+char gszRendererParityModelPath[512] = "Data\\Samples\\caveman1.atm";
 
 //-----------------------------------------------------------------------------------------------------------------------
 
@@ -199,6 +200,33 @@ INT WINAPI WinMain( HINSTANCE hInst, HINSTANCE, LPSTR lpCmdLine, INT )
 {
 //	ghInstance = hInst;
 	gbRendererParityMode = lpCmdLine != NULL && strstr( lpCmdLine, "-parity" ) != NULL;
+	if ( gbRendererParityMode )
+	{
+		const char* pModelPath = strstr( lpCmdLine, "-parity" ) + 6;
+		while ( *pModelPath == ' ' || *pModelPath == '\t' ) ++pModelPath;
+		if ( *pModelPath == '"' )
+		{
+			const char* pEnd = strchr( ++pModelPath, '"' );
+			if ( pEnd != NULL && pEnd > pModelPath )
+			{
+				size_t uLength = (size_t)( pEnd - pModelPath );
+				if ( uLength < sizeof(gszRendererParityModelPath) )
+				{
+					memcpy( gszRendererParityModelPath, pModelPath, uLength );
+					gszRendererParityModelPath[uLength] = 0;
+				}
+			}
+		}
+		else if ( *pModelPath != 0 )
+		{
+			size_t uLength = strcspn( pModelPath, " \t" );
+			if ( uLength < sizeof(gszRendererParityModelPath) )
+			{
+				memcpy( gszRendererParityModelPath, pModelPath, uLength );
+				gszRendererParityModelPath[uLength] = 0;
+			}
+		}
+	}
 
 	MainInitialise();
 

@@ -3,6 +3,7 @@
 
 
 extern bool gbRendererParityMode;
+extern char gszRendererParityModelPath[512];
 
 
 extern void		SceneInitialise( void );
