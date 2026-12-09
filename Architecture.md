@@ -226,6 +226,10 @@ dependencies and the `RendererBackendSample` indexed textured-triangle executabl
 DXIL and SPIR-V. It is not yet a CMake build of the
 Engine or Interface modules.
 
+The SDL3 application/platform port audit and staged follow-up work are recorded in
+[`docs/rendering/SDL3_ENGINE_PORT_PLAN.md`](docs/rendering/SDL3_ENGINE_PORT_PLAN.md). SDL3 currently hosts only the
+renderer sample and Vulkan surface; the shipped Engine/Interface platform remains Win32/DX9.
+
 
 Known quirks / gotchas
 ----------------------

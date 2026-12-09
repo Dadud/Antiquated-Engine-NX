@@ -1,0 +1,79 @@
+# SDL3 engine port audit and next work
+
+## Audit scope and current state
+
+This is a source audit of the `Dev-render` branch, not a claim that SDL3 has been integrated across the engine. SDL3 is currently used only by `Samples/RendererBackendSample.cpp` and the Vulkan backend in `Pub/LibCode/Interface/Vulkan/VulkanDevice.cpp`. Root CMake builds only `Pub/LibCode/Renderer`; the existing Visual Studio solutions and application entry points remain Win32 based. The existing `PlatformWin32.cpp`, `Interface-Win32.cpp`, DX9 renderer, and BASS audio path are still live.
+
+The renderer sample demonstrates SDL3 window creation, event polling, pixel-size resize notification, Vulkan surface creation, and HWND extraction for DX12. That is a useful API spike, but it does not establish ownership or event compatibility for the main application.
+
+## Work needed to run the engine on SDL3
+
+### 1. Add an opt-in SDL3 platform host
+
+- Define one owner for SDL initialization, subsystem lifetime, the SDL window, and shutdown. The host must initialize video/events on the main thread and make it explicit which optional subsystems (gamepad, audio, sensors) it starts.
+- Preserve existing public `Platform*` and `Interface*` call contracts. Add an SDL3 implementation selected by a new build target/configuration; do not replace or rename the Win32 implementation in place.
+- Decide window ownership. The current engine creates the window through `InterfaceInitWindow(title, WNDCLASSEX*, allowResize)` in `Pub/LibCode/Interface/Win32/Interface-Win32.cpp`; the platform host separately owns `WindowsMsgProc` and a `WinMain` loop in `GameCommon/Platform/PlatformWin32.cpp`. SDL-owned windows cannot preserve an application-supplied Win32 class procedure as-is. Either adapt the host to SDL-owned windows and explicitly translate the callbacks the engine needs, or investigate wrapping an externally owned HWND. Validate the Vulkan surface path independently before choosing the latter.
+- Keep native handle access explicit. DX12 currently needs an HWND; Vulkan needs the SDL window/surface route. The current `RendererDeviceCreateInfo::pNativeWindow` is backend-dependent (`HWND` for DX12, `SDL_Window*` for Vulkan), which should become a documented tagged/typed native-window bridge before engine integration.
+- Retain a native HWND getter for BASS and other Win32 consumers while adding an SDL-window getter or an opaque native-window accessor for Vulkan. Do not silently change the meaning of `PlatformGetWindowHandle()`.
+
+### 2. Translate events into the engine's existing behavior
+
+The Win32 procedure currently maps `WM_MOUSEMOVE`, left/right button transitions, wheel deltas, key up/down, `WM_CHAR`, focus, resize/maximize/minimize, exit-size-move, and destroy into engine state and callbacks (`GameCommon/Platform/PlatformWin32.cpp::WindowsMsgProc`). An SDL host needs equivalent event translation for:
+
+- mouse motion/buttons/wheel, including coordinate scaling between SDL window coordinates and the engine's client/backbuffer coordinates;
+- physical key presses/releases and text input as separate concepts, preserving `SysGetKeyCodeForVirtKey` behavior and text entry/IME composition;
+- focus loss and regain, including clearing held input so stuck keys/buttons cannot survive an alt-tab;
+- close/quit, resize, pixel-size changes, minimize/restore, maximize, and display changes;
+- touch input, replacing the Win32-specific `GetMessageExtraInfo()` touch heuristic with explicit SDL touch events while preserving the engine's delayed release behavior where callers depend on it.
+
+`PlatformUpdateFrame()` currently derives delta from `SysGetMicrosecondTick()`, clamps long frames, updates keyboard-cursor blinking and pending touch releases. The SDL event loop must continue to service all pending events without starving `MainHighFreqUpdate()`, `MainUpdate()`, or `PlatformUpdateFrame()`. Current `WinMain` drains one Win32 message per iteration and runs game updates only when the queue is empty; SDL polling needs deliberate frame/update ordering rather than a mechanical message-loop substitution.
+
+### 3. Make window metrics and presentation consistent
+
+- Preserve the distinction between logical window dimensions and drawable pixel dimensions. The sample already uses `SDL_GetWindowSizeInPixels()` for backend dimensions; keep UI/layout coordinates in the engine's intended units and scale input consistently.
+- Handle zero-sized/minimized windows without attempting swapchain recreation at 0x0. Re-query drawable pixels after display/DPI changes and before swapchain resize.
+- Recreate swapchain-dependent resources safely after resize, display changes, fullscreen changes, and surface loss. Keep the DX12 and Vulkan resize paths behaviorally aligned.
+- Recreate the existing window behaviors: resizable/non-resizable styles, maximize-box preference, moving/resizing, fullscreen monitor selection, cursor visibility/shapes, and focus queries. SDL APIs and semantics differ from Win32; audit each exposed `Platform*` operation rather than assuming a direct rename.
+
+### 4. Integrate the engine build and dependency model
+
+- Add an SDL3 host configuration to CMake or a dedicated CMake application target that compiles the relevant first-party Engine, Interface, GameCommon platform, and CodeUtil sources. The current CMake project builds only the standalone renderer seam/sample.
+- Add a matching selectable Visual Studio configuration only after the source set and runtime dependencies are defined. Preserve all existing DX9 project configurations. GameCommon has no standalone project, so each consuming application configuration must select exactly one platform implementation.
+- Define SDL3 linkage/deployment for Windows (including runtime DLL handling if using the dynamic triplet), Vulkan loader/runtime requirements, DX12 system libraries, and non-Windows platform libraries. The current root vcpkg manifest lists SDL3 with Vulkan support, `vulkan-loader`, and `directx-dxc`, but existing `.vcxproj` files do not consume this manifest.
+- Add platform gating so a Vulkan-only Linux build does not compile/link DX12, and a DX12 Windows build does not require a Vulkan SDK unless Vulkan is selected. The current experimental CMake target requires Vulkan unconditionally.
+- Audit CodeUtil OS services and build assumptions for any new target OS: timers/sleep, filesystem paths, dialogs, clipboard, registry/settings, process launch, sockets, threads, and crash handling. SDL does not replace these engine services automatically.
+
+### 5. Keep audio migration separate from window/input migration
+
+The game audio implementation is BASS (`GameCommon/Audio/AudioBass.cpp`, `MusicPlayerBass.cpp`), not SDL audio. Do not make SDL audio a prerequisite for SDL windowing. If replacing or supplementing BASS is desired, create a separate audio-backend proposal covering decoded PCM formats, streaming music, mixing, device hotplug/default-device changes, pause/focus behavior, and platform packaging. SDL3 audio is stream/device based; it is not a drop-in replacement for BASS's playback and stream APIs.
+
+### 6. Bridge the existing renderer APIs
+
+The old `Interface` API is a broad 2D API (text, fonts, image overlays, rectangles, triangles, texture locking/loading, render/present lifecycle). `Engine.h` also exposes 3D models/materials/lights/shadows/render targets. The current backend seam can clear/present and draw a manually created indexed textured triangle; it cannot yet satisfy those existing calls. A real SDL3 application window is not sufficient to run existing games on Vulkan/DX12.
+
+Implement an additive renderer adapter in stages: frame lifecycle and resize; a minimal 2D batched path for Interface primitives/images/text; asset/shader/material mapping for Engine meshes; render targets and post effects; then shadow maps and the less common legacy states. Preserve DX9 as the reference behavior until each feature has parity evidence. Keep new renderer interfaces internal or additive; shipped public layouts and signatures stay unchanged.
+
+## Recommended sequence
+
+1. **SDL3 host spike using the existing engine loop contracts.** Build a small opt-in Windows executable that owns an SDL window, translates close/focus/resize/mouse/key/text/touch events into the existing engine-facing calls, and calls the existing update timing functions. Keep Win32 hosting and DX9 untouched. Decide and document SDL window ownership and native-handle lifetime.
+2. **Make backend window creation consume that host cleanly.** Replace the untyped backend-native-window pointer with an additive tagged native-window structure or explicit SDL/Win32 initialization functions; verify DX12 HWND extraction and Vulkan surface creation/resize from the same SDL-owned window.
+3. **Add a full SDL3 application build configuration.** Compile/link the SDL host with first-party Engine, Interface, GameCommon, and CodeUtil sources, and prove initialization/shutdown and one sample update loop. Resolve project/runtime packaging before broad renderer work.
+4. **Implement Interface 2D parity on the backend seam.** Batched colored/textured quads, line/triangle primitives, clipping, alpha/additive blend, texture upload/update, font atlas, and resize-aware projection. Keep the API opt-in and compare representative Interface calls against DX9.
+5. **Implement Engine 3D parity.** Vertex formats, uniform/constant buffers, descriptor/resource binding, multiple textures/samplers, depth/stencil, render targets, shader/material mapping, mesh formats, and shadow maps. Port by capability groups and preserve older game asset/shader conventions.
+6. **Add non-Windows platform support deliberately.** Select and validate target OSes, then port CodeUtil services and packaging. SDL abstracts input/window/audio devices; it does not remove all platform-specific engine code.
+7. **Decide audio separately.** Keep BASS, or approve a separately scoped SDL3 audio backend with streaming and mixing parity.
+
+## SDL3 API references
+
+- [SDL3 migration guide](https://wiki.libsdl.org/SDL3/README-migration): SDL3 API and lifecycle changes, including event, window, and audio migration notes.
+- [SDL_InitFlags](https://wiki.libsdl.org/SDL3/SDL_InitFlags): subsystem flags and main-thread requirement for video initialization.
+- [SDL_GetWindowSizeInPixels](https://wiki.libsdl.org/SDL3/SDL_GetWindowSizeInPixels): drawable pixel-size query for high-DPI rendering.
+- [SDL_GetWindowProperties](https://wiki.libsdl.org/SDL3/SDL_GetWindowProperties): platform-native window properties used by the DX12 sample bridge.
+- [SDL_OpenAudioDeviceStream](https://wiki.libsdl.org/SDL3/SDL_OpenAudioDeviceStream): optional SDL3 stream-based audio path if audio migration is separately selected.
+
+## Current blockers to calling the SDL3 port complete
+
+- No SDL3 implementation of `Platform.h`, no SDL3 event translation for engine input, no SDL3-owned application loop, and no build target for Engine/Interface/GameCommon on SDL3.
+- No old Interface/Engine rendering adapter; the triangle sample proves only the internal seam's basic draw path.
+- No GPU uniform-buffer binding, configurable/multiple samplers and textures, render targets, compute, or shadow path in the seam.
+- No end-to-end build or runtime evidence from this environment; CMake, DXC, and MSBuild are unavailable here.
