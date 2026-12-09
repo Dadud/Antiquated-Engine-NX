@@ -197,8 +197,8 @@ public:
 	virtual bool UnmapBuffer(RendererBufferHandle handle, bool bWasWritten) = 0;
 	virtual void DestroyBuffer(RendererBufferHandle handle) = 0;
 	// Shader bytes are backend-native: DXIL for DX12, SPIR-V for Vulkan. A sampled
-	// RGBA8 texture slot N maps to tN/sN on DX12 and set N/binding 0 on Vulkan.
-	// One uniform buffer (up to 64 KiB) maps to b1 on DX12 or set 7/binding 0 on Vulkan. Sampling uses
+	// RGBA8 texture slot N maps to tN/sN on DX12 and set 0/binding N on Vulkan.
+	// One uniform buffer (up to 64 KiB) maps to b1 on DX12 or set 0/binding 7 on Vulkan. Sampling uses
 	// linear filtering with repeat addressing. Push constants map to b0 or a Vulkan
 	// push-constant range. Pipelines use one color target and the backend depth target.
 	virtual bool CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle) = 0;
@@ -206,12 +206,14 @@ public:
 	virtual bool SetGraphicsPipeline(RendererPipelineHandle handle) = 0;
 	virtual bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) = 0;
 	virtual bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) = 0;
+	// Resource bindings start empty each frame. Select these again after changing pipelines.
 	virtual bool SetUniformBuffer(RendererBufferHandle handle) = 0;
 	virtual bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) = 0;
 	virtual bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) = 0;
 	// Replaces a texture's full RGBA8 image outside a render frame. Dimensions stay unchanged; updates may wait for GPU work.
 	virtual bool UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes) = 0;
 	virtual void DestroyTexture(RendererTextureHandle handle) = 0;
+	// Selects the texture for this slot on subsequent draws until the frame ends or the pipeline changes.
 	virtual bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot) = 0;
 	virtual bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) = 0;
 	virtual bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) = 0;

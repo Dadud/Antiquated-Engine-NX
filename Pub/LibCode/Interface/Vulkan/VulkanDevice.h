@@ -46,14 +46,17 @@ public:
 
 private:
 	static const unsigned int kFrameCount = 2;
-	static const unsigned int kTextureCount = 128;
-	static const unsigned int kUniformBufferCount = 128;
+	static const unsigned int kTextureCount = 129;
+	static const unsigned int kDrawDescriptorSetsPerPool = 256;
 
 	bool SelectPhysicalDevice();
 	bool CreateLogicalDevice();
 	bool CreateSwapChain();
 	bool CreateFrameResources();
 	bool CreateTextureBindingResources();
+	bool AllocateDrawDescriptorSet(VkDescriptorSet* pSet);
+	bool BindDrawResources();
+	bool ResetDrawDescriptorPools();
 	void DestroySwapChain();
 	void DestroyFrameResources();
 	void DestroyBuffers();
@@ -75,7 +78,6 @@ private:
 		VkMemoryPropertyFlags memoryFlags;
 		uint32_t usageFlags;
 		uint32_t generation;
-		VkDescriptorSet uniformDescriptorSet;
 		void* mappedData;
 		uint64_t mappedOffset;
 		uint64_t mappedSize;
@@ -96,7 +98,6 @@ private:
 		VkImage image;
 		VkDeviceMemory memory;
 		VkImageView view;
-		VkDescriptorSet descriptorSet;
 		uint32_t width;
 		uint32_t height;
 		uint32_t generation;
@@ -130,10 +131,12 @@ private:
 	VkExtent2D m_swapChainExtent;
 	VkRenderPass m_renderPass;
 	VkCommandPool m_commandPool;
-	VkDescriptorSetLayout m_textureSetLayout;
-	VkDescriptorSetLayout m_uniformSetLayout;
-	VkDescriptorPool m_textureDescriptorPool;
-	VkDescriptorPool m_uniformDescriptorPool;
+	VkDescriptorSetLayout m_resourceSetLayout;
+	std::vector<VkDescriptorPool> m_drawDescriptorPools[kFrameCount];
+	uint32_t m_drawDescriptorPoolIndex[kFrameCount];
+	int m_boundTextures[RENDERER_TEXTURE_SLOT_COUNT];
+	int m_boundUniformBuffer;
+	RendererTextureHandle m_fallbackTexture;
 	VkSampler m_textureSampler;
 	std::vector<VkImage> m_swapChainImages;
 	std::vector<VkImageView> m_swapChainImageViews;

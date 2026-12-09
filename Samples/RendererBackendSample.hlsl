@@ -20,19 +20,19 @@ struct SampleConstants
 [[vk::push_constant]] SampleConstants sampleConstants;
 [[vk::combinedImageSampler]][[vk::binding(0, 0)]] Texture2D<float4> baseTexture : register(t0);
 [[vk::combinedImageSampler]][[vk::binding(0, 0)]] SamplerState baseSampler : register(s0);
-[[vk::combinedImageSampler]][[vk::binding(0, 1)]] Texture2D<float4> detailTexture : register(t1);
-[[vk::combinedImageSampler]][[vk::binding(0, 1)]] SamplerState detailSampler : register(s1);
-[[vk::combinedImageSampler]][[vk::binding(0, 2)]] Texture2D<float4> maskTexture : register(t2);
-[[vk::combinedImageSampler]][[vk::binding(0, 2)]] SamplerState maskSampler : register(s2);
-[[vk::combinedImageSampler]][[vk::binding(0, 3)]] Texture2D<float4> glowTexture : register(t3);
-[[vk::combinedImageSampler]][[vk::binding(0, 3)]] SamplerState glowSampler : register(s3);
-[[vk::combinedImageSampler]][[vk::binding(0, 6)]] Texture2D<float4> reliefTexture : register(t6);
-[[vk::combinedImageSampler]][[vk::binding(0, 6)]] SamplerState reliefSampler : register(s6);
+[[vk::combinedImageSampler]][[vk::binding(1, 0)]] Texture2D<float4> detailTexture : register(t1);
+[[vk::combinedImageSampler]][[vk::binding(1, 0)]] SamplerState detailSampler : register(s1);
+[[vk::combinedImageSampler]][[vk::binding(2, 0)]] Texture2D<float4> maskTexture : register(t2);
+[[vk::combinedImageSampler]][[vk::binding(2, 0)]] SamplerState maskSampler : register(s2);
+[[vk::combinedImageSampler]][[vk::binding(3, 0)]] Texture2D<float4> glowTexture : register(t3);
+[[vk::combinedImageSampler]][[vk::binding(3, 0)]] SamplerState glowSampler : register(s3);
+[[vk::combinedImageSampler]][[vk::binding(6, 0)]] Texture2D<float4> reliefTexture : register(t6);
+[[vk::combinedImageSampler]][[vk::binding(6, 0)]] SamplerState reliefSampler : register(s6);
 struct SampleMaterial
 {
 	float4 tint;
 };
-[[vk::binding(0, 7)]] ConstantBuffer<SampleMaterial> sampleMaterial;
+[[vk::binding(7, 0)]] ConstantBuffer<SampleMaterial> sampleMaterial;
 #else
 cbuffer SampleConstants : register(b0)
 {
