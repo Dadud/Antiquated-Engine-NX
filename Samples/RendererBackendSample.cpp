@@ -70,15 +70,19 @@ static bool BindSampleDrawResources(IRendererBackend* renderer, RendererPipeline
 		RENDERER_TEXTURE_ADDRESS_CLAMP);
 }
 
-class RendererSampleTextureResolver : public EngineRendererTextureResolver
+class RendererSampleTextureSource : public EngineRendererTextureSource
 {
 public:
-	RendererSampleTextureResolver() : m_pTextures(NULL) {}
-	void Initialise(const RendererTextureHandle* pTextures) { m_pTextures = pTextures; }
-
-	bool ResolveTexture(TEXTURE_HANDLE hEngineTexture, RendererTextureHandle* pRendererTexture)
+	RendererSampleTextureSource() { std::memset(m_apPixels, 0, sizeof(m_apPixels)); }
+	void Initialise(const unsigned char (*pPixels)[16])
 	{
-		if (m_pTextures == NULL || pRendererTexture == NULL) return false;
+		for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) m_apPixels[i] = pPixels[i];
+	}
+
+	bool ReadRGBA8(TEXTURE_HANDLE hEngineTexture, uint32_t* pWidth, uint32_t* pHeight,
+		std::vector<unsigned char>* pPixels)
+	{
+		if (pWidth == NULL || pHeight == NULL || pPixels == NULL) return false;
 		uint32_t textureIndex = RENDERER_TEXTURE_SLOT_COUNT;
 		switch (hEngineTexture)
 		{
@@ -88,12 +92,15 @@ public:
 		case 106: textureIndex = 6; break;
 		default: return false;
 		}
-		*pRendererTexture = m_pTextures[textureIndex];
-		return pRendererTexture->ulGeneration != 0;
+		if (m_apPixels[textureIndex] == NULL) return false;
+		*pWidth = 2;
+		*pHeight = 2;
+		pPixels->assign(m_apPixels[textureIndex], m_apPixels[textureIndex] + 16);
+		return true;
 	}
 
 private:
-	const RendererTextureHandle* m_pTextures;
+	const unsigned char* m_apPixels[RENDERER_TEXTURE_SLOT_COUNT];
 };
 
 static bool DrawEngineModelSample(EngineRendererModel* model, MODEL_RENDER_DATA* pModelData,
@@ -102,7 +109,9 @@ static bool DrawEngineModelSample(EngineRendererModel* model, MODEL_RENDER_DATA*
 {
 	if (model == NULL || pModelData == NULL || pMaterialProvider == NULL || pDrawContext == NULL) return false;
 	pDrawContext->bShadowPass = bShadowPass;
-	return model->Draw(pModelData, pMaterialProvider, pDrawContext, bShadowPass, false);
+	if (model->Draw(pModelData, pMaterialProvider, pDrawContext, bShadowPass, false)) return true;
+	std::fprintf(stderr, "EngineRendererModel material submission failed (%s pass).\n", bShadowPass ? "shadow" : "main");
+	return false;
 }
 
 // The standalone sample keeps Engine model storage out of this target while exercising the wrapper's lookup flow.
@@ -326,7 +335,8 @@ int main(int argc, char** argv)
 	MODEL_RENDER_DATA engineModelData = {};
 	ModelMaterialData engineMaterial;
 	EngineRendererBasicMaterialProvider engineMaterialProvider;
-	RendererSampleTextureResolver engineTextureResolver;
+	RendererSampleTextureSource engineTextureSource;
+	EngineRendererTextureCache engineTextureCache;
 	EngineRendererBasicMaterialDrawContext engineMaterialContext = {};
 	ENGINEMATRIX engineIdentity = {};
 	float engineAmbient[4] = { 0.25f, 0.25f, 0.25f, 1.0f };
@@ -406,7 +416,8 @@ int main(int argc, char** argv)
 		textureInfo.pInitialData = pixels[i];
 		resourcesReady = resourcesReady && renderer->CreateTexture(textureInfo, &textures[i]);
 	}
-	engineTextureResolver.Initialise(textures);
+	engineTextureSource.Initialise(pixels);
+	resourcesReady = resourcesReady && engineTextureCache.Initialise(renderer, &engineTextureSource);
 	RendererTextureCreateInfo fontTextureInfo = {};
 	fontTextureInfo.ulWidth = 20;
 	fontTextureInfo.ulHeight = 10;
@@ -449,7 +460,12 @@ int main(int argc, char** argv)
 	resourcesReady = resourcesReady && engineMaterialProvider.Initialise(renderer, engineModelVertexShader.data(),
 		engineModelVertexShader.size(), engineModelShadowVertexShader.data(), engineModelShadowVertexShader.size(),
 		engineModelShadowPixelShader.data(), engineModelShadowPixelShader.size(), engineModelPixelShader.data(),
-		engineModelPixelShader.size(), &engineTextureResolver);
+		engineModelPixelShader.size(), &engineTextureCache);
+	RendererTextureHandle prewarmedMaterialTexture = {};
+	resourcesReady = resourcesReady && engineTextureCache.ResolveTexture(100, &prewarmedMaterialTexture) &&
+		engineTextureCache.ResolveTexture(102, &prewarmedMaterialTexture) &&
+		engineTextureCache.ResolveTexture(103, &prewarmedMaterialTexture) &&
+		engineTextureCache.ResolveTexture(106, &prewarmedMaterialTexture);
 	RendererGraphicsPipelineCreateInfo alphaPipelineInfo = pipelineInfo;
 	alphaPipelineInfo.eBlendMode = RENDERER_BLEND_ALPHA;
 	alphaPipelineInfo.ulDepthFlags = RENDERER_DEPTH_TEST;
@@ -496,6 +512,7 @@ int main(int argc, char** argv)
 		std::fprintf(stderr, "Renderer sample resource setup failed.\n");
 		uiBatch.Shutdown();
 		engineMaterialProvider.Shutdown();
+		engineTextureCache.Shutdown();
 		engineRendererModel.Shutdown();
 		if (engineMeshCreated) engineMesh.Release();
 		renderer->DestroyGraphicsPipeline(pipeline);
@@ -651,6 +668,7 @@ int main(int argc, char** argv)
 
 	uiBatch.Shutdown();
 	engineMaterialProvider.Shutdown();
+	engineTextureCache.Shutdown();
 	engineRendererModel.Shutdown();
 	if (engineMeshCreated) engineMesh.Release();
 	renderer->DestroyGraphicsPipeline(pipeline);

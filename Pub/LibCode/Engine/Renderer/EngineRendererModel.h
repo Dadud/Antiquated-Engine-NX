@@ -56,7 +56,8 @@ public:
 		std::vector<unsigned char>* pPixels);
 };
 
-// Caches renderer-owned RGBA8 copies. Invalidate before an Engine handle is released, reused, or its pixels change.
+// Caches renderer-owned RGBA8 copies. Resolve new handles before BeginRenderFrame because backends may forbid resource creation mid-frame.
+// Invalidate before an Engine handle is released, reused, or its pixels change.
 class EngineRendererTextureCache : public EngineRendererTextureResolver
 {
 public:
