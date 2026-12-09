@@ -45,6 +45,9 @@ public:
 	bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) override;
 	bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) override;
 	bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) override;
+	bool CreateRenderTarget(const RendererRenderTargetCreateInfo& createInfo, RendererTextureHandle* pHandle) override;
+	bool SetRenderTarget(RendererTextureHandle handle, float red, float green, float blue, float alpha) override;
+	bool SetDefaultRenderTarget() override;
 	bool UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes) override;
 	void DestroyTexture(RendererTextureHandle handle) override;
 	bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot) override;
@@ -93,9 +96,12 @@ private:
 	struct TextureResource
 	{
 		Microsoft::WRL::ComPtr<ID3D12Resource> pResource;
+		Microsoft::WRL::ComPtr<ID3D12Resource> pDepthStencil;
 		uint32_t ulWidth;
 		uint32_t ulHeight;
 		uint32_t ulGeneration;
+		D3D12_RESOURCE_STATES eState;
+		bool bRenderTarget;
 	};
 
 	HWND m_hWindow;
@@ -103,6 +109,7 @@ private:
 	unsigned int m_height;
 	unsigned int m_frameIndex;
 	bool m_frameOpen;
+	int m_activeRenderTarget;
 	int m_boundPipeline;
 	bool m_vertexBufferBound;
 	bool m_indexBufferBound;
@@ -113,6 +120,7 @@ private:
 	UINT64 m_fenceValue;
 	D3D12_VIEWPORT m_viewport;
 	D3D12_RECT m_scissorRect;
+	int m_boundTextures[RENDERER_TEXTURE_SLOT_COUNT];
 	Microsoft::WRL::ComPtr<IDXGIFactory4> m_factory;
 	Microsoft::WRL::ComPtr<ID3D12Device> m_device;
 	Microsoft::WRL::ComPtr<ID3D12CommandQueue> m_commandQueue;

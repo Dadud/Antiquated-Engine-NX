@@ -169,6 +169,14 @@ struct RendererTextureCreateInfo
 	const void* pInitialData;
 };
 
+// Render targets are RGBA8 color textures paired with a backend-owned depth attachment.
+// Their color handle can be sampled after switching away from the target.
+struct RendererRenderTargetCreateInfo
+{
+	uint32_t ulWidth;
+	uint32_t ulHeight;
+};
+
 // Initial data is copied before CreateBuffer returns. Handles are backend-owned and become stale on destroy or shutdown.
 struct RendererBufferCreateInfo
 {
@@ -212,6 +220,10 @@ public:
 	virtual bool SetUniformBuffer(RendererBufferHandle handle) = 0;
 	virtual bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) = 0;
 	virtual bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) = 0;
+	virtual bool CreateRenderTarget(const RendererRenderTargetCreateInfo& createInfo, RendererTextureHandle* pHandle) { (void)createInfo; (void)pHandle; return false; }
+	// Call only during an open frame. The target is cleared when selected. The default surface is selected at frame start.
+	virtual bool SetRenderTarget(RendererTextureHandle handle, float red, float green, float blue, float alpha) { (void)handle; (void)red; (void)green; (void)blue; (void)alpha; return false; }
+	virtual bool SetDefaultRenderTarget() { return false; }
 	// Replaces a texture's full RGBA8 image outside a render frame. Dimensions stay unchanged; updates may wait for GPU work.
 	virtual bool UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes) = 0;
 	virtual void DestroyTexture(RendererTextureHandle handle) = 0;
