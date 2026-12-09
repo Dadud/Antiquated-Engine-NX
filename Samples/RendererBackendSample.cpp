@@ -11,8 +11,40 @@
 
 #include <cstdio>
 #include <cstddef>
+#include <cmath>
 #include <cstring>
 #include <vector>
+
+static void SetATMReferenceCamera(ENGINEMATRIX* pView, ENGINEMATRIX* pProjection, float aspect)
+{
+	const float eye[3] = { 5.0f, -2.0f, 1.5f };
+	const float target[3] = { 0.0f, 0.0f, 1.0f };
+	const float up[3] = { 0.0f, 0.0f, 1.0f };
+	float z[3] = { target[0] - eye[0], target[1] - eye[1], target[2] - eye[2] };
+	float length = std::sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+	for (int i = 0; i < 3; ++i) z[i] /= length;
+	float x[3] = { up[1] * z[2] - up[2] * z[1], up[2] * z[0] - up[0] * z[2], up[0] * z[1] - up[1] * z[0] };
+	length = std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+	for (int i = 0; i < 3; ++i) x[i] /= length;
+	const float y[3] = { z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0] };
+	*pView = {};
+	pView->_11 = x[0]; pView->_12 = y[0]; pView->_13 = z[0];
+	pView->_21 = x[1]; pView->_22 = y[1]; pView->_23 = z[1];
+	pView->_31 = x[2]; pView->_32 = y[2]; pView->_33 = z[2];
+	pView->_41 = -(x[0] * eye[0] + x[1] * eye[1] + x[2] * eye[2]);
+	pView->_42 = -(y[0] * eye[0] + y[1] * eye[1] + y[2] * eye[2]);
+	pView->_43 = -(z[0] * eye[0] + z[1] * eye[1] + z[2] * eye[2]);
+	pView->_44 = 1.0f;
+	*pProjection = {};
+	const float yScale = 1.0f / std::tan(0.3926990817f);
+	const float nearPlane = 0.01f;
+	const float farPlane = 10000.0f;
+	pProjection->_11 = yScale / aspect;
+	pProjection->_22 = yScale;
+	pProjection->_33 = farPlane / (farPlane - nearPlane);
+	pProjection->_34 = 1.0f;
+	pProjection->_43 = -nearPlane * farPlane / (farPlane - nearPlane);
+}
 
 struct SampleVertex
 {
@@ -271,6 +303,7 @@ int main(int argc, char** argv)
 	}
 	const char* atmModelPath = RENDERER_SAMPLE_ATM_PATH;
 	const bool blendTest = argc > 2 && std::strcmp(argv[2], "blend-test") == 0;
+	const bool atmReferenceTest = argc > 2 && std::strcmp(argv[2], "atm-textured") == 0;
 	if (argc > 2)
 	{
 		bool knownSampleMode = blendTest;
@@ -312,7 +345,8 @@ int main(int argc, char** argv)
 	}
 	SDL_WindowFlags windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 	if (backendType == RENDERER_BACKEND_VULKAN) windowFlags |= SDL_WINDOW_VULKAN;
-	const char* windowTitle = blendTest ? "Antiquated Engine Renderer - blend-test" : "Antiquated Engine Renderer";
+	const char* windowTitle = blendTest ? "Antiquated Engine Renderer - blend-test" :
+		(atmReferenceTest ? "Antiquated Engine Renderer - atm-textured" : "Antiquated Engine Renderer");
 	SDL_Window* window = SDL_CreateWindow(windowTitle, 960, 540, windowFlags);
 	if (window == NULL)
 	{
@@ -455,6 +489,8 @@ int main(int argc, char** argv)
 	EngineRendererBasicMaterialDrawContext engineMaterialContext = {};
 	ENGINEMATRIX engineIdentity = {};
 	ENGINEMATRIX atmWorld = {};
+	ENGINEMATRIX atmView = {};
+	ENGINEMATRIX atmProjection = {};
 	float engineAmbient[4] = { 0.25f, 0.25f, 0.25f, 1.0f };
 	float engineLightDirection[4] = { 0.0f, 0.0f, 1.0f, 0.0f };
 	float engineLightColor[4] = { 0.75f, 0.75f, 0.75f, 1.0f };
@@ -539,7 +575,7 @@ int main(int argc, char** argv)
 	engineMaterialContext.fShadowStrength = 0.85f;
 	engineMaterialContext.fShadowFloor = 0.35f;
 	engineMaterialContext.bEnableShadows = true;
-	float atmModelScale = 0.45f;
+	float atmModelScale = atmReferenceTest ? 1.0f : 0.45f;
 	float atmModelOffsetX = 0.0f;
 	float atmModelOffsetY = 0.20f;
 	if ( argc > 2 && std::strcmp(argv[2], "atm-multimaterial") == 0 )
@@ -554,6 +590,13 @@ int main(int argc, char** argv)
 	atmWorld._44 = 1.0f;
 	EngineRendererBasicMaterialDrawContext atmMaterialContext = engineMaterialContext;
 	atmMaterialContext.pWorld = &atmWorld;
+	if (atmReferenceTest)
+	{
+		SetATMReferenceCamera(&atmView, &atmProjection, static_cast<float>(width) / static_cast<float>(height));
+		atmMaterialContext.pView = &atmView;
+		atmMaterialContext.pProjection = &atmProjection;
+		atmMaterialContext.bEnableShadows = false;
+	}
 	atmMaterialContext.bEnableRelief = false;
 	Renderer2DBatch uiBatch;
 	RendererBufferCreateInfo bufferInfo = {};
@@ -752,6 +795,8 @@ int main(int argc, char** argv)
 			SDL_Delay(16);
 			continue;
 		}
+		if (atmReferenceTest)
+			SetATMReferenceCamera(&atmView, &atmProjection, static_cast<float>(width) / static_cast<float>(height));
 		if (renderer->BeginRenderFrame(0.035f, 0.055f, 0.085f, 1.0f))
 		{
 			RendererScissorRect targetScissor = { 0, 0, renderTargetInfo.ulWidth, renderTargetInfo.ulHeight };
@@ -773,11 +818,11 @@ int main(int argc, char** argv)
 				!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
 				!renderer->SetUniformBuffer(uniformBuffer) ||
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
-				(!blendTest && !renderer->DrawIndexed(3, 3, 0)) ||
+				(!blendTest && !atmReferenceTest && !renderer->DrawIndexed(3, 3, 0)) ||
 				!(blendTest ? DrawEngineBlendModeSamples(&engineRendererModel, &engineModelData, &engineMaterialProvider,
 					&engineMaterialContext, &engineMaterial, &engineCasterMaterial, true) :
-					DrawEngineModelSample(&engineRendererModel, &engineModelData, &engineMaterialProvider, &engineMaterialContext, true)) ||
-				(blendTest ? false : !DrawEngineModelSample(&atmRendererModel, &atmModelData,
+					(atmReferenceTest || DrawEngineModelSample(&engineRendererModel, &engineModelData, &engineMaterialProvider, &engineMaterialContext, true))) ||
+				(blendTest || atmReferenceTest ? false : !DrawEngineModelSample(&atmRendererModel, &atmModelData,
 					&engineMaterialProvider, &atmMaterialContext, true)) ||
 				(hasR32FloatTarget && (!renderer->SetRenderTarget(linearDepthTarget, 1.0f, 1.0f, 1.0f, 1.0f) ||
 					!renderer->SetGraphicsPipeline(linearDepthPipeline) ||
@@ -787,7 +832,7 @@ int main(int argc, char** argv)
 					!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
 					!renderer->SetUniformBuffer(uniformBuffer) ||
 					!renderer->SetPushConstants(transform, sizeof(transform)) ||
-					(!blendTest && !renderer->DrawIndexed(3, 3, 0)))) ||
+					(!blendTest && !atmReferenceTest && !renderer->DrawIndexed(3, 3, 0)))) ||
 				!renderer->SetDefaultRenderTarget() ||
 				!renderer->SetViewport(surfaceViewport) ||
 				!renderer->SetScissorRect(surfaceScissor) ||
@@ -814,19 +859,19 @@ int main(int argc, char** argv)
 					!renderer->SetRenderTargetDepthTexture(renderTarget, 4, RENDERER_TEXTURE_FILTER_POINT, RENDERER_TEXTURE_ADDRESS_CLAMP)) ||
 				!renderer->SetRenderTargetDepthTexture(renderTarget, 5, RENDERER_TEXTURE_FILTER_POINT,
 					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
-				(!blendTest && !renderer->DrawIndexed(3, 0, 0)) ||
+				(!blendTest && !atmReferenceTest && !renderer->DrawIndexed(3, 0, 0)) ||
 				!(blendTest ? DrawEngineBlendModeSamples(&engineRendererModel, &engineModelData, &engineMaterialProvider,
 					&engineMaterialContext, &engineMaterial, &engineCasterMaterial, false) :
-					DrawEngineModelSample(&engineRendererModel, &engineModelData, &engineMaterialProvider, &engineMaterialContext, false)) ||
+					(atmReferenceTest || DrawEngineModelSample(&engineRendererModel, &engineModelData, &engineMaterialProvider, &engineMaterialContext, false))) ||
 				(blendTest ? false : !DrawEngineModelSample(&atmRendererModel, &atmModelData,
 					&engineMaterialProvider, &atmMaterialContext, false)) ||
 				!BindSampleDrawResources(renderer, alphaPipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
 					linearDepthTarget, renderTarget, hasR32FloatTarget, hasStencil, transform, sizeof(transform)) ||
-				(!blendTest && !renderer->DrawIndexed(3, 3, 0)) ||
+				(!blendTest && !atmReferenceTest && !renderer->DrawIndexed(3, 3, 0)) ||
 				!BindSampleDrawResources(renderer, additivePipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
 					linearDepthTarget, renderTarget, hasR32FloatTarget, false, transform, sizeof(transform)) ||
-				(!blendTest && !renderer->DrawIndexed(3, 3, 0)) ||
-				(!blendTest && (!uiBatch.Begin(static_cast<uint32_t>(width), static_cast<uint32_t>(height), surfaceScissor) ||
+				(!blendTest && !atmReferenceTest && !renderer->DrawIndexed(3, 3, 0)) ||
+				(!blendTest && !atmReferenceTest && (!uiBatch.Begin(static_cast<uint32_t>(width), static_cast<uint32_t>(height), surfaceScissor) ||
 				!uiBatch.AddQuad(24.0f, 24.0f, 260.0f, 132.0f, 0x12233DC8, 0.0f, 0.0f, 1.0f, 1.0f,
 					RendererTextureHandle(), RENDERER_BLEND_ALPHA) ||
 				!uiBatch.AddQuad(40.0f, 40.0f, 228.0f, 10.0f, 0x34B7F1FF, 0.0f, 0.0f, 1.0f, 1.0f,
