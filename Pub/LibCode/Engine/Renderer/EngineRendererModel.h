@@ -5,6 +5,9 @@
 #include <Rendering.h>
 #include "../ModelMaterialData.h"
 
+#include <map>
+#include <vector>
+
 struct EngineRendererBasicMaterialConstants
 {
 	float world[16];
@@ -32,6 +35,31 @@ class EngineRendererTextureResolver
 public:
 	virtual ~EngineRendererTextureResolver() {}
 	virtual bool ResolveTexture(TEXTURE_HANDLE hEngineTexture, RendererTextureHandle* pRendererTexture) = 0;
+};
+
+class EngineRendererTextureSource
+{
+public:
+	virtual ~EngineRendererTextureSource() {}
+	virtual bool ReadRGBA8(TEXTURE_HANDLE hEngineTexture, uint32_t* pulWidth, uint32_t* pulHeight,
+		std::vector<unsigned char>* pPixels) = 0;
+};
+
+// Caches renderer-owned RGBA8 copies. Invalidate before an Engine handle is released, reused, or its pixels change.
+class EngineRendererTextureCache : public EngineRendererTextureResolver
+{
+public:
+	EngineRendererTextureCache();
+	~EngineRendererTextureCache();
+	bool Initialise(IRendererBackend* pRenderer, EngineRendererTextureSource* pSource);
+	void Shutdown();
+	bool ResolveTexture(TEXTURE_HANDLE hEngineTexture, RendererTextureHandle* pRendererTexture);
+	void InvalidateTexture(TEXTURE_HANDLE hEngineTexture);
+
+private:
+	IRendererBackend* m_pRenderer;
+	EngineRendererTextureSource* m_pSource;
+	std::map<TEXTURE_HANDLE, RendererTextureHandle> m_xTextures;
 };
 
 struct EngineRendererBasicMaterialDrawContext

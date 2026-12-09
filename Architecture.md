@@ -242,7 +242,9 @@ transforms, lighting, and material diffuse color without reading D3D9 state. `En
 adds opaque/alpha/additive pipelines and opaque-only depth shadow casters, and delegates Engine texture conversion to
 an injected resolver; it skips unsupported shadow materials and rejects unsupported legacy blend modes. The renderer
 sample exercises the base shader with synthetic vertices that match the Engine mesh layout on Vulkan and DX12, but no
-actual `EngineMesh` has been submitted through it yet.
+actual `EngineMesh` has been submitted through it yet. `EngineRendererTextureCache` caches resolver-supplied RGBA8
+copies by Engine texture handle; the platform-specific source/decoder and texture-lifetime invalidation remain caller
+responsibilities.
 
 
 Known quirks / gotchas

@@ -1,6 +1,7 @@
 #include "EngineRendererModel.h"
 
 #include <cstring>
+#include <limits>
 
 static_assert(sizeof(EngineRendererBasicMaterialConstants) == 400, "EngineModelBasic.hlsl constant layout changed");
 
@@ -28,6 +29,76 @@ bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, con
 	std::memcpy(pConstants->lightColor, pfLightColor, sizeof(pConstants->lightColor));
 	pConstants->alphaCutoff = fAlphaCutoff;
 	return true;
+}
+
+EngineRendererTextureCache::EngineRendererTextureCache()
+	: m_pRenderer(NULL)
+	, m_pSource(NULL)
+{
+}
+
+EngineRendererTextureCache::~EngineRendererTextureCache()
+{
+	Shutdown();
+}
+
+bool EngineRendererTextureCache::Initialise(IRendererBackend* pRenderer, EngineRendererTextureSource* pSource)
+{
+	Shutdown();
+	if (pRenderer == NULL || pSource == NULL) return false;
+	m_pRenderer = pRenderer;
+	m_pSource = pSource;
+	return true;
+}
+
+void EngineRendererTextureCache::Shutdown()
+{
+	if (m_pRenderer != NULL)
+	{
+		for (std::map<TEXTURE_HANDLE, RendererTextureHandle>::const_iterator it = m_xTextures.begin();
+			it != m_xTextures.end(); ++it)
+			m_pRenderer->DestroyTexture(it->second);
+	}
+	m_xTextures.clear();
+	m_pRenderer = NULL;
+	m_pSource = NULL;
+}
+
+bool EngineRendererTextureCache::ResolveTexture(TEXTURE_HANDLE hEngineTexture,
+	RendererTextureHandle* pRendererTexture)
+{
+	if (m_pRenderer == NULL || m_pSource == NULL || pRendererTexture == NULL || hEngineTexture == NOTFOUND) return false;
+	std::map<TEXTURE_HANDLE, RendererTextureHandle>::const_iterator existing = m_xTextures.find(hEngineTexture);
+	if (existing != m_xTextures.end())
+	{
+		*pRendererTexture = existing->second;
+		return true;
+	}
+	uint32_t width = 0;
+	uint32_t height = 0;
+	std::vector<unsigned char> pixels;
+	if (!m_pSource->ReadRGBA8(hEngineTexture, &width, &height, &pixels) || width == 0 || height == 0 ||
+		static_cast<uint64_t>(width) > (std::numeric_limits<uint64_t>::max)() / height / 4) return false;
+	const uint64_t byteCount = static_cast<uint64_t>(width) * height * 4;
+	if (byteCount > (std::numeric_limits<size_t>::max)() || pixels.size() != static_cast<size_t>(byteCount)) return false;
+	RendererTextureCreateInfo createInfo = {};
+	createInfo.ulWidth = width;
+	createInfo.ulHeight = height;
+	createInfo.ullInitialDataSizeBytes = byteCount;
+	createInfo.pInitialData = pixels.data();
+	RendererTextureHandle rendererTexture = {};
+	if (!m_pRenderer->CreateTexture(createInfo, &rendererTexture)) return false;
+	m_xTextures.insert(std::make_pair(hEngineTexture, rendererTexture));
+	*pRendererTexture = rendererTexture;
+	return true;
+}
+
+void EngineRendererTextureCache::InvalidateTexture(TEXTURE_HANDLE hEngineTexture)
+{
+	std::map<TEXTURE_HANDLE, RendererTextureHandle>::iterator it = m_xTextures.find(hEngineTexture);
+	if (it == m_xTextures.end()) return;
+	if (m_pRenderer != NULL) m_pRenderer->DestroyTexture(it->second);
+	m_xTextures.erase(it);
 }
 
 EngineRendererBasicMaterialProvider::EngineRendererBasicMaterialProvider()
