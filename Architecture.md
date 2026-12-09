@@ -238,7 +238,8 @@ for the SDL3 whole-engine prerequisites and integration sequence.
 
 `Engine/Renderer/EngineModelBasic.hlsl` defines a first static-mesh shader variant and compiles for DXIL and SPIR-V
 through the renderer CMake target. `EngineRendererBuildBasicMaterialConstants` packs its uniform layout, but no
-concrete material provider or runtime submission uses the shader yet.
+concrete material provider or actual `EngineMesh` submission uses the shader yet. The renderer sample exercises the
+shader with synthetic vertices that match the Engine mesh layout on Vulkan and DX12.
 
 
 Known quirks / gotchas
