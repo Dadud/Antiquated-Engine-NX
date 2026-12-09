@@ -64,3 +64,9 @@ bool ModelMaterialData::IsActiveGlass(void)
 {
 	return m_nSurfaceType == SURFACE_GLASS;
 }
+
+byte* ModelMaterialData::GetSourceData(int texnum, int* pnSize)
+{
+	if (pnSize != NULL) *pnSize = m_aTexChannels[texnum].m_nSizeOfSourceData;
+	return m_aTexChannels[texnum].m_pSourceData;
+}

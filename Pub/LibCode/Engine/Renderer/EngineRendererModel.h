@@ -50,6 +50,34 @@ public:
 		std::vector<unsigned char>* pPixels) = 0;
 };
 
+// Implemented by the SDL3 application or another asset layer. When pEncodedData is NULL, resolve szFilename
+// through the application's normal filesystem/archive rules. Successful output is tightly packed RGBA8.
+class EngineRendererImageDecoder
+{
+public:
+	virtual ~EngineRendererImageDecoder() {}
+	virtual bool DecodeRGBA8(const byte* pbEncodedData, uint32_t ulEncodedSize, const char* szFilename,
+		uint32_t* pulWidth, uint32_t* pulHeight, std::vector<unsigned char>* pPixels) = 0;
+};
+
+// Reads material images from registered loaded models. Unregister a model before releasing its render data.
+// Embedded ATM bytes require ENGINE_RENDERER_RETAIN_CPU_ASSETS when ModelFiles.cpp is compiled.
+class EngineRendererATMTextureSource : public EngineRendererTextureSource
+{
+public:
+	EngineRendererATMTextureSource();
+	void Initialise(EngineRendererImageDecoder* pDecoder);
+	bool RegisterModel(MODEL_RENDER_DATA* pModelData);
+	void UnregisterModel(MODEL_RENDER_DATA* pModelData);
+	void Shutdown();
+	bool ReadRGBA8(TEXTURE_HANDLE hEngineTexture, uint32_t* pulWidth, uint32_t* pulHeight,
+		std::vector<unsigned char>* pPixels);
+
+private:
+	EngineRendererImageDecoder* m_pDecoder;
+	std::vector<MODEL_RENDER_DATA*> m_xModels;
+};
+
 // Transitional Windows source that converts an already-loaded Engine D3D9 texture into tightly packed RGBA8.
 class EngineRendererDX9TextureSource : public EngineRendererTextureSource
 {

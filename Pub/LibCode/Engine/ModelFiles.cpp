@@ -2924,10 +2924,10 @@ int		nTexFiledataSize;
 					{
 						pbFileData = NULL;
 					}
-#ifdef TOOL
+#if defined(TOOL) || defined(ENGINE_RENDERER_RETAIN_CPU_ASSETS)
 					if ( pbFileData != NULL )
 					{
-						// In the modelconv etc, store the source data so it can be re-exported if necc
+						// Keep encoded source data for tools and opt-in portable renderer builds.
 						pMaterialData->SetSourceData( texchanloop, pbFileData, nTexFiledataSize );
 					}
 #endif
@@ -2987,8 +2987,8 @@ int		nLoop;
 		}
 		if ( pMaterial )
 		{
-#ifdef TOOL
-			// In the modelconv etc, store the source data so it can be re-exported if necc
+#if defined(TOOL) || defined(ENGINE_RENDERER_RETAIN_CPU_ASSETS)
+			// Keep encoded source data for tools and opt-in portable renderer builds.
 			pMaterial->SetReliefSource( pbRunner, pEntry->nSizeOfData );
 #endif
 			pMaterial->LoadReliefFromMem( pbRunner, pEntry->nSizeOfData, pEntry->fDepth, pEntry->uwTextureWidth, pEntry->uwTextureHeight );

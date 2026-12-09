@@ -37,6 +37,122 @@ bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, con
 	return true;
 }
 
+EngineRendererATMTextureSource::EngineRendererATMTextureSource()
+	: m_pDecoder(NULL)
+{
+}
+
+void EngineRendererATMTextureSource::Initialise(EngineRendererImageDecoder* pDecoder)
+{
+	m_xModels.clear();
+	m_pDecoder = pDecoder;
+}
+
+bool EngineRendererATMTextureSource::RegisterModel(MODEL_RENDER_DATA* pModelData)
+{
+std::vector<MODEL_RENDER_DATA*>::const_iterator it;
+
+	if ( pModelData == NULL )
+	{
+		return( false );
+	}
+	for ( it = m_xModels.begin(); it != m_xModels.end(); ++it )
+	{
+		if ( *it == pModelData )
+		{
+			return( true );
+		}
+	}
+	m_xModels.push_back( pModelData );
+	return( true );
+}
+
+void EngineRendererATMTextureSource::UnregisterModel(MODEL_RENDER_DATA* pModelData)
+{
+std::vector<MODEL_RENDER_DATA*>::iterator it;
+
+	for ( it = m_xModels.begin(); it != m_xModels.end(); ++it )
+	{
+		if ( *it == pModelData )
+		{
+			m_xModels.erase( it );
+			return;
+		}
+	}
+}
+
+void EngineRendererATMTextureSource::Shutdown()
+{
+	m_xModels.clear();
+	m_pDecoder = NULL;
+}
+
+bool EngineRendererATMTextureSource::ReadRGBA8(TEXTURE_HANDLE hEngineTexture, uint32_t* pulWidth,
+	uint32_t* pulHeight, std::vector<unsigned char>* pPixels)
+{
+ModelMaterialData* pMaterial;
+MODEL_RENDER_DATA* pModelData;
+int nSourceSize;
+byte* pbSourceData;
+const char* szFilename;
+int nTexture;
+std::vector<MODEL_RENDER_DATA*>::const_iterator it;
+
+	if ( m_xModels.empty() || m_pDecoder == NULL || pulWidth == NULL || pulHeight == NULL || pPixels == NULL )
+	{
+		return( false );
+	}
+
+	for ( it = m_xModels.begin(); it != m_xModels.end(); ++it )
+	{
+		pModelData = *it;
+		for ( pMaterial = pModelData->pMaterialData; pMaterial != NULL; pMaterial = pMaterial->GetNext() )
+		{
+			for ( nTexture = 0; nTexture < MAX_NUM_TEX_CHANNELS; nTexture++ )
+			{
+				if ( pMaterial->GetTexture( nTexture ) != hEngineTexture )
+				{
+					continue;
+				}
+				pbSourceData = pMaterial->GetSourceData( nTexture, &nSourceSize );
+				szFilename = pMaterial->GetFilename( nTexture );
+				if ( ( pbSourceData != NULL ) && ( nSourceSize > 0 ) )
+				{
+					pPixels->clear();
+					if ( m_pDecoder->DecodeRGBA8( pbSourceData, static_cast<uint32_t>( nSourceSize ), szFilename,
+						pulWidth, pulHeight, pPixels ) )
+					{
+						return( true );
+					}
+				}
+				if ( ( szFilename != NULL ) && ( szFilename[0] != 0 ) )
+				{
+					pPixels->clear();
+					if ( m_pDecoder->DecodeRGBA8( NULL, 0, szFilename, pulWidth, pulHeight, pPixels ) )
+					{
+						return( true );
+					}
+				}
+			}
+
+			if ( pMaterial->GetReliefTextureHandle() == hEngineTexture )
+			{
+				pbSourceData = pMaterial->GetReliefSource( &nSourceSize );
+				if ( ( pbSourceData != NULL ) && ( nSourceSize > 0 ) )
+				{
+					pPixels->clear();
+					if ( m_pDecoder->DecodeRGBA8( pbSourceData, static_cast<uint32_t>( nSourceSize ), NULL,
+						pulWidth, pulHeight, pPixels ) )
+					{
+						return( true );
+					}
+				}
+			}
+		}
+	}
+	return( false );
+}
+
 EngineRendererTextureCache::EngineRendererTextureCache()
 	: m_pRenderer(NULL)
 	, m_pSource(NULL)

@@ -256,6 +256,14 @@ outside an open frame, and live handle invalidation remains caller responsibilit
 `EngineRendererDX9TextureSource` extracts loaded D3D9 textures into RGBA8, but requires a live D3D9 device and does not solve
 SDL3/non-Windows asset loading.
 
+`EngineRendererATMTextureSource` now maps the material texture handles of registered loaded models to an injected image
+decoder, using retained encoded channel bytes when available or delegating file-backed names to the application's
+path/archive loader. Models must be unregistered before their render data is released. ATM diffuse/normal/specular and
+relief bytes are retained only when `ModelFiles.cpp` is compiled with
+`ENGINE_RENDERER_RETAIN_CPU_ASSETS` (the legacy DX9 configurations leave it off). This keeps the decoder and archive
+policy outside the renderer, but the SDL3 image decoder and opt-in application build are not implemented yet; the sample
+continues to use synthetic material handles and pixels.
+
 
 Known quirks / gotchas
 ----------------------
