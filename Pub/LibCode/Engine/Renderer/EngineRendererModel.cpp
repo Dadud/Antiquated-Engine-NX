@@ -3,7 +3,7 @@
 #include <cstring>
 #include <limits>
 
-static_assert(sizeof(EngineRendererBasicMaterialConstants) == 448, "EngineModelBasic.hlsl constant layout changed");
+static_assert(sizeof(EngineRendererBasicMaterialConstants) == 464, "EngineModelBasic.hlsl constant layout changed");
 
 bool EngineRendererTextureResolver::ResolveMaterialTexture(ModelMaterialData* pMaterial, int nTextureChannel,
 	bool bRelief, RendererTextureHandle* pRendererTexture)
@@ -66,6 +66,7 @@ bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, con
 	std::memcpy(pConstants->lightViewProjection, pLightViewProjection, sizeof(*pLightViewProjection));
 	const MATERIAL_COLOUR diffuse = pMaterial->GetColour(ModelMaterialData::DIFFUSE);
 	const MATERIAL_COLOUR specular = pMaterial->GetColour(ModelMaterialData::SPECULAR);
+	const MATERIAL_COLOUR emissive = pMaterial->GetColour(ModelMaterialData::EMISSIVE);
 	pConstants->diffuse[0] = diffuse.fRed;
 	pConstants->diffuse[1] = diffuse.fGreen;
 	pConstants->diffuse[2] = diffuse.fBlue;
@@ -74,6 +75,10 @@ bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, con
 	pConstants->specular[1] = specular.fGreen;
 	pConstants->specular[2] = specular.fBlue;
 	pConstants->specular[3] = specular.fAlpha;
+	pConstants->emissive[0] = emissive.fRed;
+	pConstants->emissive[1] = emissive.fGreen;
+	pConstants->emissive[2] = emissive.fBlue;
+	pConstants->emissive[3] = emissive.fAlpha;
 	pConstants->specularPower = pMaterial->GetSpecularPower();
 	std::memcpy(pConstants->ambient, pfAmbient, sizeof(pConstants->ambient));
 	std::memcpy(pConstants->lightDirection, pfLightDirection, sizeof(pConstants->lightDirection));

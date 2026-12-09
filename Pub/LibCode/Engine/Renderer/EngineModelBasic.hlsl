@@ -33,6 +33,7 @@ struct EngineModelBasicConstants
 	float4 lightDirection;
 	float4 lightColor;
 	float4 specular;
+	float4 emissive;
 	float alphaCutoff;
 	float specularPower;
 	float reliefDepth;
@@ -182,5 +183,6 @@ float4 PSMain(EngineModelVertexOutput input) : SV_Target0
 			shadowVisibility = lerp(1.0, visibilitySum / 9.0, saturate(modelConstants.shadowParams.y));
 		}
 	}
-	return float4((texel.rgb * input.color.rgb * lighting + specularLight) * shadowVisibility, alpha);
+	float3 emissiveLight = texel.rgb * modelConstants.emissive.rgb;
+	return float4((texel.rgb * input.color.rgb * lighting + specularLight) * shadowVisibility + emissiveLight, alpha);
 }

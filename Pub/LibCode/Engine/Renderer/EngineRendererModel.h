@@ -20,6 +20,7 @@ struct EngineRendererBasicMaterialConstants
 	float lightDirection[4];
 	float lightColor[4];
 	float specular[4];
+	float emissive[4];
 	float alphaCutoff;
 	float specularPower;
 	float reliefDepth;
