@@ -91,8 +91,23 @@ float4 PSMain(VertexOutput input) : SV_Target0
 #else
 	shadowUV = float2(shadowUV.x * 0.5 + 0.5, 0.5 - shadowUV.y * 0.5);
 #endif
-	float shadowDepth = depthTexture.Sample(depthSampler, shadowUV);
-	float lit = input.shadowPosition.z / input.shadowPosition.w <= shadowDepth + 0.005 ? 1.0 : 0.35;
+	uint shadowWidth;
+	uint shadowHeight;
+	depthTexture.GetDimensions(shadowWidth, shadowHeight);
+	float2 shadowTexel = float2(1.0 / shadowWidth, 1.0 / shadowHeight);
+	float receiverDepth = input.shadowPosition.z / input.shadowPosition.w;
+	float visibility = 0.0;
+	[unroll]
+	for (int y = -1; y <= 1; ++y)
+	{
+		[unroll]
+		for (int x = -1; x <= 1; ++x)
+		{
+			float shadowDepth = depthTexture.Sample(depthSampler, shadowUV + float2((float)x, (float)y) * shadowTexel);
+			visibility += receiverDepth <= shadowDepth + 0.005 ? 1.0 : 0.35;
+		}
+	}
+	float lit = visibility / 9.0;
 	float relief = reliefTexture.Sample(reliefSampler, input.uv).r;
 #if defined(RENDERER_VULKAN)
 	return (input.color * lerp(baseColor, detailColor, mask) * sampleMaterial.tint + glowColor * 0.1 + relief * 0.02) * lit;
