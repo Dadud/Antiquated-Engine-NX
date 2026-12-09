@@ -1,3 +1,5 @@
+#include "RendererShadowSampling.hlsli"
+
 struct EngineModelVertexInput
 {
 	float3 position : POSITION0;
@@ -16,6 +18,7 @@ struct EngineModelVertexOutput
 	float3 tangent : TEXCOORD2;
 	float3 viewPosition : TEXCOORD3;
 	float3 lightDirection : TEXCOORD4;
+	float4 shadowPosition : TEXCOORD5;
 };
 
 struct EngineModelBasicConstants
@@ -34,6 +37,8 @@ struct EngineModelBasicConstants
 	float specularPower;
 	float reliefDepth;
 	float reliefEnabled;
+	float4 shadowAtlas;
+	float4 shadowParams;
 };
 
 #if defined(RENDERER_VULKAN)
@@ -45,6 +50,8 @@ struct EngineModelBasicConstants
 [[vk::combinedImageSampler]][[vk::binding(3, 0)]] SamplerState specularSampler : register(s3);
 [[vk::combinedImageSampler]][[vk::binding(6, 0)]] Texture2D<float4> reliefTexture : register(t6);
 [[vk::combinedImageSampler]][[vk::binding(6, 0)]] SamplerState reliefSampler : register(s6);
+[[vk::combinedImageSampler]][[vk::binding(5, 0)]] Texture2D<float> shadowDepthTexture : register(t5);
+[[vk::combinedImageSampler]][[vk::binding(5, 0)]] SamplerState shadowDepthSampler : register(s5);
 [[vk::binding(7, 0)]] ConstantBuffer<EngineModelBasicConstants> modelConstants;
 #else
 Texture2D<float4> diffuseTexture : register(t0);
@@ -55,6 +62,8 @@ Texture2D<float4> specularTexture : register(t3);
 SamplerState specularSampler : register(s3);
 Texture2D<float4> reliefTexture : register(t6);
 SamplerState reliefSampler : register(s6);
+Texture2D<float> shadowDepthTexture : register(t5);
+SamplerState shadowDepthSampler : register(s5);
 cbuffer EngineModelBasicConstantsBuffer : register(b1)
 {
 	EngineModelBasicConstants modelConstants;
@@ -83,6 +92,11 @@ EngineModelVertexOutput VSMain(EngineModelVertexInput input)
 	output.viewPosition = viewPosition.xyz;
 	output.normal = normalize(mul(worldNormal, (float3x3)modelConstants.view));
 	output.lightDirection = normalize(mul(-modelConstants.lightDirection.xyz, (float3x3)modelConstants.view));
+#endif
+#if defined(RENDERER_VULKAN)
+	output.shadowPosition = mul(modelConstants.lightViewProjection, worldPosition);
+#else
+	output.shadowPosition = mul(worldPosition, modelConstants.lightViewProjection);
 #endif
 	output.color = input.color * modelConstants.diffuse;
 	output.uv = input.uv;
@@ -152,5 +166,36 @@ float4 PSMain(EngineModelVertexOutput input) : SV_Target0
 	float specularAmount = pow(saturate(dot(normal, halfDirection)), max(modelConstants.specularPower, 1.0));
 	float3 specularMap = specularTexture.Sample(specularSampler, uv).rgb;
 	float3 specularLight = modelConstants.specular.rgb * specularMap * modelConstants.lightColor.rgb * specularAmount;
-	return float4(texel.rgb * input.color.rgb * lighting + specularLight, alpha);
+	float shadowVisibility = 1.0;
+	if (modelConstants.shadowParams.z > 0.5 && input.shadowPosition.w > 0.0)
+	{
+		float3 shadowNdc = input.shadowPosition.xyz / input.shadowPosition.w;
+		float2 atlasOffset = modelConstants.shadowAtlas.xy;
+		float2 atlasScale = modelConstants.shadowAtlas.zw;
+		float2 shadowUv = RendererShadowCoordinate(input.shadowPosition, atlasOffset, atlasScale);
+		if (shadowNdc.z >= 0.0 && shadowNdc.z <= 1.0 &&
+			all(shadowUv >= atlasOffset) && all(shadowUv <= atlasOffset + atlasScale))
+		{
+			uint shadowWidth;
+			uint shadowHeight;
+			shadowDepthTexture.GetDimensions(shadowWidth, shadowHeight);
+			float2 texel = float2(1.0 / shadowWidth, 1.0 / shadowHeight);
+			float visibilitySum = 0.0;
+			[unroll]
+			for (int y = -1; y <= 1; ++y)
+			{
+				[unroll]
+				for (int x = -1; x <= 1; ++x)
+				{
+					float2 tap = RendererShadowClampAtlasTap(shadowUv + float2((float)x, (float)y) * texel,
+						atlasOffset, atlasScale, texel);
+					float storedDepth = shadowDepthTexture.Sample(shadowDepthSampler, tap);
+					visibilitySum += RendererShadowCompare(shadowNdc.z, storedDepth,
+						modelConstants.shadowParams.x, modelConstants.shadowParams.w);
+				}
+			}
+			shadowVisibility = lerp(1.0, visibilitySum / 9.0, saturate(modelConstants.shadowParams.y));
+		}
+	}
+	return float4((texel.rgb * input.color.rgb * lighting + specularLight) * shadowVisibility, alpha);
 }

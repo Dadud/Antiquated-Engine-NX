@@ -232,19 +232,29 @@ renderer sample and Vulkan surface; the shipped Engine/Interface platform remain
 
 `Pub/LibCode/Engine/Renderer/EngineRendererMesh` is an internal snapshot bridge for `EngineMesh` vertices and
 material-indexed subsets. `EngineRendererModel` adds opt-in static/keyframe model submission through a caller-owned
-material provider. Both build with the Engine Debug DX9 project for Win32 and x64, but neither is called by
-`ModelRenderingDX`; no Vulkan/DX12 material provider or legacy pass integration exists yet. See the renderer plan
-for the SDL3 whole-engine prerequisites and integration sequence.
+material provider. Both build with the Engine Debug DX9 project for Win32 and x64. The opt-in basic provider now supports
+Vulkan/DX12 material pipelines, textures, and depth-map receiver shading, and the standalone sample exercises a
+fixture caster/receiver scene. Neither helper is called by `ModelRenderingDX`; loaded ATM materials, production texture
+resolution, and legacy scene/pass integration remain outstanding. See the renderer plan for the SDL3 whole-engine
+prerequisites and integration sequence.
 
 `Engine/Renderer/EngineModelBasic.hlsl` defines a first static-mesh shader variant and compiles for DXIL and SPIR-V
 through the renderer CMake target. `EngineRendererBuildBasicMaterialConstants` packs explicit caller-supplied
 transforms, lighting, diffuse/specular colors, and specular power without reading D3D9 state. `EngineRendererBasicMaterialProvider`
-adds diffuse/normal/specular/relief texture bindings at legacy slots 0/2/3/6, tangent-space normal mapping, specular highlights, opt-in 12-step parallax, opaque/alpha/additive pipelines and opaque or alpha-tested depth shadow casters, and delegates Engine texture conversion to
-an injected resolver; it skips unsupported shadow materials and rejects unsupported legacy blend modes. Depth-only pipelines can include a pixel shader with no color output for alpha testing. The renderer
-sample creates an `EngineMesh` with a sample-only CPU `BaseMesh`, snapshots it through `EngineRendererMesh`, and exercises the base shader, normal/specular/relief maps and alpha-tested shadow shader on Vulkan and DX12. The production `EngineRendererModel` wrapper and legacy `ModelRenderingDX` call path remain unconnected. `EngineRendererTextureCache` caches resolver-supplied RGBA8
-copies by Engine texture handle; the platform-specific source/decoder and texture-lifetime invalidation remain caller
-responsibilities. A transitional `EngineRendererDX9TextureSource` extracts loaded D3D9 textures into RGBA8, but
-requires a live D3D9 device and does not solve SDL3/non-Windows asset loading.
+adds diffuse/normal/specular/relief texture bindings at legacy slots 0/2/3/6, a sampleable depth shadow map at slot 5,
+tangent-space normal mapping, specular highlights, opt-in 12-step parallax, opaque/alpha/additive pipelines, and opaque or
+alpha-tested depth shadow casters. Receiver shading applies 3x3 PCF with caller-provided bias, floor, strength and atlas region.
+The provider delegates Engine texture conversion to an injected resolver; it skips unsupported shadow materials and rejects
+unsupported legacy blend modes. Depth-only pipelines can include a pixel shader with no color output for alpha testing. The
+renderer sample creates an `EngineMesh` with a sample-only CPU `BaseMesh`, wraps a ground receiver and alpha-tested caster
+in `MODEL_RENDER_DATA` subsets, and runs them through `EngineRendererModel` and the production basic provider on Vulkan and
+DX12. It exercises diffuse/normal/specular/relief resolution, material selection, alpha-tested caster submission, shadow-map
+sampling, and PCF. The material fixture and texture source are sample-only; the Engine ATM material loader and production
+texture manager are not linked. The production wrapper and shadow pass remain unconnected to legacy `ModelRenderingDX`.
+`EngineRendererTextureCache` caches resolver-supplied RGBA8 copies by Engine texture handle; new textures must be resolved
+outside an open frame, and live handle invalidation remains caller responsibility. A transitional
+`EngineRendererDX9TextureSource` extracts loaded D3D9 textures into RGBA8, but requires a live D3D9 device and does not solve
+SDL3/non-Windows asset loading.
 
 
 Known quirks / gotchas

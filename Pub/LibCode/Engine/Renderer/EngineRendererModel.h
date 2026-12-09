@@ -24,6 +24,8 @@ struct EngineRendererBasicMaterialConstants
 	float specularPower;
 	float reliefDepth;
 	float reliefEnabled;
+	float shadowAtlas[4];
+	float shadowParams[4];
 };
 
 // Packs caller-owned transforms/lighting and material data into the EngineModelBasic.hlsl uniform block.
@@ -90,6 +92,13 @@ struct EngineRendererBasicMaterialDrawContext
 	bool bEnableRelief;
 	// Multiplies ModelMaterialData::GetReliefDepth(); use 1.0 for the stored depth.
 	float fReliefDepthScale;
+	// Optional depth-only target rendered by the caller before the receiver pass.
+	RendererTextureHandle hShadowMapTarget;
+	float afShadowAtlas[4]; // Normalized offset X/Y and scale X/Y within the depth texture.
+	float fShadowDepthBias; // Light clip depth units.
+	float fShadowStrength; // 0 = unshadowed, 1 = full shadow comparison.
+	float fShadowFloor; // Minimum visibility for a fully occluded tap.
+	bool bEnableShadows;
 };
 
 class EngineRendererMaterialProvider
@@ -103,7 +112,7 @@ public:
 };
 
 // Basic provider. It supports diffuse/normal/specular/relief textures and color, ambient+directional lighting, alpha/additive blending,
-// double-sided materials, and opaque or alpha-tested shadow casters. Legacy blend/effect modes outside that set are skipped/rejected.
+// double-sided materials, opaque or alpha-tested shadow casters, and optional depth-map receiver shading. Legacy blend/effect modes outside that set are skipped/rejected.
 class EngineRendererBasicMaterialProvider : public EngineRendererMaterialProvider
 {
 public:

@@ -114,23 +114,31 @@ static bool DrawEngineModelSample(EngineRendererModel* model, MODEL_RENDER_DATA*
 	return false;
 }
 
-// The standalone sample keeps Engine model storage out of this target while exercising the wrapper's lookup flow.
 ModelMaterialData* FindMaterial(MODEL_RENDER_DATA* pModelData, int nAttrib)
 {
-	if (pModelData == NULL || pModelData->pMaterialData == NULL) return NULL;
-	return pModelData->pMaterialData->GetAttrib() == nAttrib ? pModelData->pMaterialData : NULL;
+	if (pModelData == NULL) return NULL;
+	for (ModelMaterialData* material = pModelData->pMaterialData; material != NULL; material = material->GetNext())
+		if (material->GetAttrib() == nAttrib) return material;
+	return NULL;
 }
 
 static bool PopulateSampleEngineMesh(EngineMesh* mesh)
 {
 	if (mesh == NULL) return false;
-	mesh->Create(1, 3, 0);
+	mesh->Create(3, 7, 0);
 	unsigned char* data = NULL;
 	if (mesh->LockVertexBuffer(kLock_Normal, &data) != 0 || data == NULL) return false;
 	CUSTOMVERTEX* vertices = reinterpret_cast<CUSTOMVERTEX*>(data);
-	const float positions[3][3] = { { 0.2f, 0.55f, 0.1f }, { 0.85f, -0.5f, 0.1f }, { 0.15f, -0.5f, 0.1f } };
-	const float uvs[3][2] = { { 0.5f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
-	for (uint32_t i = 0; i < 3; ++i)
+	const float positions[7][3] = {
+		{ -0.85f, -0.72f, 0.72f }, { 0.85f, -0.72f, 0.72f },
+		{ 0.85f, 0.72f, 0.72f }, { -0.85f, 0.72f, 0.72f },
+		{ -0.28f, -0.18f, 0.20f }, { 0.38f, -0.18f, 0.20f }, { 0.05f, 0.48f, 0.20f }
+	};
+	const float uvs[7][2] = {
+		{ 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f },
+		{ 0.0f, 1.0f }, { 1.0f, 1.0f }, { 0.5f, 0.0f }
+	};
+	for (uint32_t i = 0; i < 7; ++i)
 	{
 		vertices[i].position.x = positions[i][0];
 		vertices[i].position.y = positions[i][1];
@@ -149,13 +157,14 @@ static bool PopulateSampleEngineMesh(EngineMesh* mesh)
 	data = NULL;
 	if (mesh->LockIndexBuffer(kLock_Normal, &data) != 0 || data == NULL) return false;
 	uint16_t* indices = reinterpret_cast<uint16_t*>(data);
-	indices[0] = 0;
-	indices[1] = 1;
-	indices[2] = 2;
+	const uint16_t sceneIndices[9] = { 0, 1, 2, 0, 2, 3, 4, 5, 6 };
+	std::memcpy(indices, sceneIndices, sizeof(sceneIndices));
 	mesh->UnlockIndexBuffer();
 	data = NULL;
 	if (mesh->LockAttributeBuffer(kLock_Normal, &data) != 0 || data == NULL) return false;
-	*reinterpret_cast<uint32_t*>(data) = 0;
+	uint32_t* attributes = reinterpret_cast<uint32_t*>(data);
+	attributes[0] = attributes[1] = 0;
+	attributes[2] = 1;
 	mesh->UnlockAttributeBuffer();
 	return true;
 }
@@ -334,6 +343,7 @@ int main(int argc, char** argv)
 	EngineRendererModel engineRendererModel;
 	MODEL_RENDER_DATA engineModelData = {};
 	ModelMaterialData engineMaterial;
+	ModelMaterialData engineCasterMaterial;
 	EngineRendererBasicMaterialProvider engineMaterialProvider;
 	RendererSampleTextureSource engineTextureSource;
 	EngineRendererTextureCache engineTextureCache;
@@ -365,24 +375,44 @@ int main(int argc, char** argv)
 		engineModelData.pxBaseMesh = &engineMesh;
 		engineModelData.bModelType = ASSETTYPE_STATIC_MESH;
 		engineMaterial.SetAttrib(0);
-		engineMaterial.SetBlendType(ModelMaterialData::ALPHABLEND);
+		engineMaterial.SetBlendType(ModelMaterialData::NONE);
+		engineMaterial.SetDoubleSided(true);
+		engineCasterMaterial.SetAttrib(1);
+		engineCasterMaterial.SetBlendType(ModelMaterialData::ALPHABLEND);
+		engineCasterMaterial.SetDoubleSided(true);
+		engineCasterMaterial.SetSpecularPower(16.0f);
+		const MATERIAL_COLOUR casterSpecular = { 0.25f, 0.25f, 0.25f, 1.0f };
+		engineCasterMaterial.SetColour(ModelMaterialData::SPECULAR, &casterSpecular);
+		engineMaterial.SetNext(&engineCasterMaterial);
 		engineMaterial.SetSpecularPower(16.0f);
 		const MATERIAL_COLOUR sampleSpecular = { 0.25f, 0.25f, 0.25f, 1.0f };
 		engineMaterial.SetColour(ModelMaterialData::SPECULAR, &sampleSpecular);
 		engineModelData.pMaterialData = &engineMaterial;
 	}
 	engineIdentity._11 = engineIdentity._22 = engineIdentity._33 = engineIdentity._44 = 1.0f;
+	ENGINEMATRIX engineLightViewProjection = {};
+	engineLightViewProjection._11 = engineLightViewProjection._22 = engineLightViewProjection._33 =
+		engineLightViewProjection._44 = 1.0f;
+	engineLightViewProjection._41 = 0.20f;
 	engineMaterialContext.pWorld = &engineIdentity;
 	engineMaterialContext.pNormalTransform = &engineIdentity;
 	engineMaterialContext.pView = &engineIdentity;
 	engineMaterialContext.pProjection = &engineIdentity;
-	engineMaterialContext.pLightViewProjection = &engineIdentity;
+	engineMaterialContext.pLightViewProjection = &engineLightViewProjection;
 	engineMaterialContext.pfAmbient = engineAmbient;
 	engineMaterialContext.pfLightDirection = engineLightDirection;
 	engineMaterialContext.pfLightColor = engineLightColor;
 	engineMaterialContext.fAlphaCutoff = 0.5f;
 	engineMaterialContext.bEnableRelief = true;
 	engineMaterialContext.fReliefDepthScale = 1.0f;
+	engineMaterialContext.afShadowAtlas[0] = 0.0f;
+	engineMaterialContext.afShadowAtlas[1] = 0.0f;
+	engineMaterialContext.afShadowAtlas[2] = 1.0f;
+	engineMaterialContext.afShadowAtlas[3] = 1.0f;
+	engineMaterialContext.fShadowDepthBias = 0.005f;
+	engineMaterialContext.fShadowStrength = 0.85f;
+	engineMaterialContext.fShadowFloor = 0.35f;
+	engineMaterialContext.bEnableShadows = true;
 	Renderer2DBatch uiBatch;
 	RendererBufferCreateInfo bufferInfo = {};
 	bufferInfo.ullSizeBytes = sizeof(vertices);
@@ -429,6 +459,7 @@ int main(int argc, char** argv)
 	renderTargetInfo.ulHeight = 256;
 	renderTargetInfo.bDepthOnly = 1;
 	resourcesReady = resourcesReady && renderer->CreateRenderTarget(renderTargetInfo, &renderTarget);
+	engineMaterialContext.hShadowMapTarget = renderTarget;
 	const bool hasR32FloatTarget = (rendererCapabilities.ulFeatureFlags & RENDERER_CAPABILITY_R32_FLOAT_TARGET) != 0;
 	RendererRenderTargetCreateInfo linearDepthTargetInfo = renderTargetInfo;
 	linearDepthTargetInfo.bDepthOnly = 0;

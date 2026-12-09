@@ -3,7 +3,7 @@
 #include <cstring>
 #include <limits>
 
-static_assert(sizeof(EngineRendererBasicMaterialConstants) == 416, "EngineModelBasic.hlsl constant layout changed");
+static_assert(sizeof(EngineRendererBasicMaterialConstants) == 448, "EngineModelBasic.hlsl constant layout changed");
 
 bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, const ENGINEMATRIX* pWorld,
 	const ENGINEMATRIX* pNormalTransform, const ENGINEMATRIX* pView, const ENGINEMATRIX* pProjection,
@@ -290,6 +290,12 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 		constants.reliefDepth = pMaterial->GetReliefDepth() * pContext->fReliefDepthScale;
 		constants.reliefEnabled = 1.0f;
 	}
+	std::memcpy(constants.shadowAtlas, pContext->afShadowAtlas, sizeof(constants.shadowAtlas));
+	constants.shadowParams[0] = pContext->fShadowDepthBias;
+	constants.shadowParams[1] = pContext->fShadowStrength;
+	constants.shadowParams[2] = !pContext->bShadowPass && pContext->bEnableShadows &&
+		pContext->hShadowMapTarget.ulGeneration != 0 ? 1.0f : 0.0f;
+	constants.shadowParams[3] = pContext->fShadowFloor;
 	if (!m_pRenderer->UpdateBuffer(m_xConstantsBuffer, 0, &constants, sizeof(constants)) ||
 		!m_pRenderer->SetUniformBuffer(m_xConstantsBuffer)) return false;
 	RendererTextureHandle textures[RENDERER_TEXTURE_SLOT_COUNT];
@@ -309,6 +315,9 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 	}
 	for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot)
 		if (!m_pRenderer->SetTexture(textures[slot], slot, RENDERER_TEXTURE_FILTER_LINEAR, RENDERER_TEXTURE_ADDRESS_WRAP)) return false;
+	if (!pContext->bShadowPass && pContext->bEnableShadows && pContext->hShadowMapTarget.ulGeneration != 0 &&
+		!m_pRenderer->SetRenderTargetDepthTexture(pContext->hShadowMapTarget, 5,
+			RENDERER_TEXTURE_FILTER_POINT, RENDERER_TEXTURE_ADDRESS_CLAMP)) return false;
 	return true;
 }
 
