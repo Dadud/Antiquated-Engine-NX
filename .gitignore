@@ -3,6 +3,7 @@
 /Samples/Objs/
 /Tools/Objs/
 /Samples/04_Milkd.*/
+/Tests/GameCommonUtilities/Out/
 
 # Local build products
 /Exe/*.exe

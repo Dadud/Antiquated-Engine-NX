@@ -6,6 +6,7 @@ include(CTest)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Threads REQUIRED)
+    set(ANTIQUE_CODEUTIL_TARGET CodeUtilLinux)
 
     # Keep this source list aligned with Pub/Projects/CodeUtilLinux.vcxproj.
     add_library(CodeUtilLinux STATIC
@@ -39,6 +40,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_test(NAME CodeUtilLinuxSmokeTest COMMAND CodeUtilLinuxSmokeTest)
     endif()
 elseif(WIN32)
+    set(ANTIQUE_CODEUTIL_TARGET CodeUtilWindows)
     # Keep this source list aligned with Pub/Projects/CodeUtil.vcxproj.
     add_library(CodeUtilWindows STATIC
         Pub/LibCode/CodeUtil/Archive.cpp
@@ -61,4 +63,32 @@ elseif(WIN32)
     endif()
 else()
     message(FATAL_ERROR "CMake currently supports the CodeUtil targets on Windows and Linux only.")
+endif()
+
+# Keep this portable GameCommon source set aligned with GameCommonUtilities.vcxproj.
+add_library(GameCommonUtilities STATIC
+    GameCommon/Util/SortedList.cpp
+    GameCommon/Util/StringFunctions.cpp
+)
+target_include_directories(GameCommonUtilities PUBLIC
+    Pub/Include
+    Pub/LibCode/CodeUtil
+    GameCommon/Util
+)
+target_link_libraries(GameCommonUtilities PUBLIC ${ANTIQUE_CODEUTIL_TARGET})
+target_compile_features(GameCommonUtilities PUBLIC cxx_std_11)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_compile_definitions(GameCommonUtilities PRIVATE UNIX)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(GameCommonUtilities PRIVATE -fpermissive)
+    endif()
+else()
+    target_compile_definitions(GameCommonUtilities PRIVATE WIN32 _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(GameCommonUtilitiesSmokeTest Tests/GameCommonUtilities/GameCommonUtilitiesSmokeTest.cpp)
+    target_link_libraries(GameCommonUtilitiesSmokeTest PRIVATE GameCommonUtilities)
+    add_test(NAME GameCommonUtilitiesSmokeTest COMMAND GameCommonUtilitiesSmokeTest)
 endif()

@@ -162,19 +162,19 @@ void		GetNumberStringWithCommas( uint32 ulNumber, char* pcOut )
 {
 	if ( ulNumber >= 1000000000 )
 	{
-		sprintf( pcOut, "%ld,%03ld,%03ld,%03ld", ulNumber / 1000000000, (ulNumber % 1000000000)/1000000, (ulNumber % 1000000)/1000, ulNumber % 1000 );	
+		sprintf( pcOut, "%u,%03u,%03u,%03u", ulNumber / 1000000000, (ulNumber % 1000000000)/1000000, (ulNumber % 1000000)/1000, ulNumber % 1000 );
 	}
 	else if ( ulNumber >= 1000000 )
 	{
-		sprintf( pcOut, "%ld,%03ld,%03ld", ulNumber / 1000000, (ulNumber % 1000000)/1000, ulNumber % 1000 );
+		sprintf( pcOut, "%u,%03u,%03u", ulNumber / 1000000, (ulNumber % 1000000)/1000, ulNumber % 1000 );
 	}
 	else if ( ulNumber >= 1000 )
 	{
-		sprintf( pcOut, "%ld,%03ld", ulNumber / 1000, ulNumber % 1000 );
+		sprintf( pcOut, "%u,%03u", ulNumber / 1000, ulNumber % 1000 );
 	}
 	else
 	{
-		sprintf( pcOut, "%ld", ulNumber );
+		sprintf( pcOut, "%u", ulNumber );
 	}
 
 }

@@ -47,6 +47,14 @@ function Invoke-SolutionBuild( [string]$Name, [string]$Solution, [string]$Config
 }
 
 Invoke-SolutionBuild "Pub libraries" "Pub\Libraries.sln" "Debug"
+Write-Output "== Building and running GameCommon utilities tests =="
+$utilitiesProject = Join-Path $repo "Tests\GameCommonUtilities\GameCommonUtilitiesTests.vcxproj"
+$utilitiesArguments = @($utilitiesProject, "/m", "/nologo", "/v:minimal", "/p:Configuration=Debug", "/p:Platform=Win32")
+if (-not [string]::IsNullOrWhiteSpace($PlatformToolset)) { $utilitiesArguments += "/p:PlatformToolset=$PlatformToolset" }
+& $MSBuildPath @utilitiesArguments
+if ($LASTEXITCODE -ne 0) { throw "GameCommon utilities test build failed with exit code $LASTEXITCODE." }
+& (Join-Path $repo "Tests\GameCommonUtilities\Out\GameCommonUtilitiesTests.exe")
+if ($LASTEXITCODE -ne 0) { throw "GameCommon utilities tests failed with exit code $LASTEXITCODE." }
 Invoke-SolutionBuild "Tools" "Tools\Tools.sln" "Debug"
 if (-not $SkipSamples) {
 	$sampleProperties = @()
