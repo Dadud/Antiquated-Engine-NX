@@ -42,6 +42,7 @@ struct RendererCapabilities
 	uint32_t ulMaxTextureDimension;
 	uint32_t ulMaxRenderTargets;
 	uint32_t ulFeatureFlags;
+	char szDeviceName[128];
 };
 
 enum RendererBufferUsageFlag

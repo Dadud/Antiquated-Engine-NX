@@ -124,6 +124,7 @@ private:
 	HWND m_hWindow;
 	unsigned int m_width;
 	unsigned int m_height;
+	char m_deviceName[128];
 	unsigned int m_frameIndex;
 	bool m_frameOpen;
 	int m_activeRenderTarget;

@@ -153,6 +153,10 @@ int main(int argc, char** argv)
 		SDL_Quit();
 		return 1;
 	}
+	const RendererCapabilities rendererCapabilities = renderer->GetCapabilities();
+	const char* backendName = backendType == RENDERER_BACKEND_DX12 ? "Direct3D 12" : "Vulkan";
+	std::fprintf(stderr, "%s device: %s\n", backendName,
+		rendererCapabilities.szDeviceName[0] != 0 ? rendererCapabilities.szDeviceName : "unknown");
 
 	const char* shaderBackend = backendType == RENDERER_BACKEND_DX12 ? "dxil" : "spirv";
 	char vertexShaderPath[1024];
@@ -273,7 +277,7 @@ int main(int argc, char** argv)
 	renderTargetInfo.ulHeight = 256;
 	renderTargetInfo.bDepthOnly = 1;
 	resourcesReady = resourcesReady && renderer->CreateRenderTarget(renderTargetInfo, &renderTarget);
-	const bool hasR32FloatTarget = (renderer->GetCapabilities().ulFeatureFlags & RENDERER_CAPABILITY_R32_FLOAT_TARGET) != 0;
+	const bool hasR32FloatTarget = (rendererCapabilities.ulFeatureFlags & RENDERER_CAPABILITY_R32_FLOAT_TARGET) != 0;
 	RendererRenderTargetCreateInfo linearDepthTargetInfo = renderTargetInfo;
 	linearDepthTargetInfo.bDepthOnly = 0;
 	linearDepthTargetInfo.eColorFormat = RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT;

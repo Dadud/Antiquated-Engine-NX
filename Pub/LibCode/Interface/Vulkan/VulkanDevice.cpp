@@ -418,6 +418,8 @@ RendererCapabilities VulkanDevice::GetCapabilities() const
 		capabilities.ulFeatureFlags = RENDERER_CAPABILITY_TEXTURES | RENDERER_CAPABILITY_SHADERS |
 			RENDERER_CAPABILITY_DEPTH_STENCIL | (m_targetRenderPass != VK_NULL_HANDLE ?
 			(RENDERER_CAPABILITY_RENDER_TARGETS | RENDERER_CAPABILITY_SAMPLEABLE_DEPTH) : 0);
+		std::strncpy(capabilities.szDeviceName, m_physicalDeviceProperties.deviceName,
+			sizeof(capabilities.szDeviceName) - 1);
 		if (m_floatTargetRenderPass != VK_NULL_HANDLE)
 			capabilities.ulFeatureFlags |= RENDERER_CAPABILITY_R32_FLOAT_TARGET;
 	}

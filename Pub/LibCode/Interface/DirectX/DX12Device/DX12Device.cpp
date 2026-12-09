@@ -42,6 +42,7 @@ DX12Device::DX12Device()
 	, m_fenceEvent(NULL)
 	, m_fenceValue(0)
 {
+	m_deviceName[0] = 0;
 	ZeroMemory(&m_viewport, sizeof(m_viewport));
 	ZeroMemory(&m_scissorRect, sizeof(m_scissorRect));
 	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i) m_boundTextures[i] = -1;
@@ -92,6 +93,8 @@ RendererCapabilities DX12Device::GetCapabilities() const
 		capabilities.ulFeatureFlags = RENDERER_CAPABILITY_TEXTURES | RENDERER_CAPABILITY_SHADERS |
 			RENDERER_CAPABILITY_DEPTH_STENCIL | RENDERER_CAPABILITY_RENDER_TARGETS |
 			RENDERER_CAPABILITY_SAMPLEABLE_DEPTH;
+		std::strncpy(capabilities.szDeviceName, m_deviceName, sizeof(capabilities.szDeviceName) - 1);
+		if (capabilities.szDeviceName[0] == 0) std::strcpy(capabilities.szDeviceName, "Direct3D 12 device");
 		if (DX12SupportsSampledRenderTarget(m_device.Get(), DXGI_FORMAT_R32_FLOAT))
 			capabilities.ulFeatureFlags |= RENDERER_CAPABILITY_R32_FLOAT_TARGET;
 	}
@@ -1212,6 +1215,23 @@ HRESULT DX12Device::Initialise(HWND hWindow, unsigned int width, unsigned int he
 
 	hr = D3D12CreateDevice(NULL, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device));
 	if (FAILED(hr)) return hr;
+	if (m_factory)
+	{
+		const LUID deviceLuid = m_device->GetAdapterLuid();
+		for (UINT adapterIndex = 0; ; ++adapterIndex)
+		{
+			Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+			const HRESULT adapterResult = m_factory->EnumAdapters1(adapterIndex, &adapter);
+			if (adapterResult == DXGI_ERROR_NOT_FOUND || FAILED(adapterResult)) break;
+			DXGI_ADAPTER_DESC1 description = {};
+			if (FAILED(adapter->GetDesc1(&description)) || description.AdapterLuid.HighPart != deviceLuid.HighPart ||
+				description.AdapterLuid.LowPart != deviceLuid.LowPart) continue;
+			WideCharToMultiByte(CP_UTF8, 0, description.Description, -1, m_deviceName,
+				static_cast<int>(sizeof(m_deviceName)), NULL, NULL);
+			break;
+		}
+	}
+	if (m_deviceName[0] == 0) std::strcpy(m_deviceName, "Direct3D 12 device");
 	D3D12_DESCRIPTOR_HEAP_DESC srvHeapDesc = {};
 	srvHeapDesc.NumDescriptors = kTextureCount * 2;
 	srvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
@@ -1335,6 +1355,7 @@ void DX12Device::Shutdown()
 	m_hWindow = NULL;
 	m_width = 0;
 	m_height = 0;
+	m_deviceName[0] = 0;
 	m_frameIndex = 0;
 	m_frameOpen = false;
 	m_activeRenderTarget = -1;
