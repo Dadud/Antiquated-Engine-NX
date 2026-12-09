@@ -182,7 +182,8 @@ public:
 	virtual bool UnmapBuffer(RendererBufferHandle handle, bool bWasWritten) = 0;
 	virtual void DestroyBuffer(RendererBufferHandle handle) = 0;
 	// Shader bytes are backend-native: DXIL for DX12, SPIR-V for Vulkan. A sampled
-	// RGBA8 texture maps to t0/s0 on DX12 and set 0/binding 0 on Vulkan; sampling uses
+	// RGBA8 texture maps to t0/s0 on DX12 and set 0/binding 0 on Vulkan. One uniform
+// buffer (up to 64 KiB) maps to b1 on DX12 or set 1/binding 0 on Vulkan. Sampling uses
 	// linear filtering with repeat addressing. Push constants map to b0 or a Vulkan
 	// push-constant range. Pipelines use one color target and the backend depth target.
 	virtual bool CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle) = 0;
@@ -190,6 +191,7 @@ public:
 	virtual bool SetGraphicsPipeline(RendererPipelineHandle handle) = 0;
 	virtual bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) = 0;
 	virtual bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) = 0;
+	virtual bool SetUniformBuffer(RendererBufferHandle handle) = 0;
 	virtual bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) = 0;
 	virtual bool CreateTexture(const RendererTextureCreateInfo& createInfo, RendererTextureHandle* pHandle) = 0;
 	virtual void DestroyTexture(RendererTextureHandle handle) = 0;

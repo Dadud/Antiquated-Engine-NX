@@ -34,6 +34,7 @@ public:
 	bool SetGraphicsPipeline(RendererPipelineHandle handle) override;
 	bool SetVertexBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes) override;
 	bool SetIndexBuffer(RendererBufferHandle handle, RendererIndexFormat eFormat, uint64_t ullOffsetBytes) override;
+	bool SetUniformBuffer(RendererBufferHandle handle) override;
 	bool SetPushConstants(const void* pData, uint32_t ulSizeBytes) override;
 	bool Draw(uint32_t ulVertexCount, uint32_t ulFirstVertex) override;
 	bool DrawIndexed(uint32_t ulIndexCount, uint32_t ulFirstIndex, int32_t lBaseVertex) override;
@@ -44,6 +45,7 @@ public:
 private:
 	static const unsigned int kFrameCount = 2;
 	static const unsigned int kTextureCount = 128;
+	static const unsigned int kUniformBufferCount = 128;
 
 	bool SelectPhysicalDevice();
 	bool CreateLogicalDevice();
@@ -71,6 +73,7 @@ private:
 		VkMemoryPropertyFlags memoryFlags;
 		uint32_t usageFlags;
 		uint32_t generation;
+		VkDescriptorSet uniformDescriptorSet;
 		void* mappedData;
 		uint64_t mappedOffset;
 		uint64_t mappedSize;
@@ -124,7 +127,9 @@ private:
 	VkRenderPass m_renderPass;
 	VkCommandPool m_commandPool;
 	VkDescriptorSetLayout m_textureSetLayout;
+	VkDescriptorSetLayout m_uniformSetLayout;
 	VkDescriptorPool m_textureDescriptorPool;
+	VkDescriptorPool m_uniformDescriptorPool;
 	VkSampler m_textureSampler;
 	std::vector<VkImage> m_swapChainImages;
 	std::vector<VkImageView> m_swapChainImageViews;

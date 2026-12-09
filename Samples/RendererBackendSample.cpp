@@ -143,6 +143,7 @@ int main(int argc, char** argv)
 	};
 	RendererBufferHandle vertexBuffer = {};
 	RendererBufferHandle indexBuffer = {};
+	RendererBufferHandle uniformBuffer = {};
 	RendererTextureHandle texture = {};
 	RendererPipelineHandle pipeline = {};
 	bool resourcesReady = LoadFile(vertexShaderPath, &vertexShader) && LoadFile(pixelShaderPath, &pixelShader);
@@ -157,6 +158,12 @@ int main(int argc, char** argv)
 	bufferInfo.ullInitialDataSizeBytes = sizeof(indices);
 	bufferInfo.pInitialData = indices;
 	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &indexBuffer);
+	const float tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	bufferInfo.ullSizeBytes = sizeof(tint);
+	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_UNIFORM;
+	bufferInfo.ullInitialDataSizeBytes = sizeof(tint);
+	bufferInfo.pInitialData = tint;
+	resourcesReady = resourcesReady && renderer->CreateBuffer(bufferInfo, &uniformBuffer);
 	RendererTextureCreateInfo textureInfo = {};
 	textureInfo.ulWidth = 2;
 	textureInfo.ulHeight = 2;
@@ -191,6 +198,7 @@ int main(int argc, char** argv)
 		std::fprintf(stderr, "Renderer sample resource setup failed.\n");
 		renderer->DestroyGraphicsPipeline(pipeline);
 		renderer->DestroyTexture(texture);
+		renderer->DestroyBuffer(uniformBuffer);
 		renderer->DestroyBuffer(indexBuffer);
 		renderer->DestroyBuffer(vertexBuffer);
 		renderer->Shutdown();
@@ -227,6 +235,7 @@ int main(int argc, char** argv)
 				!renderer->SetTexture(texture) ||
 				!renderer->SetVertexBuffer(vertexBuffer, 0) ||
 				!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
+				!renderer->SetUniformBuffer(uniformBuffer) ||
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 0, 0) || !renderer->EndRenderFrame())
 			{
@@ -239,6 +248,7 @@ int main(int argc, char** argv)
 
 	renderer->DestroyGraphicsPipeline(pipeline);
 	renderer->DestroyTexture(texture);
+	renderer->DestroyBuffer(uniformBuffer);
 	renderer->DestroyBuffer(indexBuffer);
 	renderer->DestroyBuffer(vertexBuffer);
 	renderer->Shutdown();

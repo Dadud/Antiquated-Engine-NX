@@ -80,6 +80,7 @@ bool DX12Device::CreateBuffer(const RendererBufferCreateInfo& createInfo, Render
 	const uint32_t validFlags = RENDERER_BUFFER_USAGE_VERTEX | RENDERER_BUFFER_USAGE_INDEX | RENDERER_BUFFER_USAGE_UNIFORM;
 	if (!m_device || createInfo.ullSizeBytes == 0 || createInfo.ulUsageFlags == 0 ||
 		(createInfo.ulUsageFlags & ~validFlags) != 0 ||
+		((createInfo.ulUsageFlags & RENDERER_BUFFER_USAGE_UNIFORM) != 0 && createInfo.ullSizeBytes > 65536) ||
 		createInfo.ullInitialDataSizeBytes > createInfo.ullSizeBytes ||
 		(createInfo.ullInitialDataSizeBytes > 0 && createInfo.pInitialData == NULL) ||
 		createInfo.ullSizeBytes > static_cast<uint64_t>(std::numeric_limits<SIZE_T>::max()))
@@ -267,21 +268,25 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 	textureRange.BaseShaderRegister = 0;
 	textureRange.RegisterSpace = 0;
 	textureRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-	D3D12_ROOT_PARAMETER rootParameters[2] = {};
+	D3D12_ROOT_PARAMETER rootParameters[3] = {};
 	rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
 	rootParameters[0].DescriptorTable.NumDescriptorRanges = 1;
 	rootParameters[0].DescriptorTable.pDescriptorRanges = &textureRange;
 	rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-	rootSignatureDesc.NumParameters = 1;
+	rootParameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+	rootParameters[1].Descriptor.ShaderRegister = 1;
+	rootParameters[1].Descriptor.RegisterSpace = 0;
+	rootParameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+	rootSignatureDesc.NumParameters = 2;
 	rootSignatureDesc.pParameters = rootParameters;
 	if (createInfo.ulPushConstantSizeBytes > 0)
 	{
-		rootParameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-		rootParameters[1].Constants.ShaderRegister = 0;
-		rootParameters[1].Constants.RegisterSpace = 0;
-		rootParameters[1].Constants.Num32BitValues = createInfo.ulPushConstantSizeBytes / 4;
-		rootParameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-		rootSignatureDesc.NumParameters = 2;
+		rootParameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+		rootParameters[2].Constants.ShaderRegister = 0;
+		rootParameters[2].Constants.RegisterSpace = 0;
+		rootParameters[2].Constants.Num32BitValues = createInfo.ulPushConstantSizeBytes / 4;
+		rootParameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+		rootSignatureDesc.NumParameters = 3;
 	}
 	D3D12_STATIC_SAMPLER_DESC sampler = {};
 	sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -489,7 +494,19 @@ bool DX12Device::SetPushConstants(const void* pData, uint32_t ulSizeBytes)
 {
 	if (!m_frameOpen || m_boundPipeline < 0 || pData == NULL || ulSizeBytes == 0 || (ulSizeBytes & 3) != 0 ||
 		ulSizeBytes != m_pipelines[m_boundPipeline].ulPushConstantSizeBytes) return false;
-	m_commandList->SetGraphicsRoot32BitConstants(1, ulSizeBytes / 4, pData, 0);
+	m_commandList->SetGraphicsRoot32BitConstants(2, ulSizeBytes / 4, pData, 0);
+	return true;
+}
+
+bool DX12Device::SetUniformBuffer(RendererBufferHandle handle)
+{
+	const int index = FindBuffer(handle);
+	if (!m_frameOpen || m_boundPipeline < 0 || index < 0 ||
+		(m_buffers[index].ulUsageFlags & RENDERER_BUFFER_USAGE_UNIFORM) == 0 || m_buffers[index].pMappedData != NULL)
+	{
+		return false;
+	}
+	m_commandList->SetGraphicsRootConstantBufferView(1, m_buffers[index].pResource->GetGPUVirtualAddress());
 	return true;
 }
 

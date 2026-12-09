@@ -20,6 +20,11 @@ struct SampleConstants
 [[vk::push_constant]] SampleConstants sampleConstants;
 [[vk::combinedImageSampler]][[vk::binding(0, 0)]] Texture2D<float4> sampleTexture : register(t0);
 [[vk::combinedImageSampler]][[vk::binding(0, 0)]] SamplerState sampleSampler : register(s0);
+struct SampleMaterial
+{
+	float4 tint;
+};
+[[vk::binding(0, 1)]] ConstantBuffer<SampleMaterial> sampleMaterial;
 #else
 cbuffer SampleConstants : register(b0)
 {
@@ -27,6 +32,10 @@ cbuffer SampleConstants : register(b0)
 };
 Texture2D<float4> sampleTexture : register(t0);
 SamplerState sampleSampler : register(s0);
+cbuffer SampleMaterial : register(b1)
+{
+	float4 tint;
+};
 #endif
 
 VertexOutput VSMain(VertexInput input)
@@ -44,5 +53,9 @@ VertexOutput VSMain(VertexInput input)
 
 float4 PSMain(VertexOutput input) : SV_Target0
 {
-	return input.color * sampleTexture.Sample(sampleSampler, input.uv);
+#if defined(RENDERER_VULKAN)
+	return input.color * sampleTexture.Sample(sampleSampler, input.uv) * sampleMaterial.tint;
+#else
+	return input.color * sampleTexture.Sample(sampleSampler, input.uv) * tint;
+#endif
 }

@@ -36,7 +36,9 @@ VulkanDevice::VulkanDevice()
 	, m_renderPass(VK_NULL_HANDLE)
 	, m_commandPool(VK_NULL_HANDLE)
 	, m_textureSetLayout(VK_NULL_HANDLE)
+	, m_uniformSetLayout(VK_NULL_HANDLE)
 	, m_textureDescriptorPool(VK_NULL_HANDLE)
+	, m_uniformDescriptorPool(VK_NULL_HANDLE)
 	, m_textureSampler(VK_NULL_HANDLE)
 {
 	std::memset(m_commandBuffers, 0, sizeof(m_commandBuffers));
@@ -349,6 +351,8 @@ bool VulkanDevice::CreateBuffer(const RendererBufferCreateInfo& createInfo, Rend
 	const uint32_t validFlags = RENDERER_BUFFER_USAGE_VERTEX | RENDERER_BUFFER_USAGE_INDEX | RENDERER_BUFFER_USAGE_UNIFORM;
 	if (m_device == VK_NULL_HANDLE || createInfo.ullSizeBytes == 0 || createInfo.ulUsageFlags == 0 ||
 		(createInfo.ulUsageFlags & ~validFlags) != 0 ||
+		((createInfo.ulUsageFlags & RENDERER_BUFFER_USAGE_UNIFORM) != 0 &&
+			(createInfo.ullSizeBytes > 65536 || createInfo.ullSizeBytes > m_physicalDeviceProperties.limits.maxUniformBufferRange)) ||
 		createInfo.ullInitialDataSizeBytes > createInfo.ullSizeBytes ||
 		(createInfo.ullInitialDataSizeBytes > 0 && createInfo.pInitialData == NULL) ||
 		createInfo.ullSizeBytes > static_cast<uint64_t>(std::numeric_limits<size_t>::max()))
@@ -421,6 +425,35 @@ bool VulkanDevice::CreateBuffer(const RendererBufferCreateInfo& createInfo, Rend
 	pHandle->ulIndex = index;
 	pHandle->ulGeneration = slot.generation;
 	pHandle->eBackend = RENDERER_BACKEND_VULKAN;
+	if ((createInfo.ulUsageFlags & RENDERER_BUFFER_USAGE_UNIFORM) != 0)
+	{
+		VkDescriptorSetAllocateInfo setAllocation = {};
+		setAllocation.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+		setAllocation.descriptorPool = m_uniformDescriptorPool;
+		setAllocation.descriptorSetCount = 1;
+		setAllocation.pSetLayouts = &m_uniformSetLayout;
+		if (m_uniformDescriptorPool == VK_NULL_HANDLE ||
+			vkAllocateDescriptorSets(m_device, &setAllocation, &slot.uniformDescriptorSet) != VK_SUCCESS)
+		{
+			DestroyBuffer(*pHandle);
+			pHandle->ulIndex = static_cast<uint32_t>(-1);
+			pHandle->ulGeneration = 0;
+			pHandle->eBackend = RENDERER_BACKEND_NONE;
+			return false;
+		}
+		VkDescriptorBufferInfo descriptorBuffer = {};
+		descriptorBuffer.buffer = slot.buffer;
+		descriptorBuffer.offset = 0;
+		descriptorBuffer.range = slot.size;
+		VkWriteDescriptorSet descriptorWrite = {};
+		descriptorWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		descriptorWrite.dstSet = slot.uniformDescriptorSet;
+		descriptorWrite.dstBinding = 0;
+		descriptorWrite.descriptorCount = 1;
+		descriptorWrite.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		descriptorWrite.pBufferInfo = &descriptorBuffer;
+		vkUpdateDescriptorSets(m_device, 1, &descriptorWrite, 0, NULL);
+	}
 	if (createInfo.ullInitialDataSizeBytes > 0 &&
 		!UpdateBuffer(*pHandle, 0, createInfo.pInitialData, createInfo.ullInitialDataSizeBytes))
 	{
@@ -488,6 +521,11 @@ void VulkanDevice::DestroyBuffer(RendererBufferHandle handle)
 	BufferResource& buffer = m_buffers[index];
 	if (buffer.mappedData != NULL) UnmapBuffer(handle, false);
 	if (vkDeviceWaitIdle(m_device) != VK_SUCCESS) return;
+	if (buffer.uniformDescriptorSet != VK_NULL_HANDLE && m_uniformDescriptorPool != VK_NULL_HANDLE)
+	{
+		vkFreeDescriptorSets(m_device, m_uniformDescriptorPool, 1, &buffer.uniformDescriptorSet);
+		buffer.uniformDescriptorSet = VK_NULL_HANDLE;
+	}
 	if (buffer.buffer != VK_NULL_HANDLE) vkDestroyBuffer(m_device, buffer.buffer, NULL);
 	if (buffer.memory != VK_NULL_HANDLE) vkFreeMemory(m_device, buffer.memory, NULL);
 	buffer.buffer = VK_NULL_HANDLE;
@@ -657,14 +695,15 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	dynamicState.pDynamicStates = dynamicStates;
 	VkPipelineLayoutCreateInfo layoutInfo = {};
 	layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-	if (m_textureSetLayout == VK_NULL_HANDLE)
+	if (m_textureSetLayout == VK_NULL_HANDLE || m_uniformSetLayout == VK_NULL_HANDLE)
 	{
 		vkDestroyShaderModule(m_device, pixelModule, NULL);
 		vkDestroyShaderModule(m_device, vertexModule, NULL);
 		return false;
 	}
-	layoutInfo.setLayoutCount = 1;
-	layoutInfo.pSetLayouts = &m_textureSetLayout;
+	VkDescriptorSetLayout descriptorSetLayouts[] = { m_textureSetLayout, m_uniformSetLayout };
+	layoutInfo.setLayoutCount = 2;
+	layoutInfo.pSetLayouts = descriptorSetLayouts;
 	VkPushConstantRange pushConstantRange = {};
 	if (createInfo.ulPushConstantSizeBytes > 0)
 	{
@@ -817,6 +856,20 @@ bool VulkanDevice::SetTexture(RendererTextureHandle handle)
 	if (!m_frameOpen || m_boundPipeline < 0 || index < 0) return false;
 	vkCmdBindDescriptorSets(m_commandBuffers[m_frameIndex], VK_PIPELINE_BIND_POINT_GRAPHICS,
 		m_pipelines[m_boundPipeline].layout, 0, 1, &m_textures[index].descriptorSet, 0, NULL);
+	return true;
+}
+
+bool VulkanDevice::SetUniformBuffer(RendererBufferHandle handle)
+{
+	const int index = FindBuffer(handle);
+	if (!m_frameOpen || m_boundPipeline < 0 || index < 0 ||
+		(m_buffers[index].usageFlags & RENDERER_BUFFER_USAGE_UNIFORM) == 0 ||
+		m_buffers[index].uniformDescriptorSet == VK_NULL_HANDLE || m_buffers[index].mappedData != NULL)
+	{
+		return false;
+	}
+	vkCmdBindDescriptorSets(m_commandBuffers[m_frameIndex], VK_PIPELINE_BIND_POINT_GRAPHICS,
+		m_pipelines[m_boundPipeline].layout, 1, 1, &m_buffers[index].uniformDescriptorSet, 0, NULL);
 	return true;
 }
 
@@ -1260,6 +1313,13 @@ bool VulkanDevice::CreateTextureBindingResources()
 	layoutInfo.bindingCount = 1;
 	layoutInfo.pBindings = &textureBinding;
 	if (vkCreateDescriptorSetLayout(m_device, &layoutInfo, NULL, &m_textureSetLayout) != VK_SUCCESS) return false;
+	VkDescriptorSetLayoutBinding uniformBinding = {};
+	uniformBinding.binding = 0;
+	uniformBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+	uniformBinding.descriptorCount = 1;
+	uniformBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+	layoutInfo.pBindings = &uniformBinding;
+	if (vkCreateDescriptorSetLayout(m_device, &layoutInfo, NULL, &m_uniformSetLayout) != VK_SUCCESS) return false;
 	VkDescriptorPoolSize poolSize = {};
 	poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 	poolSize.descriptorCount = kTextureCount;
@@ -1270,6 +1330,16 @@ bool VulkanDevice::CreateTextureBindingResources()
 	poolInfo.poolSizeCount = 1;
 	poolInfo.pPoolSizes = &poolSize;
 	if (vkCreateDescriptorPool(m_device, &poolInfo, NULL, &m_textureDescriptorPool) != VK_SUCCESS) return false;
+	VkDescriptorPoolSize uniformPoolSize = {};
+	uniformPoolSize.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+	uniformPoolSize.descriptorCount = kUniformBufferCount;
+	VkDescriptorPoolCreateInfo uniformPoolInfo = {};
+	uniformPoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+	uniformPoolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+	uniformPoolInfo.maxSets = kUniformBufferCount;
+	uniformPoolInfo.poolSizeCount = 1;
+	uniformPoolInfo.pPoolSizes = &uniformPoolSize;
+	if (vkCreateDescriptorPool(m_device, &uniformPoolInfo, NULL, &m_uniformDescriptorPool) != VK_SUCCESS) return false;
 	VkSamplerCreateInfo samplerInfo = {};
 	samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
 	samplerInfo.magFilter = VK_FILTER_LINEAR;
@@ -1617,6 +1687,7 @@ void VulkanDevice::DestroyBuffers()
 		m_buffers[i].size = 0;
 		m_buffers[i].memoryFlags = 0;
 		m_buffers[i].usageFlags = 0;
+		m_buffers[i].uniformDescriptorSet = VK_NULL_HANDLE;
 		++m_buffers[i].generation;
 		if (m_buffers[i].generation == 0) m_buffers[i].generation = 1;
 	}
@@ -1665,10 +1736,14 @@ void VulkanDevice::DestroyTextureBindingResources()
 {
 	if (m_device == VK_NULL_HANDLE) return;
 	if (m_textureSampler != VK_NULL_HANDLE) vkDestroySampler(m_device, m_textureSampler, NULL);
+	if (m_uniformDescriptorPool != VK_NULL_HANDLE) vkDestroyDescriptorPool(m_device, m_uniformDescriptorPool, NULL);
 	if (m_textureDescriptorPool != VK_NULL_HANDLE) vkDestroyDescriptorPool(m_device, m_textureDescriptorPool, NULL);
+	if (m_uniformSetLayout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(m_device, m_uniformSetLayout, NULL);
 	if (m_textureSetLayout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(m_device, m_textureSetLayout, NULL);
 	m_textureSampler = VK_NULL_HANDLE;
+	m_uniformDescriptorPool = VK_NULL_HANDLE;
 	m_textureDescriptorPool = VK_NULL_HANDLE;
+	m_uniformSetLayout = VK_NULL_HANDLE;
 	m_textureSetLayout = VK_NULL_HANDLE;
 }
 
