@@ -1022,6 +1022,13 @@ bool VulkanDevice::SetTexture(RendererTextureHandle handle, uint32_t ulSlot, Ren
 		(eAddressMode != RENDERER_TEXTURE_ADDRESS_WRAP && eAddressMode != RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 		(m_textures[index].renderTarget && !m_textures[index].initialized)) return false;
 	if (index == m_activeRenderTarget) return false;
+	if (eFilter == RENDERER_TEXTURE_FILTER_LINEAR && m_textures[index].renderTarget &&
+		m_textures[index].colorFormat == VK_FORMAT_R32_SFLOAT)
+	{
+		VkFormatProperties properties = {};
+		vkGetPhysicalDeviceFormatProperties(m_physicalDevice, VK_FORMAT_R32_SFLOAT, &properties);
+		if ((properties.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) == 0) return false;
+	}
 	m_boundTextures[ulSlot] = index;
 	m_boundSamplers[ulSlot] = static_cast<uint32_t>(eFilter) * 2 + static_cast<uint32_t>(eAddressMode);
 	m_boundDepthTextures[ulSlot] = false;
@@ -1442,8 +1449,8 @@ bool VulkanDevice::CreateRenderTarget(const RendererRenderTargetCreateInfo& crea
 			VK_FORMAT_R32_SFLOAT : m_swapChainFormat;
 		VkFormatProperties colorProperties = {};
 		vkGetPhysicalDeviceFormatProperties(m_physicalDevice, colorFormat, &colorProperties);
-		const VkFormatFeatureFlags colorFeatures = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
-			VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+		VkFormatFeatureFlags colorFeatures = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+		if (colorFormat != VK_FORMAT_R32_SFLOAT) colorFeatures |= VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
 		if ((colorProperties.optimalTilingFeatures & colorFeatures) != colorFeatures) return false;
 	}
 	VkImage image = VK_NULL_HANDLE;
@@ -2427,7 +2434,7 @@ bool VulkanDevice::CreateSwapChain()
 	VkFormatProperties floatTargetProperties = {};
 	vkGetPhysicalDeviceFormatProperties(m_physicalDevice, VK_FORMAT_R32_SFLOAT, &floatTargetProperties);
 	const VkFormatFeatureFlags floatTargetFeatures = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
-		VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+		VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
 	if ((floatTargetProperties.optimalTilingFeatures & floatTargetFeatures) == floatTargetFeatures &&
 		vkCreateRenderPass(m_device, &floatTargetPassInfo, NULL, &m_floatTargetRenderPass) != VK_SUCCESS) return false;
 	VkAttachmentDescription depthTargetAttachment = targetAttachments[1];

@@ -98,7 +98,7 @@ Next renderer additions, before claiming Engine shadow parity:
 4. Build the internal Engine adapter only after the replacement mesh/material draw path can submit Engine casters. Keep the shipped `Engine.h` interface and layouts unchanged.
 5. Build and run the renderer sample on both backends before promoting this prototype to a supported renderer path.
 
-Target-region clear is now part of the internal seam. While the matching target is active, both backends clip the requested rectangle to the target and clear its color (if present) and depth attachments without leaving the render pass. The sample exercises this operation on its depth-only shadow target. Surface-compatible and R32F color targets are now selectable, with matching pipeline formats and scalar sampling; backend build/runtime verification remains pending.
+Target-region clear is now part of the internal seam. While the matching target is active, both backends clip the requested rectangle to the target and clear its color (if present) and depth attachments without leaving the render pass. The sample exercises this operation on its depth-only shadow target. Surface-compatible and R32F color targets are now selectable, with matching pipeline formats and scalar sampling; the sample checks the advertised R32F capability and falls back to sampling the depth attachment when R32F is unavailable. Vulkan only requires R32F color-attachment and sampled-image support for this capability; linear filtering is checked separately when requested. Backend build/runtime verification remains pending.
 
 #### Legacy shadow behavior the adapter must preserve
 

@@ -205,10 +205,11 @@ int main(int argc, char** argv)
 	renderTargetInfo.ulHeight = 256;
 	renderTargetInfo.bDepthOnly = 1;
 	resourcesReady = resourcesReady && renderer->CreateRenderTarget(renderTargetInfo, &renderTarget);
+	const bool hasR32FloatTarget = (renderer->GetCapabilities().ulFeatureFlags & RENDERER_CAPABILITY_R32_FLOAT_TARGET) != 0;
 	RendererRenderTargetCreateInfo linearDepthTargetInfo = renderTargetInfo;
 	linearDepthTargetInfo.bDepthOnly = 0;
 	linearDepthTargetInfo.eColorFormat = RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT;
-	resourcesReady = resourcesReady && renderer->CreateRenderTarget(linearDepthTargetInfo, &linearDepthTarget);
+	if (hasR32FloatTarget) resourcesReady = resourcesReady && renderer->CreateRenderTarget(linearDepthTargetInfo, &linearDepthTarget);
 	const unsigned char updatedReliefPixels[16] = {
 		150, 160, 170, 255, 170, 180, 190, 255,
 		190, 200, 210, 255, 210, 220, 230, 255
@@ -241,7 +242,7 @@ int main(int argc, char** argv)
 	linearDepthPipelineInfo.pPixelShader = shadowPixelShader.empty() ? NULL : &shadowPixelShader[0];
 	linearDepthPipelineInfo.ullPixelShaderSizeBytes = shadowPixelShader.size();
 	linearDepthPipelineInfo.eRenderTargetFormat = RENDERER_RENDER_TARGET_FORMAT_R32_FLOAT;
-	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(linearDepthPipelineInfo, &linearDepthPipeline);
+	if (hasR32FloatTarget) resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(linearDepthPipelineInfo, &linearDepthPipeline);
 	const float transform[16] = {
 		1.0f, 0.0f, 0.0f, 0.0f,
 		0.0f, 1.0f, 0.0f, 0.0f,
@@ -309,15 +310,15 @@ int main(int argc, char** argv)
 				!renderer->SetUniformBuffer(uniformBuffer) ||
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
-				!renderer->SetRenderTarget(linearDepthTarget, 1.0f, 1.0f, 1.0f, 1.0f) ||
-				!renderer->SetGraphicsPipeline(linearDepthPipeline) ||
-				!renderer->SetViewport(targetViewport) ||
-				!renderer->SetScissorRect(targetScissor) ||
-				!renderer->SetVertexBuffer(vertexBuffer, 0) ||
-				!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
-				!renderer->SetUniformBuffer(uniformBuffer) ||
-				!renderer->SetPushConstants(transform, sizeof(transform)) ||
-				!renderer->DrawIndexed(3, 3, 0) ||
+				(hasR32FloatTarget && (!renderer->SetRenderTarget(linearDepthTarget, 1.0f, 1.0f, 1.0f, 1.0f) ||
+					!renderer->SetGraphicsPipeline(linearDepthPipeline) ||
+					!renderer->SetViewport(targetViewport) ||
+					!renderer->SetScissorRect(targetScissor) ||
+					!renderer->SetVertexBuffer(vertexBuffer, 0) ||
+					!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) ||
+					!renderer->SetUniformBuffer(uniformBuffer) ||
+					!renderer->SetPushConstants(transform, sizeof(transform)) ||
+					!renderer->DrawIndexed(3, 3, 0))) ||
 				!renderer->SetDefaultRenderTarget() ||
 				!renderer->SetViewport(surfaceViewport) ||
 				!renderer->SetScissorRect(surfaceScissor) ||
@@ -339,8 +340,9 @@ int main(int argc, char** argv)
 				if (!renderer->SetTexture(texture, i, filter, address)) running = false;
 			}
 			if (!running ||
-				!renderer->SetTexture(linearDepthTarget, 4, RENDERER_TEXTURE_FILTER_POINT,
-					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
+				(hasR32FloatTarget ?
+					!renderer->SetTexture(linearDepthTarget, 4, RENDERER_TEXTURE_FILTER_POINT, RENDERER_TEXTURE_ADDRESS_CLAMP) :
+					!renderer->SetRenderTargetDepthTexture(renderTarget, 4, RENDERER_TEXTURE_FILTER_POINT, RENDERER_TEXTURE_ADDRESS_CLAMP)) ||
 				!renderer->SetRenderTargetDepthTexture(renderTarget, 5, RENDERER_TEXTURE_FILTER_POINT,
 					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 				!renderer->DrawIndexed(3, 0, 0) || !renderer->EndRenderFrame())
