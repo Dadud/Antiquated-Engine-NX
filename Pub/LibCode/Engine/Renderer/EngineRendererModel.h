@@ -25,6 +25,25 @@ bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, con
 	const float* pfAmbient, const float* pfLightDirection, const float* pfLightColor, float fAlphaCutoff,
 	EngineRendererBasicMaterialConstants* pConstants);
 
+class EngineRendererTextureResolver
+{
+public:
+	virtual ~EngineRendererTextureResolver() {}
+	virtual bool ResolveTexture(TEXTURE_HANDLE hEngineTexture, RendererTextureHandle* pRendererTexture) = 0;
+};
+
+struct EngineRendererBasicMaterialDrawContext
+{
+	const ENGINEMATRIX* pWorld;
+	const ENGINEMATRIX* pNormalTransform;
+	const ENGINEMATRIX* pView;
+	const ENGINEMATRIX* pProjection;
+	const float* pfAmbient;
+	const float* pfLightDirection;
+	const float* pfLightColor;
+	float fAlphaCutoff;
+};
+
 class EngineRendererMaterialProvider
 {
 public:
@@ -33,6 +52,29 @@ public:
 		uint32_t ulMaterialId, bool bShadowPass, RendererPipelineHandle* pPipeline, bool* pbSkip) = 0;
 	virtual bool BindMaterial(IRendererBackend* pRenderer, MODEL_RENDER_DATA* pModelData,
 		ModelMaterialData* pMaterial, uint32_t ulMaterialId, void* pDrawContext) = 0;
+};
+
+// Basic main-view provider. It supports diffuse texture/color, ambient+directional lighting, alpha/additive blending,
+// and double-sided materials. Shadow passes and legacy blend/effect modes outside that set are explicitly skipped/rejected.
+class EngineRendererBasicMaterialProvider : public EngineRendererMaterialProvider
+{
+public:
+	EngineRendererBasicMaterialProvider();
+	~EngineRendererBasicMaterialProvider();
+	bool Initialise(IRendererBackend* pRenderer, const void* pVertexShader, uint64_t ullVertexShaderSizeBytes,
+		const void* pPixelShader, uint64_t ullPixelShaderSizeBytes, EngineRendererTextureResolver* pTextureResolver);
+	void Shutdown();
+	bool ResolvePipeline(MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterial,
+		uint32_t ulMaterialId, bool bShadowPass, RendererPipelineHandle* pPipeline, bool* pbSkip);
+	bool BindMaterial(IRendererBackend* pRenderer, MODEL_RENDER_DATA* pModelData,
+		ModelMaterialData* pMaterial, uint32_t ulMaterialId, void* pDrawContext);
+
+private:
+	IRendererBackend* m_pRenderer;
+	EngineRendererTextureResolver* m_pTextureResolver;
+	RendererBufferHandle m_xConstantsBuffer;
+	RendererTextureHandle m_xWhiteTexture;
+	RendererPipelineHandle m_axPipelines[6];
 };
 
 // Opt-in static/keyframe mesh submission. The provider owns shader, texture, blend, and uniform mapping.

@@ -28,6 +28,152 @@ bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, con
 	return true;
 }
 
+EngineRendererBasicMaterialProvider::EngineRendererBasicMaterialProvider()
+	: m_pRenderer(NULL)
+	, m_pTextureResolver(NULL)
+{
+	std::memset(&m_xConstantsBuffer, 0, sizeof(m_xConstantsBuffer));
+	std::memset(&m_xWhiteTexture, 0, sizeof(m_xWhiteTexture));
+	std::memset(m_axPipelines, 0, sizeof(m_axPipelines));
+}
+
+EngineRendererBasicMaterialProvider::~EngineRendererBasicMaterialProvider()
+{
+	Shutdown();
+}
+
+bool EngineRendererBasicMaterialProvider::Initialise(IRendererBackend* pRenderer, const void* pVertexShader,
+	uint64_t ullVertexShaderSizeBytes, const void* pPixelShader, uint64_t ullPixelShaderSizeBytes,
+	EngineRendererTextureResolver* pTextureResolver)
+{
+	Shutdown();
+	if (pRenderer == NULL || pVertexShader == NULL || ullVertexShaderSizeBytes == 0 || pPixelShader == NULL ||
+		ullPixelShaderSizeBytes == 0 || pTextureResolver == NULL) return false;
+	m_pRenderer = pRenderer;
+	m_pTextureResolver = pTextureResolver;
+	const unsigned char whitePixel[4] = { 255, 255, 255, 255 };
+	RendererTextureCreateInfo textureInfo = {};
+	textureInfo.ulWidth = 1;
+	textureInfo.ulHeight = 1;
+	textureInfo.ullInitialDataSizeBytes = sizeof(whitePixel);
+	textureInfo.pInitialData = whitePixel;
+	if (!m_pRenderer->CreateTexture(textureInfo, &m_xWhiteTexture))
+	{
+		Shutdown();
+		return false;
+	}
+	RendererBufferCreateInfo bufferInfo = {};
+	bufferInfo.ullSizeBytes = sizeof(EngineRendererBasicMaterialConstants);
+	bufferInfo.ulUsageFlags = RENDERER_BUFFER_USAGE_UNIFORM | RENDERER_BUFFER_USAGE_DYNAMIC;
+	if (!m_pRenderer->CreateBuffer(bufferInfo, &m_xConstantsBuffer))
+	{
+		Shutdown();
+		return false;
+	}
+	RendererVertexAttribute attributes[5] = {};
+	EngineRendererMesh::GetVertexAttributes(attributes, 5);
+	for (uint32_t blend = 0; blend < 3; ++blend)
+	{
+		for (uint32_t cull = 0; cull < 2; ++cull)
+		{
+			RendererGraphicsPipelineCreateInfo pipelineInfo = {};
+			pipelineInfo.pVertexShader = pVertexShader;
+			pipelineInfo.ullVertexShaderSizeBytes = ullVertexShaderSizeBytes;
+			pipelineInfo.pPixelShader = pPixelShader;
+			pipelineInfo.ullPixelShaderSizeBytes = ullPixelShaderSizeBytes;
+			pipelineInfo.pVertexAttributes = attributes;
+			pipelineInfo.ulVertexAttributeCount = 5;
+			pipelineInfo.ulVertexStrideBytes = EngineRendererMesh::GetVertexStrideBytes();
+			pipelineInfo.eTopology = RENDERER_TOPOLOGY_TRIANGLE_LIST;
+			pipelineInfo.ulDepthFlags = RENDERER_DEPTH_TEST | (blend == 0 ? RENDERER_DEPTH_WRITE : 0);
+			pipelineInfo.eCullMode = cull == 0 ? RENDERER_CULL_BACK : RENDERER_CULL_NONE;
+			pipelineInfo.eBlendMode = blend == 0 ? RENDERER_BLEND_OPAQUE :
+				(blend == 1 ? RENDERER_BLEND_ALPHA : RENDERER_BLEND_ADDITIVE);
+			if (!m_pRenderer->CreateGraphicsPipeline(pipelineInfo, &m_axPipelines[blend * 2 + cull]))
+			{
+				Shutdown();
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+void EngineRendererBasicMaterialProvider::Shutdown()
+{
+	if (m_pRenderer != NULL)
+	{
+		for (uint32_t i = 0; i < 6; ++i)
+		{
+			if (m_axPipelines[i].ulGeneration != 0) m_pRenderer->DestroyGraphicsPipeline(m_axPipelines[i]);
+			std::memset(&m_axPipelines[i], 0, sizeof(m_axPipelines[i]));
+		}
+		if (m_xConstantsBuffer.ulGeneration != 0) m_pRenderer->DestroyBuffer(m_xConstantsBuffer);
+		if (m_xWhiteTexture.ulGeneration != 0) m_pRenderer->DestroyTexture(m_xWhiteTexture);
+	}
+	std::memset(&m_xConstantsBuffer, 0, sizeof(m_xConstantsBuffer));
+	std::memset(&m_xWhiteTexture, 0, sizeof(m_xWhiteTexture));
+	m_pTextureResolver = NULL;
+	m_pRenderer = NULL;
+}
+
+bool EngineRendererBasicMaterialProvider::ResolvePipeline(MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterial,
+	uint32_t ulMaterialId, bool bShadowPass, RendererPipelineHandle* pPipeline, bool* pbSkip)
+{
+	(void)pModelData;
+	(void)ulMaterialId;
+	if (pPipeline == NULL || pbSkip == NULL || m_pRenderer == NULL) return false;
+	*pbSkip = false;
+	if (bShadowPass)
+	{
+		*pbSkip = true;
+		return true;
+	}
+	if (pMaterial == NULL) return false;
+	uint32_t blend = 0;
+	switch (pMaterial->GetBlendType())
+	{
+	case ModelMaterialData::NONE:
+		blend = 0;
+		break;
+	case ModelMaterialData::ALPHABLEND:
+	case ModelMaterialData::ALPHABLEND_NOCUTOFF:
+		blend = 1;
+		break;
+	case ModelMaterialData::ADDITIVE_ALPHA:
+		blend = 2;
+		break;
+	default:
+		return false;
+	}
+	const uint32_t cull = pMaterial->IsDoubledSided() ? 1 : 0;
+	*pPipeline = m_axPipelines[blend * 2 + cull];
+	return pPipeline->ulGeneration != 0;
+}
+
+bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRenderer, MODEL_RENDER_DATA* pModelData,
+	ModelMaterialData* pMaterial, uint32_t ulMaterialId, void* pDrawContext)
+{
+	(void)pModelData;
+	(void)ulMaterialId;
+	if (pRenderer == NULL || pRenderer != m_pRenderer || pMaterial == NULL || pDrawContext == NULL ||
+		m_pTextureResolver == NULL || m_xConstantsBuffer.ulGeneration == 0) return false;
+	const EngineRendererBasicMaterialDrawContext* pContext =
+		static_cast<const EngineRendererBasicMaterialDrawContext*>(pDrawContext);
+	EngineRendererBasicMaterialConstants constants = {};
+	if (!EngineRendererBuildBasicMaterialConstants(pMaterial, pContext->pWorld, pContext->pNormalTransform,
+		pContext->pView, pContext->pProjection, pContext->pfAmbient, pContext->pfLightDirection,
+		pContext->pfLightColor, pContext->fAlphaCutoff, &constants)) return false;
+	RendererTextureHandle texture = m_xWhiteTexture;
+	const TEXTURE_HANDLE engineTexture = pMaterial->GetTexture(DIFFUSEMAP);
+	if (engineTexture != NOTFOUND && !m_pTextureResolver->ResolveTexture(engineTexture, &texture)) return false;
+	if (!m_pRenderer->UpdateBuffer(m_xConstantsBuffer, 0, &constants, sizeof(constants)) ||
+		!m_pRenderer->SetUniformBuffer(m_xConstantsBuffer)) return false;
+	for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot)
+		if (!m_pRenderer->SetTexture(texture, slot, RENDERER_TEXTURE_FILTER_LINEAR, RENDERER_TEXTURE_ADDRESS_WRAP)) return false;
+	return true;
+}
+
 EngineRendererModel::EngineRendererModel()
 	: m_pRenderer(NULL)
 	, m_pSourceMesh(NULL)
