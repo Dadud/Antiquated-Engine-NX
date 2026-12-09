@@ -5,6 +5,8 @@ struct VertexInput
 	float2 uv : TEXCOORD0;
 };
 
+#include "RendererShadowSampling.hlsli"
+
 struct VertexOutput
 {
 	float4 position : SV_Position;
@@ -85,12 +87,7 @@ float4 PSMain(VertexOutput input) : SV_Target0
 	float4 detailColor = detailTexture.Sample(detailSampler, input.uv);
 	float mask = maskTexture.Sample(maskSampler, input.uv).r;
 	float4 glowColor = glowTexture.Sample(glowSampler, input.uv);
-	float2 shadowUV = input.shadowPosition.xy / input.shadowPosition.w;
-#if defined(RENDERER_VULKAN)
-	shadowUV = float2(shadowUV.x * 0.5 + 0.5, shadowUV.y * 0.5 + 0.5);
-#else
-	shadowUV = float2(shadowUV.x * 0.5 + 0.5, 0.5 - shadowUV.y * 0.5);
-#endif
+	float2 shadowUV = RendererShadowCoordinate(input.shadowPosition);
 	uint shadowWidth;
 	uint shadowHeight;
 	depthTexture.GetDimensions(shadowWidth, shadowHeight);
@@ -104,7 +101,7 @@ float4 PSMain(VertexOutput input) : SV_Target0
 		for (int x = -1; x <= 1; ++x)
 		{
 			float shadowDepth = depthTexture.Sample(depthSampler, shadowUV + float2((float)x, (float)y) * shadowTexel);
-			visibility += receiverDepth <= shadowDepth + 0.005 ? 1.0 : 0.35;
+			visibility += RendererShadowCompare(receiverDepth, shadowDepth, 0.005, 0.35);
 		}
 	}
 	float lit = visibility / 9.0;

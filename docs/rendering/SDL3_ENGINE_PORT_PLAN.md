@@ -88,7 +88,7 @@ Per-slot sampler state supports point or linear filtering and wrap or clamp addr
 
 ### Shadow map sample (implemented; verification pending)
 
-The sample uses a first draw with a depth-only pipeline and target to write an offset occluder, then a second draw samples a 3×3 neighborhood and compares light-space receiver depth with a small bias. UV conversion accounts for Vulkan and D3D viewport conventions. This is a basic PCF shadow demonstration; it does not provide cascades or the legacy Engine shadow/material integration.
+The sample uses a first draw with a depth-only pipeline and target to write an offset occluder, then a second draw samples a 3×3 neighborhood and compares light-space receiver depth with a small bias. Shared shader helpers in `Samples/RendererShadowSampling.hlsli` centralize clip-to-shadow UV conversion (including the Vulkan Y convention) and biased depth comparison. This is a basic PCF shadow demonstration; it does not provide cascades or the legacy Engine shadow/material integration.
 
 Next renderer additions, before claiming Engine shadow parity:
 
