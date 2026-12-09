@@ -277,8 +277,10 @@ does not link SDL3_image. The Windows CMake sample target builds with the decode
 SDL3_image and its PNG/JPEG DLLs beside the executable. Short DX12 and Vulkan sample runs on the NVIDIA RTX 3060 remained
 active without the resource-setup failure path, exercising embedded ATM BMP decode and static ATM geometry load. Archive-aware
 Engine file loading and full ATM model parsing remain unverified. A full app can enable
-`ENGINE_RENDERER_USE_ENGINE_FILE_IO` so file paths use `SysFileAllocateAndLoad` and retain the engine's path/archive
-behavior.
+`ENGINE_RENDERER_USE_ENGINE_FILE_IO` so file paths use `SysFileAllocateAndLoad`. That function currently reads a local
+filesystem path through `SysFileOpen`/`fopen`; it does not resolve mounted archive entries. Archive assets use the
+separate explicit-handle `Archive` API, so production archive image decoding still needs an application-level
+resolver.
 
 
 Known quirks / gotchas
