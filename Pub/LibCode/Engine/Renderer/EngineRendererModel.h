@@ -128,6 +128,7 @@ struct EngineRendererBasicMaterialDrawContext
 	const float* pfAmbient;
 	const float* pfLightDirection;
 	const float* pfLightColor;
+	float afEmissiveBoost[3]; // Per-draw RGB boost, matching EngineSetModelEmissiveBoost.
 	float fAlphaCutoff;
 	bool bShadowPass;
 	// Relief mapping is opt-in so the caller can preserve the Engine's global relief toggle.

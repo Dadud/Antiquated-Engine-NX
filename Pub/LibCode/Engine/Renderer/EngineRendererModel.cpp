@@ -607,6 +607,10 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 		pContext->pView, pContext->pProjection, pContext->pLightViewProjection, pContext->pfAmbient, pContext->pfLightDirection,
 		pContext->pfLightColor, pContext->bShadowPass && pMaterial->GetBlendType() == ModelMaterialData::NONE ? -1.0f :
 		(pContext->bShadowPass ? 0.5f : pContext->fAlphaCutoff), &constants)) return false;
+	if (!pContext->bShadowPass)
+	{
+		for (int channel = 0; channel < 3; ++channel) constants.emissive[channel] += pContext->afEmissiveBoost[channel];
+	}
 	int nReliefSourceSize = 0;
 	byte* pbReliefSource = pMaterial->GetReliefSource(&nReliefSourceSize);
 	const bool hasReliefAsset = pMaterial->HasRelief() || (pbReliefSource != NULL && nReliefSourceSize > 0);
