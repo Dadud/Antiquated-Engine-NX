@@ -633,6 +633,7 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	vkDestroyShaderModule(m_device, vertexModule, NULL);
 	if (result != VK_SUCCESS)
 	{
+		if (resource.pipeline != VK_NULL_HANDLE) vkDestroyPipeline(m_device, resource.pipeline, NULL);
 		if (resource.layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(m_device, resource.layout, NULL);
 		return false;
 	}
@@ -880,17 +881,33 @@ bool VulkanDevice::CreateSwapChain()
 	VkSurfaceFormatKHR selectedFormat = formats[0];
 	if (formats.size() == 1 && formats[0].format == VK_FORMAT_UNDEFINED)
 	{
-		selectedFormat.format = VK_FORMAT_B8G8R8A8_UNORM;
+		selectedFormat.format = m_swapChainFormat != VK_FORMAT_UNDEFINED ? m_swapChainFormat : VK_FORMAT_B8G8R8A8_UNORM;
 		selectedFormat.colorSpace = formats[0].colorSpace;
 	}
 	else
 	{
-		for (size_t i = 0; i < formats.size(); ++i)
+		bool foundPrevious = false;
+		if (m_swapChainFormat != VK_FORMAT_UNDEFINED)
 		{
-			if (formats[i].format == VK_FORMAT_B8G8R8A8_UNORM && formats[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+			for (size_t i = 0; i < formats.size(); ++i)
 			{
-				selectedFormat = formats[i];
-				break;
+				if (formats[i].format == m_swapChainFormat)
+				{
+					selectedFormat = formats[i];
+					foundPrevious = true;
+					break;
+				}
+			}
+		}
+		if (!foundPrevious)
+		{
+			for (size_t i = 0; i < formats.size(); ++i)
+			{
+				if (formats[i].format == VK_FORMAT_B8G8R8A8_UNORM && formats[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+				{
+					selectedFormat = formats[i];
+					break;
+				}
 			}
 		}
 	}
@@ -1116,6 +1133,11 @@ void VulkanDevice::DestroyPipelines()
 		++m_pipelines[i].generation;
 		if (m_pipelines[i].generation == 0) m_pipelines[i].generation = 1;
 	}
+	m_boundPipeline = -1;
+	m_vertexBufferBound = false;
+	m_indexBufferBound = false;
+	m_boundVertexCount = 0;
+	m_boundIndexCount = 0;
 }
 
 void VulkanDevice::DestroyFrameResources()
@@ -1146,9 +1168,12 @@ bool VulkanDevice::RecreateSwapChain()
 {
 	if (m_device == VK_NULL_HANDLE) return false;
 	if (vkDeviceWaitIdle(m_device) != VK_SUCCESS) return false;
+	const VkFormat previousFormat = m_swapChainFormat;
 	DestroyFrameResources();
 	DestroySwapChain();
-	if (!CreateSwapChain() || !CreateFrameResources()) return false;
+	if (!CreateSwapChain()) return false;
+	if (previousFormat != VK_FORMAT_UNDEFINED && previousFormat != m_swapChainFormat) DestroyPipelines();
+	if (!CreateFrameResources()) return false;
 	m_swapChainDirty = false;
 	m_frameIndex = 0;
 	return true;
