@@ -2,11 +2,15 @@
 
 #include "DX12Device.h"
 
+#include <cstring>
+#include <limits>
+
 DX12Device::DX12Device()
 	: m_hWindow(NULL)
 	, m_width(0)
 	, m_height(0)
 	, m_frameIndex(0)
+	, m_frameOpen(false)
 	, m_fenceEvent(NULL)
 	, m_fenceValue(0)
 {
@@ -50,14 +54,155 @@ RendererCapabilities DX12Device::GetCapabilities() const
 	if (m_device)
 	{
 		capabilities.ulMaxTextureDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
-		capabilities.ulMaxRenderTargets = D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT;
-		capabilities.ulFeatureFlags = RENDERER_CAPABILITY_TEXTURES |
-			RENDERER_CAPABILITY_RENDER_TARGETS |
-			RENDERER_CAPABILITY_SHADERS |
-			RENDERER_CAPABILITY_DEPTH_STENCIL |
-			RENDERER_CAPABILITY_COMPUTE;
+		// Capabilities report implemented renderer operations, not raw device limits.
+		// Texture creation, pipelines, depth targets and compute dispatch are not exposed yet.
 	}
 	return capabilities;
+}
+
+bool DX12Device::CreateBuffer(const RendererBufferCreateInfo& createInfo, RendererBufferHandle* pHandle)
+{
+	if (pHandle == NULL) return false;
+	pHandle->ulIndex = static_cast<uint32_t>(-1);
+	pHandle->ulGeneration = 0;
+	pHandle->eBackend = RENDERER_BACKEND_NONE;
+	const uint32_t validFlags = RENDERER_BUFFER_USAGE_VERTEX | RENDERER_BUFFER_USAGE_INDEX | RENDERER_BUFFER_USAGE_UNIFORM;
+	if (!m_device || createInfo.ullSizeBytes == 0 || createInfo.ulUsageFlags == 0 ||
+		(createInfo.ulUsageFlags & ~validFlags) != 0 ||
+		createInfo.ullInitialDataSizeBytes > createInfo.ullSizeBytes ||
+		(createInfo.ullInitialDataSizeBytes > 0 && createInfo.pInitialData == NULL) ||
+		createInfo.ullSizeBytes > static_cast<uint64_t>(std::numeric_limits<SIZE_T>::max()))
+	{
+		return false;
+	}
+
+	uint64_t allocationSize = createInfo.ullSizeBytes;
+	if (createInfo.ulUsageFlags & RENDERER_BUFFER_USAGE_UNIFORM)
+	{
+		if (allocationSize > UINT64_MAX - 255) return false;
+		allocationSize = (allocationSize + 255) & ~static_cast<uint64_t>(255);
+	}
+	if (allocationSize > static_cast<uint64_t>(std::numeric_limits<SIZE_T>::max())) return false;
+	D3D12_HEAP_PROPERTIES heapProperties = {};
+	heapProperties.Type = D3D12_HEAP_TYPE_UPLOAD;
+	heapProperties.CreationNodeMask = 1;
+	heapProperties.VisibleNodeMask = 1;
+	D3D12_RESOURCE_DESC resourceDesc = {};
+	resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+	resourceDesc.Width = allocationSize;
+	resourceDesc.Height = 1;
+	resourceDesc.DepthOrArraySize = 1;
+	resourceDesc.MipLevels = 1;
+	resourceDesc.SampleDesc.Count = 1;
+	resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+	Microsoft::WRL::ComPtr<ID3D12Resource> resource;
+	HRESULT hr = m_device->CreateCommittedResource(&heapProperties, D3D12_HEAP_FLAG_NONE, &resourceDesc,
+		D3D12_RESOURCE_STATE_GENERIC_READ, NULL, IID_PPV_ARGS(&resource));
+	if (FAILED(hr)) return false;
+
+	if (m_buffers.size() >= std::numeric_limits<uint32_t>::max()) return false;
+	uint32_t index = 0;
+	for (; index < m_buffers.size(); ++index)
+	{
+		if (!m_buffers[index].pResource) break;
+	}
+	if (index == m_buffers.size())
+	{
+		BufferResource newBuffer = {};
+		newBuffer.ulGeneration = 1;
+		m_buffers.push_back(newBuffer);
+	}
+	BufferResource& buffer = m_buffers[index];
+	buffer.pResource = resource;
+	buffer.ullSizeBytes = createInfo.ullSizeBytes;
+	buffer.ulUsageFlags = createInfo.ulUsageFlags;
+	pHandle->ulIndex = index;
+	pHandle->ulGeneration = buffer.ulGeneration;
+	pHandle->eBackend = RENDERER_BACKEND_DX12;
+	if (createInfo.ullInitialDataSizeBytes > 0 &&
+		!UpdateBuffer(*pHandle, 0, createInfo.pInitialData, createInfo.ullInitialDataSizeBytes))
+	{
+		DestroyBuffer(*pHandle);
+		pHandle->ulIndex = static_cast<uint32_t>(-1);
+		pHandle->ulGeneration = 0;
+		pHandle->eBackend = RENDERER_BACKEND_NONE;
+		return false;
+	}
+	return true;
+}
+
+bool DX12Device::UpdateBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, const void* pData, uint64_t ullSizeBytes)
+{
+	if (pData == NULL || ullSizeBytes == 0) return false;
+	void* pMappedData = MapBuffer(handle, ullOffsetBytes, ullSizeBytes);
+	if (pMappedData == NULL) return false;
+	std::memcpy(pMappedData, pData, static_cast<SIZE_T>(ullSizeBytes));
+	return UnmapBuffer(handle, true);
+}
+
+void* DX12Device::MapBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, uint64_t ullSizeBytes)
+{
+	const int index = FindBuffer(handle);
+	if (index < 0 || ullSizeBytes == 0 || m_buffers[index].pMappedData != NULL ||
+		ullOffsetBytes > m_buffers[index].ullSizeBytes || ullSizeBytes > m_buffers[index].ullSizeBytes - ullOffsetBytes)
+	{
+		return NULL;
+	}
+	if (m_commandQueue && m_fence && FAILED(WaitForFrame())) return NULL;
+	D3D12_RANGE readRange = { 0, 0 };
+	void* pMappedData = NULL;
+	if (FAILED(m_buffers[index].pResource->Map(0, &readRange, &pMappedData))) return NULL;
+	m_buffers[index].pMappedData = pMappedData;
+	m_buffers[index].ullMappedOffsetBytes = ullOffsetBytes;
+	m_buffers[index].ullMappedSizeBytes = ullSizeBytes;
+	return static_cast<unsigned char*>(pMappedData) + static_cast<SIZE_T>(ullOffsetBytes);
+}
+
+bool DX12Device::UnmapBuffer(RendererBufferHandle handle, bool bWasWritten)
+{
+	const int index = FindBuffer(handle);
+	if (index < 0 || m_buffers[index].pMappedData == NULL) return false;
+	D3D12_RANGE writtenRange = { 0, 0 };
+	if (bWasWritten)
+	{
+		writtenRange.Begin = static_cast<SIZE_T>(m_buffers[index].ullMappedOffsetBytes);
+		writtenRange.End = static_cast<SIZE_T>(m_buffers[index].ullMappedOffsetBytes + m_buffers[index].ullMappedSizeBytes);
+	}
+	m_buffers[index].pResource->Unmap(0, &writtenRange);
+	m_buffers[index].pMappedData = NULL;
+	m_buffers[index].ullMappedOffsetBytes = 0;
+	m_buffers[index].ullMappedSizeBytes = 0;
+	return true;
+}
+
+void DX12Device::DestroyBuffer(RendererBufferHandle handle)
+{
+	const int index = FindBuffer(handle);
+	if (index < 0) return;
+	BufferResource& buffer = m_buffers[index];
+	if (buffer.pMappedData != NULL)
+	{
+		UnmapBuffer(handle, true);
+	}
+	else if (m_commandQueue && m_fence)
+	{
+		WaitForFrame();
+	}
+	buffer.pResource.Reset();
+	buffer.ullSizeBytes = 0;
+	buffer.ulUsageFlags = 0;
+	++buffer.ulGeneration;
+	if (buffer.ulGeneration == 0) buffer.ulGeneration = 1;
+}
+
+int DX12Device::FindBuffer(RendererBufferHandle handle) const
+{
+	if (handle.eBackend != RENDERER_BACKEND_DX12 || handle.ulIndex >= m_buffers.size() ||
+		handle.ulIndex > static_cast<uint32_t>(std::numeric_limits<int>::max())) return -1;
+	const BufferResource& buffer = m_buffers[handle.ulIndex];
+	if (!buffer.pResource || buffer.ulGeneration != handle.ulGeneration) return -1;
+	return static_cast<int>(handle.ulIndex);
 }
 
 HRESULT DX12Device::Initialise(HWND hWindow, unsigned int width, unsigned int height)
@@ -140,6 +285,7 @@ void DX12Device::Shutdown()
 	{
 		WaitForFrame();
 	}
+	ReleaseBuffers();
 	ReleaseRenderTargets();
 	m_commandList.Reset();
 	for (unsigned int i = 0; i < kFrameCount; ++i)
@@ -161,12 +307,13 @@ void DX12Device::Shutdown()
 	m_width = 0;
 	m_height = 0;
 	m_frameIndex = 0;
+	m_frameOpen = false;
 	m_fenceValue = 0;
 }
 
 HRESULT DX12Device::BeginFrame(float red, float green, float blue, float alpha)
 {
-	if (!m_device || !m_swapChain || !m_commandList) return E_UNEXPECTED;
+	if (!m_device || !m_swapChain || !m_commandList || m_frameOpen) return E_UNEXPECTED;
 
 	HRESULT hr = m_commandAllocator[m_frameIndex]->Reset();
 	if (FAILED(hr)) return hr;
@@ -188,12 +335,13 @@ HRESULT DX12Device::BeginFrame(float red, float green, float blue, float alpha)
 	m_commandList->OMSetRenderTargets(1, &rtv, FALSE, NULL);
 	const float clearColour[] = { red, green, blue, alpha };
 	m_commandList->ClearRenderTargetView(rtv, clearColour, 0, NULL);
+	m_frameOpen = true;
 	return S_OK;
 }
 
 HRESULT DX12Device::EndFrame()
 {
-	if (!m_commandList || !m_commandQueue || !m_swapChain) return E_UNEXPECTED;
+	if (!m_commandList || !m_commandQueue || !m_swapChain || !m_frameOpen) return E_UNEXPECTED;
 
 	D3D12_RESOURCE_BARRIER barrier = {};
 	barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -203,18 +351,27 @@ HRESULT DX12Device::EndFrame()
 	barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
 	m_commandList->ResourceBarrier(1, &barrier);
 	HRESULT hr = m_commandList->Close();
-	if (FAILED(hr)) return hr;
+	if (FAILED(hr))
+	{
+		m_frameOpen = false;
+		return hr;
+	}
 	ID3D12CommandList* commandLists[] = { m_commandList.Get() };
 	m_commandQueue->ExecuteCommandLists(1, commandLists);
 	hr = m_swapChain->Present(1, 0);
-	if (FAILED(hr)) return hr;
+	if (FAILED(hr))
+	{
+		m_frameOpen = false;
+		return hr;
+	}
 	m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
+	m_frameOpen = false;
 	return WaitForFrame();
 }
 
 HRESULT DX12Device::Resize(unsigned int width, unsigned int height)
 {
-	if (!m_swapChain || width == 0 || height == 0) return E_INVALIDARG;
+	if (!m_swapChain || width == 0 || height == 0 || m_frameOpen) return E_INVALIDARG;
 	HRESULT hr = WaitForFrame();
 	if (FAILED(hr)) return hr;
 	ReleaseRenderTargets();
@@ -275,6 +432,25 @@ void DX12Device::ReleaseRenderTargets()
 	for (unsigned int i = 0; i < kFrameCount; ++i)
 	{
 		m_renderTargets[i].Reset();
+	}
+}
+
+void DX12Device::ReleaseBuffers()
+{
+	for (size_t i = 0; i < m_buffers.size(); ++i)
+	{
+		if (m_buffers[i].pMappedData != NULL)
+		{
+			D3D12_RANGE writtenRange = { static_cast<SIZE_T>(m_buffers[i].ullMappedOffsetBytes),
+				static_cast<SIZE_T>(m_buffers[i].ullMappedOffsetBytes + m_buffers[i].ullMappedSizeBytes) };
+			m_buffers[i].pResource->Unmap(0, &writtenRange);
+			m_buffers[i].pMappedData = NULL;
+		}
+		m_buffers[i].pResource.Reset();
+		m_buffers[i].ullSizeBytes = 0;
+		m_buffers[i].ulUsageFlags = 0;
+		++m_buffers[i].ulGeneration;
+		if (m_buffers[i].ulGeneration == 0) m_buffers[i].ulGeneration = 1;
 	}
 }
 

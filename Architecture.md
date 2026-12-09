@@ -208,7 +208,7 @@ Live vs dead code paths
 |------|--------|
 | DirectX 9 (D3D9Ex) on Win32 | **Live** — the only fully working renderer |
 | DirectX 12 (Win32) | Bootstrap only — internal `DX12Device` creates a device, queue, flip-model swapchain, render targets, and supports clear/present/resize; not connected to Interface or Engine rendering |
-| Renderer seam | Internal shared `IRendererBackend` lifecycle contract exists in `Pub\LibCode\Renderer`; DX9 still uses its original path, and the contract does not yet cover draw/resource operations |
+| Renderer seam | Internal shared `IRendererBackend` lifecycle and vertex/index/uniform-buffer contract exists in `Pub\LibCode\Renderer`; DX9 still uses its original path, and the contract does not yet cover textures, pipelines, or draw operations |
 | OpenGL (`USING_OPENGL`) | Partial; compiles in places, not maintained |
 | DirectX 11 (`TUD11`) | Experimental; many `#ifdef TUD11` branches in DX code but not a working build |
 | Vulkan (SDL3 surface) | Bootstrap only — the optional backend target creates a Vulkan instance/device/swapchain and supports clear/present/resize; it requires an SDL3 Vulkan window and is not connected to Interface or Engine rendering |

@@ -7,6 +7,7 @@
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
+#include <vector>
 
 #include "../../../Renderer/IRendererBackend.h"
 
@@ -28,6 +29,11 @@ public:
 	bool EndRenderFrame() override;
 	bool ResizeRenderSurface(uint32_t width, uint32_t height) override;
 	RendererCapabilities GetCapabilities() const override;
+	bool CreateBuffer(const RendererBufferCreateInfo& createInfo, RendererBufferHandle* pHandle) override;
+	bool UpdateBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, const void* pData, uint64_t ullSizeBytes) override;
+	void* MapBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, uint64_t ullSizeBytes) override;
+	bool UnmapBuffer(RendererBufferHandle handle, bool bWasWritten) override;
+	void DestroyBuffer(RendererBufferHandle handle) override;
 
 	ID3D12Device* GetDevice() const;
 	ID3D12GraphicsCommandList* GetCommandList() const;
@@ -38,11 +44,25 @@ private:
 	HRESULT CreateRenderTargets();
 	HRESULT WaitForFrame();
 	void ReleaseRenderTargets();
+	void ReleaseBuffers();
+	int FindBuffer(RendererBufferHandle handle) const;
+
+	struct BufferResource
+	{
+		Microsoft::WRL::ComPtr<ID3D12Resource> pResource;
+		uint64_t ullSizeBytes;
+		uint32_t ulUsageFlags;
+		uint32_t ulGeneration;
+		void* pMappedData;
+		uint64_t ullMappedOffsetBytes;
+		uint64_t ullMappedSizeBytes;
+	};
 
 	HWND m_hWindow;
 	unsigned int m_width;
 	unsigned int m_height;
 	unsigned int m_frameIndex;
+	bool m_frameOpen;
 	HANDLE m_fenceEvent;
 	UINT64 m_fenceValue;
 	D3D12_VIEWPORT m_viewport;
@@ -56,6 +76,7 @@ private:
 	Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> m_commandList;
 	Microsoft::WRL::ComPtr<ID3D12Resource> m_renderTargets[kFrameCount];
 	Microsoft::WRL::ComPtr<ID3D12Fence> m_fence;
+	std::vector<BufferResource> m_buffers;
 };
 
 #endif // _WIN32

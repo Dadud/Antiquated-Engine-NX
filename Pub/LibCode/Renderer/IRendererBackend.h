@@ -5,6 +5,7 @@
 
 enum RendererBackendType
 {
+	RENDERER_BACKEND_NONE = 0,
 	RENDERER_BACKEND_DX12 = 1,
 	RENDERER_BACKEND_VULKAN = 2,
 };
@@ -33,6 +34,29 @@ struct RendererCapabilities
 	uint32_t ulFeatureFlags;
 };
 
+enum RendererBufferUsageFlag
+{
+	RENDERER_BUFFER_USAGE_VERTEX = 1 << 0,
+	RENDERER_BUFFER_USAGE_INDEX = 1 << 1,
+	RENDERER_BUFFER_USAGE_UNIFORM = 1 << 2,
+};
+
+struct RendererBufferHandle
+{
+	uint32_t ulIndex;
+	uint32_t ulGeneration;
+	RendererBackendType eBackend;
+};
+
+// Initial data is copied before CreateBuffer returns. Handles are backend-owned and become stale on destroy or shutdown.
+struct RendererBufferCreateInfo
+{
+	uint64_t ullSizeBytes;
+	uint32_t ulUsageFlags;
+	uint64_t ullInitialDataSizeBytes;
+	const void* pInitialData;
+};
+
 class IRendererBackend
 {
 public:
@@ -44,6 +68,12 @@ public:
 	virtual bool EndRenderFrame() = 0;
 	virtual bool ResizeRenderSurface(uint32_t width, uint32_t height) = 0;
 	virtual RendererCapabilities GetCapabilities() const = 0;
+	virtual bool CreateBuffer(const RendererBufferCreateInfo& createInfo, RendererBufferHandle* pHandle) = 0;
+	// Buffer updates may wait for submitted GPU work before writing host-visible memory.
+	virtual bool UpdateBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, const void* pData, uint64_t ullSizeBytes) = 0;
+	virtual void* MapBuffer(RendererBufferHandle handle, uint64_t ullOffsetBytes, uint64_t ullSizeBytes) = 0;
+	virtual bool UnmapBuffer(RendererBufferHandle handle, bool bWasWritten) = 0;
+	virtual void DestroyBuffer(RendererBufferHandle handle) = 0;
 };
 
 #endif // PUB_RENDERER_IRENDERERBACKEND_H
