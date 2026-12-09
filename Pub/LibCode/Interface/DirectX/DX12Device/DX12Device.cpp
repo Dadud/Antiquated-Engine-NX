@@ -297,7 +297,7 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 		createInfo.ulVertexStrideBytes == 0 || createInfo.pVertexAttributes == NULL || createInfo.ulVertexAttributeCount == 0 ||
 		createInfo.ulPushConstantSizeBytes > 128 || (createInfo.ulPushConstantSizeBytes & 3) != 0 ||
 		static_cast<uint32_t>(createInfo.eCullMode) > RENDERER_CULL_FRONT ||
-		static_cast<uint32_t>(createInfo.eBlendMode) > RENDERER_BLEND_ADDITIVE ||
+		static_cast<uint32_t>(createInfo.eBlendMode) > RENDERER_BLEND_SUBTRACTIVE_COLOR ||
 		static_cast<uint32_t>(createInfo.eDepthCompare) > RENDERER_DEPTH_ALWAYS ||
 		createInfo.bStencilTest > 1 || createInfo.ulStencilReadMask > 0xff || createInfo.ulStencilWriteMask > 0xff ||
 		createInfo.ulStencilReference > 0xff ||
@@ -417,10 +417,47 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 	if (!createInfo.bDepthOnly && createInfo.eBlendMode != RENDERER_BLEND_OPAQUE)
 	{
 		blend.BlendEnable = TRUE;
-		blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
-		blend.DestBlend = createInfo.eBlendMode == RENDERER_BLEND_ALPHA ? D3D12_BLEND_INV_SRC_ALPHA : D3D12_BLEND_ONE;
-		blend.SrcBlendAlpha = D3D12_BLEND_ONE;
-		blend.DestBlendAlpha = createInfo.eBlendMode == RENDERER_BLEND_ALPHA ? D3D12_BLEND_INV_SRC_ALPHA : D3D12_BLEND_ONE;
+		switch (createInfo.eBlendMode)
+		{
+		case RENDERER_BLEND_ALPHA:
+			blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+			blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+			blend.SrcBlendAlpha = D3D12_BLEND_ONE;
+			blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+			break;
+		case RENDERER_BLEND_ADDITIVE:
+			blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+			blend.DestBlend = D3D12_BLEND_ONE;
+			blend.SrcBlendAlpha = D3D12_BLEND_ONE;
+			blend.DestBlendAlpha = D3D12_BLEND_ONE;
+			break;
+		case RENDERER_BLEND_SUBTRACTIVE_ALPHA:
+			blend.SrcBlend = D3D12_BLEND_ZERO;
+			blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+			blend.SrcBlendAlpha = D3D12_BLEND_ZERO;
+			blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+			break;
+		case RENDERER_BLEND_COLOR:
+			blend.SrcBlend = D3D12_BLEND_SRC_COLOR;
+			blend.DestBlend = D3D12_BLEND_INV_SRC_COLOR;
+			blend.SrcBlendAlpha = D3D12_BLEND_SRC_COLOR;
+			blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_COLOR;
+			break;
+		case RENDERER_BLEND_ADDITIVE_COLOR:
+			blend.SrcBlend = D3D12_BLEND_SRC_COLOR;
+			blend.DestBlend = D3D12_BLEND_ONE;
+			blend.SrcBlendAlpha = D3D12_BLEND_SRC_COLOR;
+			blend.DestBlendAlpha = D3D12_BLEND_ONE;
+			break;
+		case RENDERER_BLEND_SUBTRACTIVE_COLOR:
+			blend.SrcBlend = D3D12_BLEND_ZERO;
+			blend.DestBlend = D3D12_BLEND_INV_SRC_COLOR;
+			blend.SrcBlendAlpha = D3D12_BLEND_ZERO;
+			blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_COLOR;
+			break;
+		default:
+			return false;
+		}
 	}
 	pipelineDesc.SampleMask = UINT_MAX;
 	pipelineDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;

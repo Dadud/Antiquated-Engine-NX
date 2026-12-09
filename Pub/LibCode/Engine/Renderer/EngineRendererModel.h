@@ -154,8 +154,8 @@ public:
 		ModelMaterialData* pMaterial, uint32_t ulMaterialId, void* pDrawContext) = 0;
 };
 
-// Basic provider. It supports diffuse/normal/specular/relief textures and color, ambient+directional lighting, alpha/additive blending,
-// double-sided materials, opaque or alpha-tested shadow casters, and optional depth-map receiver shading. Legacy blend/effect modes outside that set are skipped/rejected.
+// Basic provider. It supports diffuse/normal/specular/relief textures and color, ambient+directional lighting, every legacy non-glass blend mode,
+// double-sided materials, opaque or alpha-tested shadow casters, and optional depth-map receiver shading. Legacy effect modes outside that set are skipped/rejected.
 class EngineRendererBasicMaterialProvider : public EngineRendererMaterialProvider
 {
 public:
@@ -177,7 +177,7 @@ private:
 	RendererBufferHandle m_xConstantsBuffer;
 	RendererTextureHandle m_xWhiteTexture;
 	RendererTextureHandle m_xFlatNormalTexture;
-	RendererPipelineHandle m_axPipelines[8];
+	RendererPipelineHandle m_axPipelines[16];
 };
 
 // Opt-in static/keyframe mesh submission. The provider owns shader, texture, blend, and uniform mapping.

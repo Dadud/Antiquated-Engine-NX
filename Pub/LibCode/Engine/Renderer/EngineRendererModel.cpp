@@ -485,7 +485,7 @@ bool EngineRendererBasicMaterialProvider::Initialise(IRendererBackend* pRenderer
 	}
 	RendererVertexAttribute attributes[5] = {};
 	EngineRendererMesh::GetVertexAttributes(attributes, 5);
-	for (uint32_t blend = 0; blend < 3; ++blend)
+	for (uint32_t blend = 0; blend < 7; ++blend)
 	{
 		for (uint32_t cull = 0; cull < 2; ++cull)
 		{
@@ -500,8 +500,7 @@ bool EngineRendererBasicMaterialProvider::Initialise(IRendererBackend* pRenderer
 			pipelineInfo.eTopology = RENDERER_TOPOLOGY_TRIANGLE_LIST;
 			pipelineInfo.ulDepthFlags = RENDERER_DEPTH_TEST | (blend == 0 ? RENDERER_DEPTH_WRITE : 0);
 			pipelineInfo.eCullMode = cull == 0 ? RENDERER_CULL_BACK : RENDERER_CULL_NONE;
-			pipelineInfo.eBlendMode = blend == 0 ? RENDERER_BLEND_OPAQUE :
-				(blend == 1 ? RENDERER_BLEND_ALPHA : RENDERER_BLEND_ADDITIVE);
+			pipelineInfo.eBlendMode = static_cast<RendererBlendMode>(blend);
 			if (!m_pRenderer->CreateGraphicsPipeline(pipelineInfo, &m_axPipelines[blend * 2 + cull]))
 			{
 				Shutdown();
@@ -523,7 +522,7 @@ bool EngineRendererBasicMaterialProvider::Initialise(IRendererBackend* pRenderer
 		pipelineInfo.ulDepthFlags = RENDERER_DEPTH_TEST | RENDERER_DEPTH_WRITE;
 		pipelineInfo.bDepthOnly = 1;
 		pipelineInfo.eCullMode = cull == 0 ? RENDERER_CULL_BACK : RENDERER_CULL_NONE;
-		if (!m_pRenderer->CreateGraphicsPipeline(pipelineInfo, &m_axPipelines[6 + cull]))
+		if (!m_pRenderer->CreateGraphicsPipeline(pipelineInfo, &m_axPipelines[14 + cull]))
 		{
 			Shutdown();
 			return false;
@@ -536,7 +535,7 @@ void EngineRendererBasicMaterialProvider::Shutdown()
 {
 	if (m_pRenderer != NULL)
 	{
-		for (uint32_t i = 0; i < 8; ++i)
+		for (uint32_t i = 0; i < 16; ++i)
 		{
 			if (m_axPipelines[i].ulGeneration != 0) m_pRenderer->DestroyGraphicsPipeline(m_axPipelines[i]);
 			std::memset(&m_axPipelines[i], 0, sizeof(m_axPipelines[i]));
@@ -563,13 +562,14 @@ bool EngineRendererBasicMaterialProvider::ResolvePipeline(MODEL_RENDER_DATA* pMo
 	if (bShadowPass)
 	{
 		if (pMaterial->IsActiveGlass() || (pMaterial->GetBlendType() != ModelMaterialData::NONE &&
-			pMaterial->GetBlendType() != ModelMaterialData::ALPHABLEND))
+			pMaterial->GetBlendType() != ModelMaterialData::ALPHABLEND &&
+			pMaterial->GetBlendType() != ModelMaterialData::ALPHABLEND_NOCUTOFF))
 		{
 			*pbSkip = true;
 			return true;
 		}
 		const uint32_t cull = pMaterial->IsDoubledSided() ? 1 : 0;
-		*pPipeline = m_axPipelines[6 + cull];
+		*pPipeline = m_axPipelines[14 + cull];
 		return pPipeline->ulGeneration != 0;
 	}
 	uint32_t blend = 0;
@@ -584,6 +584,18 @@ bool EngineRendererBasicMaterialProvider::ResolvePipeline(MODEL_RENDER_DATA* pMo
 		break;
 	case ModelMaterialData::ADDITIVE_ALPHA:
 		blend = 2;
+		break;
+	case ModelMaterialData::SUBTRACTIVE_ALPHA:
+		blend = 3;
+		break;
+	case ModelMaterialData::COLOURBLEND:
+		blend = 4;
+		break;
+	case ModelMaterialData::ADDITIVE_COLOUR:
+		blend = 5;
+		break;
+	case ModelMaterialData::SUBTRACTIVE_COLOUR:
+		blend = 6;
 		break;
 	default:
 		return false;
@@ -603,10 +615,16 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 	const EngineRendererBasicMaterialDrawContext* pContext =
 		static_cast<const EngineRendererBasicMaterialDrawContext*>(pDrawContext);
 	EngineRendererBasicMaterialConstants constants = {};
+	float fAlphaCutoff = pContext->fAlphaCutoff;
+	if (pMaterial->GetBlendType() == ModelMaterialData::ALPHABLEND_NOCUTOFF) fAlphaCutoff = 1.0f / 255.0f;
+	if (pContext->bShadowPass)
+	{
+		fAlphaCutoff = pMaterial->GetBlendType() == ModelMaterialData::NONE ? -1.0f :
+			(pMaterial->GetBlendType() == ModelMaterialData::ALPHABLEND_NOCUTOFF ? 1.0f / 255.0f : 0.5f);
+	}
 	if (!EngineRendererBuildBasicMaterialConstants(pMaterial, pContext->pWorld, pContext->pNormalTransform,
 		pContext->pView, pContext->pProjection, pContext->pLightViewProjection, pContext->pfAmbient, pContext->pfLightDirection,
-		pContext->pfLightColor, pContext->bShadowPass && pMaterial->GetBlendType() == ModelMaterialData::NONE ? -1.0f :
-		(pContext->bShadowPass ? 0.5f : pContext->fAlphaCutoff), &constants)) return false;
+		pContext->pfLightColor, fAlphaCutoff, &constants)) return false;
 	if (!pContext->bShadowPass)
 	{
 		for (int channel = 0; channel < 3; ++channel) constants.emissive[channel] += pContext->afEmissiveBoost[channel];
