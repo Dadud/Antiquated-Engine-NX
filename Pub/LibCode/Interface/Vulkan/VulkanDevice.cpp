@@ -681,13 +681,13 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	pHandle->ulGeneration = 0;
 	pHandle->eBackend = RENDERER_BACKEND_NONE;
 	if (m_device == VK_NULL_HANDLE || createInfo.pVertexShader == NULL || createInfo.ullVertexShaderSizeBytes == 0 ||
-		(!createInfo.bDepthOnly && (createInfo.pPixelShader == NULL || createInfo.ullPixelShaderSizeBytes == 0)) ||
-		(createInfo.bDepthOnly && (createInfo.pPixelShader != NULL || createInfo.ullPixelShaderSizeBytes != 0)) ||
+		(!createInfo.bDepthOnly && createInfo.pPixelShader == NULL) ||
+		((createInfo.pPixelShader == NULL) != (createInfo.ullPixelShaderSizeBytes == 0)) ||
 		createInfo.bDepthOnly > 1 ||
 		createInfo.ullVertexShaderSizeBytes > std::numeric_limits<size_t>::max() ||
-		(!createInfo.bDepthOnly && createInfo.ullPixelShaderSizeBytes > std::numeric_limits<size_t>::max()) ||
+		(createInfo.pPixelShader != NULL && createInfo.ullPixelShaderSizeBytes > std::numeric_limits<size_t>::max()) ||
 		(createInfo.ullVertexShaderSizeBytes & 3) != 0 ||
-		(!createInfo.bDepthOnly && (createInfo.ullPixelShaderSizeBytes & 3) != 0) ||
+		(createInfo.pPixelShader != NULL && (createInfo.ullPixelShaderSizeBytes & 3) != 0) ||
 		createInfo.ulVertexStrideBytes == 0 || createInfo.pVertexAttributes == NULL || createInfo.ulVertexAttributeCount == 0 ||
 		createInfo.ulPushConstantSizeBytes > 128 || (createInfo.ulPushConstantSizeBytes & 3) != 0 ||
 		static_cast<uint32_t>(createInfo.eCullMode) > RENDERER_CULL_FRONT ||
@@ -745,7 +745,7 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	pixelModuleInfo.codeSize = static_cast<size_t>(createInfo.ullPixelShaderSizeBytes);
 	pixelModuleInfo.pCode = static_cast<const uint32_t*>(createInfo.pPixelShader);
 	VkShaderModule pixelModule = VK_NULL_HANDLE;
-	if (!createInfo.bDepthOnly && vkCreateShaderModule(m_device, &pixelModuleInfo, NULL, &pixelModule) != VK_SUCCESS)
+	if (createInfo.pPixelShader != NULL && vkCreateShaderModule(m_device, &pixelModuleInfo, NULL, &pixelModule) != VK_SUCCESS)
 	{
 		vkDestroyShaderModule(m_device, vertexModule, NULL);
 		return false;
@@ -756,7 +756,7 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
 	stages[0].module = vertexModule;
 	stages[0].pName = "main";
-	if (!createInfo.bDepthOnly)
+	if (pixelModule != VK_NULL_HANDLE)
 	{
 		stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
 		stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -920,7 +920,7 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	{
 		VkGraphicsPipelineCreateInfo pipelineInfo = {};
 		pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-		pipelineInfo.stageCount = createInfo.bDepthOnly ? 1 : 2;
+		pipelineInfo.stageCount = pixelModule != VK_NULL_HANDLE ? 2 : 1;
 		pipelineInfo.pStages = stages;
 		pipelineInfo.pVertexInputState = &vertexInput;
 		pipelineInfo.pInputAssemblyState = &inputAssembly;

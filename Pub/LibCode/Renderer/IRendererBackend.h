@@ -161,6 +161,7 @@ struct RendererGraphicsPipelineCreateInfo
 	uint32_t ulVertexStrideBytes;
 	RendererPrimitiveTopology eTopology;
 	uint32_t ulDepthFlags;
+	// Depth-only pipelines may include a pixel shader with no color outputs (for example, alpha-tested shadows).
 	uint32_t bDepthOnly;
 	uint32_t ulPushConstantSizeBytes;
 	RendererCullMode eCullMode;
@@ -287,7 +288,7 @@ public:
 	// RGBA8 texture slot N maps to tN/sN on DX12 and set 0/binding N on Vulkan.
 	// One uniform buffer (up to 64 KiB) maps to b1 on DX12 or set 0/binding 7 on Vulkan. Sampling supports
 	// point/linear filtering and wrap/clamp addressing per slot; textures may have an opt-in mip chain. Push constants map to b0 or a Vulkan
-	// push-constant range. Pipelines use one color target and the backend depth target by default. Depth-only pipelines omit the pixel shader.
+	// push-constant range. Pipelines use one color target and the backend depth target by default. Depth-only pipelines may omit the pixel shader or use one that writes no color.
 	virtual bool CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo& createInfo, RendererPipelineHandle* pHandle) = 0;
 	virtual void DestroyGraphicsPipeline(RendererPipelineHandle handle) = 0;
 	virtual bool SetGraphicsPipeline(RendererPipelineHandle handle) = 0;

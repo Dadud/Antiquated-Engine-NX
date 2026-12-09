@@ -204,21 +204,27 @@ int main(int argc, char** argv)
 	char vertex2DShaderPath[1024];
 	char pixel2DShaderPath[1024];
 	char engineModelVertexShaderPath[1024];
+	char engineModelShadowVertexShaderPath[1024];
 	char engineModelPixelShaderPath[1024];
+	char engineModelShadowPixelShaderPath[1024];
 	std::snprintf(vertexShaderPath, sizeof(vertexShaderPath), "%s/%s_VS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
 	std::snprintf(pixelShaderPath, sizeof(pixelShaderPath), "%s/%s_PS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
 	std::snprintf(shadowPixelShaderPath, sizeof(shadowPixelShaderPath), "%s/%s_SHADOW_PS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
 	std::snprintf(vertex2DShaderPath, sizeof(vertex2DShaderPath), "%s/%s_2D_VS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
 	std::snprintf(pixel2DShaderPath, sizeof(pixel2DShaderPath), "%s/%s_2D_PS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
 	std::snprintf(engineModelVertexShaderPath, sizeof(engineModelVertexShaderPath), "%s/%s_ENGINE_MODEL_BASIC_VS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
+	std::snprintf(engineModelShadowVertexShaderPath, sizeof(engineModelShadowVertexShaderPath), "%s/%s_ENGINE_MODEL_BASIC_SHADOW_VS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
 	std::snprintf(engineModelPixelShaderPath, sizeof(engineModelPixelShaderPath), "%s/%s_ENGINE_MODEL_BASIC_PS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
+	std::snprintf(engineModelShadowPixelShaderPath, sizeof(engineModelShadowPixelShaderPath), "%s/%s_ENGINE_MODEL_BASIC_SHADOW_PS.bin", RENDERER_SAMPLE_SHADER_DIR, shaderBackend);
 	std::vector<unsigned char> vertexShader;
 	std::vector<unsigned char> pixelShader;
 	std::vector<unsigned char> shadowPixelShader;
 	std::vector<unsigned char> vertex2DShader;
 	std::vector<unsigned char> pixel2DShader;
 	std::vector<unsigned char> engineModelVertexShader;
+	std::vector<unsigned char> engineModelShadowVertexShader;
 	std::vector<unsigned char> engineModelPixelShader;
+	std::vector<unsigned char> engineModelShadowPixelShader;
 	const SampleVertex vertices[] = {
 		{ { 0.0f, 0.65f, 0.6f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.5f, 0.0f } },
 		{ { 0.65f, -0.55f, 0.6f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f } },
@@ -234,7 +240,7 @@ int main(int argc, char** argv)
 		{ { 0.15f, -0.5f, 0.1f }, { 0.0f, 0.0f, -1.0f }, 0xffffffff, { 0.0f, 1.0f }, { 1.0f, 0.0f, 0.0f } },
 	};
 	const unsigned char pixels[RENDERER_TEXTURE_SLOT_COUNT][16] = {
-		{ 255, 80, 60, 255,  60, 220, 100, 255, 60, 100, 255, 255, 255, 220, 60, 255 },
+		{ 255, 80, 60, 255,  60, 220, 100, 0, 60, 100, 255, 255, 255, 220, 60, 255 },
 		{ 180, 190, 210, 255, 220, 210, 180, 255, 150, 170, 190, 255, 230, 220, 200, 255 },
 		{ 255, 255, 255, 255, 80, 80, 80, 255, 160, 160, 160, 255, 220, 220, 220, 255 },
 		{ 30, 20, 10, 255, 20, 10, 30, 255, 10, 30, 20, 255, 40, 25, 10, 255 },
@@ -284,10 +290,13 @@ int main(int argc, char** argv)
 	RendererPipelineHandle shadowPipeline = {};
 	RendererPipelineHandle linearDepthPipeline = {};
 	RendererPipelineHandle engineModelPipeline = {};
+	RendererPipelineHandle engineModelShadowPipeline = {};
 	bool resourcesReady = LoadFile(vertexShaderPath, &vertexShader) && LoadFile(pixelShaderPath, &pixelShader) &&
 		LoadFile(shadowPixelShaderPath, &shadowPixelShader) && LoadFile(vertex2DShaderPath, &vertex2DShader) &&
 		LoadFile(pixel2DShaderPath, &pixel2DShader) && LoadFile(engineModelVertexShaderPath, &engineModelVertexShader) &&
-		LoadFile(engineModelPixelShaderPath, &engineModelPixelShader);
+		LoadFile(engineModelShadowVertexShaderPath, &engineModelShadowVertexShader) &&
+		LoadFile(engineModelPixelShaderPath, &engineModelPixelShader) &&
+		LoadFile(engineModelShadowPixelShaderPath, &engineModelShadowPixelShader);
 	Renderer2DBatch uiBatch;
 	RendererBufferCreateInfo bufferInfo = {};
 	bufferInfo.ullSizeBytes = sizeof(vertices);
@@ -328,7 +337,7 @@ int main(int argc, char** argv)
 	engineModelConstants.ambient[0] = engineModelConstants.ambient[1] = engineModelConstants.ambient[2] = 0.25f;
 	engineModelConstants.lightDirection[2] = 1.0f;
 	engineModelConstants.lightColor[0] = engineModelConstants.lightColor[1] = engineModelConstants.lightColor[2] = 0.75f;
-	engineModelConstants.alphaCutoff = 0.0f;
+	engineModelConstants.alphaCutoff = 0.5f;
 	bufferInfo.ullSizeBytes = sizeof(engineModelConstants);
 	bufferInfo.ullInitialDataSizeBytes = sizeof(engineModelConstants);
 	bufferInfo.pInitialData = &engineModelConstants;
@@ -401,6 +410,13 @@ int main(int argc, char** argv)
 	engineModelPipelineInfo.ulDepthFlags = RENDERER_DEPTH_TEST | RENDERER_DEPTH_WRITE;
 	engineModelPipelineInfo.eCullMode = RENDERER_CULL_NONE;
 	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(engineModelPipelineInfo, &engineModelPipeline);
+	RendererGraphicsPipelineCreateInfo engineModelShadowPipelineInfo = engineModelPipelineInfo;
+	engineModelShadowPipelineInfo.pVertexShader = engineModelShadowVertexShader.data();
+	engineModelShadowPipelineInfo.ullVertexShaderSizeBytes = engineModelShadowVertexShader.size();
+	engineModelShadowPipelineInfo.pPixelShader = engineModelShadowPixelShader.data();
+	engineModelShadowPipelineInfo.ullPixelShaderSizeBytes = engineModelShadowPixelShader.size();
+	engineModelShadowPipelineInfo.bDepthOnly = 1;
+	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(engineModelShadowPipelineInfo, &engineModelShadowPipeline);
 	RendererGraphicsPipelineCreateInfo alphaPipelineInfo = pipelineInfo;
 	alphaPipelineInfo.eBlendMode = RENDERER_BLEND_ALPHA;
 	alphaPipelineInfo.ulDepthFlags = RENDERER_DEPTH_TEST;
@@ -452,6 +468,7 @@ int main(int argc, char** argv)
 		renderer->DestroyGraphicsPipeline(shadowPipeline);
 		renderer->DestroyGraphicsPipeline(linearDepthPipeline);
 		renderer->DestroyGraphicsPipeline(engineModelPipeline);
+		renderer->DestroyGraphicsPipeline(engineModelShadowPipeline);
 		renderer->DestroyTexture(renderTarget);
 		renderer->DestroyTexture(linearDepthTarget);
 		renderer->DestroyTexture(fontAtlasTexture);
@@ -530,6 +547,9 @@ int main(int argc, char** argv)
 				!renderer->SetUniformBuffer(uniformBuffer) ||
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
+				!BindEngineModelSampleDrawResources(renderer, engineModelShadowPipeline, engineModelVertexBuffer,
+					indexBuffer, engineModelUniformBuffer, textures[0]) ||
+				!renderer->DrawIndexed(3, 0, 0) ||
 				(hasR32FloatTarget && (!renderer->SetRenderTarget(linearDepthTarget, 1.0f, 1.0f, 1.0f, 1.0f) ||
 					!renderer->SetGraphicsPipeline(linearDepthPipeline) ||
 					!renderer->SetViewport(targetViewport) ||
@@ -608,6 +628,7 @@ int main(int argc, char** argv)
 	renderer->DestroyGraphicsPipeline(shadowPipeline);
 	renderer->DestroyGraphicsPipeline(linearDepthPipeline);
 	renderer->DestroyGraphicsPipeline(engineModelPipeline);
+	renderer->DestroyGraphicsPipeline(engineModelShadowPipeline);
 	renderer->DestroyTexture(renderTarget);
 	renderer->DestroyTexture(linearDepthTarget);
 	renderer->DestroyTexture(fontAtlasTexture);

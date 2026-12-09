@@ -117,13 +117,14 @@ EngineRendererBasicMaterialProvider::~EngineRendererBasicMaterialProvider()
 
 bool EngineRendererBasicMaterialProvider::Initialise(IRendererBackend* pRenderer, const void* pVertexShader,
 	uint64_t ullVertexShaderSizeBytes, const void* pShadowVertexShader, uint64_t ullShadowVertexShaderSizeBytes,
+	const void* pShadowPixelShader, uint64_t ullShadowPixelShaderSizeBytes,
 	const void* pPixelShader, uint64_t ullPixelShaderSizeBytes,
 	EngineRendererTextureResolver* pTextureResolver)
 {
 	Shutdown();
 	if (pRenderer == NULL || pVertexShader == NULL || ullVertexShaderSizeBytes == 0 || pPixelShader == NULL ||
 		ullPixelShaderSizeBytes == 0 || pShadowVertexShader == NULL || ullShadowVertexShaderSizeBytes == 0 ||
-		pTextureResolver == NULL) return false;
+		pShadowPixelShader == NULL || ullShadowPixelShaderSizeBytes == 0 || pTextureResolver == NULL) return false;
 	m_pRenderer = pRenderer;
 	m_pTextureResolver = pTextureResolver;
 	const unsigned char whitePixel[4] = { 255, 255, 255, 255 };
@@ -176,6 +177,8 @@ bool EngineRendererBasicMaterialProvider::Initialise(IRendererBackend* pRenderer
 		RendererGraphicsPipelineCreateInfo pipelineInfo = {};
 		pipelineInfo.pVertexShader = pShadowVertexShader;
 		pipelineInfo.ullVertexShaderSizeBytes = ullShadowVertexShaderSizeBytes;
+		pipelineInfo.pPixelShader = pShadowPixelShader;
+		pipelineInfo.ullPixelShaderSizeBytes = ullShadowPixelShaderSizeBytes;
 		pipelineInfo.pVertexAttributes = attributes;
 		pipelineInfo.ulVertexAttributeCount = 5;
 		pipelineInfo.ulVertexStrideBytes = EngineRendererMesh::GetVertexStrideBytes();
@@ -220,7 +223,8 @@ bool EngineRendererBasicMaterialProvider::ResolvePipeline(MODEL_RENDER_DATA* pMo
 	if (pMaterial == NULL) return false;
 	if (bShadowPass)
 	{
-		if (pMaterial->IsActiveGlass() || pMaterial->GetBlendType() != ModelMaterialData::NONE)
+		if (pMaterial->IsActiveGlass() || (pMaterial->GetBlendType() != ModelMaterialData::NONE &&
+			pMaterial->GetBlendType() != ModelMaterialData::ALPHABLEND))
 		{
 			*pbSkip = true;
 			return true;
@@ -262,10 +266,10 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 	EngineRendererBasicMaterialConstants constants = {};
 	if (!EngineRendererBuildBasicMaterialConstants(pMaterial, pContext->pWorld, pContext->pNormalTransform,
 		pContext->pView, pContext->pProjection, pContext->pLightViewProjection, pContext->pfAmbient, pContext->pfLightDirection,
-		pContext->pfLightColor, pContext->fAlphaCutoff, &constants)) return false;
+		pContext->pfLightColor, pContext->bShadowPass && pMaterial->GetBlendType() == ModelMaterialData::NONE ? -1.0f :
+		(pContext->bShadowPass ? 0.5f : pContext->fAlphaCutoff), &constants)) return false;
 	if (!m_pRenderer->UpdateBuffer(m_xConstantsBuffer, 0, &constants, sizeof(constants)) ||
 		!m_pRenderer->SetUniformBuffer(m_xConstantsBuffer)) return false;
-	if (pContext->bShadowPass) return true;
 	RendererTextureHandle texture = m_xWhiteTexture;
 	const TEXTURE_HANDLE engineTexture = pMaterial->GetTexture(DIFFUSEMAP);
 	if (engineTexture != NOTFOUND && !m_pTextureResolver->ResolveTexture(engineTexture, &texture)) return false;

@@ -289,11 +289,11 @@ bool DX12Device::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateInfo
 	pHandle->ulGeneration = 0;
 	pHandle->eBackend = RENDERER_BACKEND_NONE;
 	if (!m_device || createInfo.pVertexShader == NULL || createInfo.ullVertexShaderSizeBytes == 0 ||
-		(!createInfo.bDepthOnly && (createInfo.pPixelShader == NULL || createInfo.ullPixelShaderSizeBytes == 0)) ||
-		(createInfo.bDepthOnly && (createInfo.pPixelShader != NULL || createInfo.ullPixelShaderSizeBytes != 0)) ||
+		(!createInfo.bDepthOnly && createInfo.pPixelShader == NULL) ||
+		((createInfo.pPixelShader == NULL) != (createInfo.ullPixelShaderSizeBytes == 0)) ||
 		createInfo.bDepthOnly > 1 ||
 		createInfo.ullVertexShaderSizeBytes > std::numeric_limits<SIZE_T>::max() ||
-		(!createInfo.bDepthOnly && createInfo.ullPixelShaderSizeBytes > std::numeric_limits<SIZE_T>::max()) ||
+		(createInfo.pPixelShader != NULL && createInfo.ullPixelShaderSizeBytes > std::numeric_limits<SIZE_T>::max()) ||
 		createInfo.ulVertexStrideBytes == 0 || createInfo.pVertexAttributes == NULL || createInfo.ulVertexAttributeCount == 0 ||
 		createInfo.ulPushConstantSizeBytes > 128 || (createInfo.ulPushConstantSizeBytes & 3) != 0 ||
 		static_cast<uint32_t>(createInfo.eCullMode) > RENDERER_CULL_FRONT ||

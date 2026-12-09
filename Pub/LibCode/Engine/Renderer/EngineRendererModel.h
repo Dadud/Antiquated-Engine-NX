@@ -95,7 +95,7 @@ public:
 };
 
 // Basic provider. It supports diffuse texture/color, ambient+directional lighting, alpha/additive blending,
-// double-sided materials, and opaque shadow casters. Legacy blend/effect modes outside that set are skipped/rejected.
+// double-sided materials, and opaque or alpha-tested shadow casters. Legacy blend/effect modes outside that set are skipped/rejected.
 class EngineRendererBasicMaterialProvider : public EngineRendererMaterialProvider
 {
 public:
@@ -103,6 +103,7 @@ public:
 	~EngineRendererBasicMaterialProvider();
 	bool Initialise(IRendererBackend* pRenderer, const void* pVertexShader, uint64_t ullVertexShaderSizeBytes,
 		const void* pShadowVertexShader, uint64_t ullShadowVertexShaderSizeBytes,
+		const void* pShadowPixelShader, uint64_t ullShadowPixelShaderSizeBytes,
 		const void* pPixelShader, uint64_t ullPixelShaderSizeBytes, EngineRendererTextureResolver* pTextureResolver);
 	void Shutdown();
 	bool ResolvePipeline(MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterial,

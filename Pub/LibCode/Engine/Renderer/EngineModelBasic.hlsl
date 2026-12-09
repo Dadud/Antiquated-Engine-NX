@@ -66,6 +66,8 @@ EngineModelVertexOutput VSMain(EngineModelVertexInput input)
 struct EngineModelShadowVertexOutput
 {
 	float4 position : SV_Position;
+	float4 color : COLOR0;
+	float2 uv : TEXCOORD0;
 };
 
 EngineModelShadowVertexOutput ShadowVS(EngineModelVertexInput input)
@@ -78,7 +80,15 @@ EngineModelShadowVertexOutput ShadowVS(EngineModelVertexInput input)
 	float4 worldPosition = mul(float4(input.position, 1.0), modelConstants.world);
 	output.position = mul(worldPosition, modelConstants.lightViewProjection);
 #endif
+	output.color = input.color * modelConstants.diffuse;
+	output.uv = input.uv;
 	return output;
+}
+
+void ShadowPS(EngineModelShadowVertexOutput input)
+{
+	float alpha = diffuseTexture.Sample(diffuseSampler, input.uv).a * input.color.a;
+	clip(alpha - modelConstants.alphaCutoff);
 }
 
 float4 PSMain(EngineModelVertexOutput input) : SV_Target0
