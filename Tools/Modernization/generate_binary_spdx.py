@@ -7,6 +7,7 @@ import datetime as dt
 import hashlib
 import json
 import re
+import subprocess
 from pathlib import Path
 
 
@@ -14,12 +15,29 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_INPUT = REPO_ROOT / "docs" / "modernization" / "THIRD_PARTY_BINARY_HASHES.csv"
 DEFAULT_OUTPUT = REPO_ROOT / "docs" / "modernization" / "THIRD_PARTY_BINARY_SPDX_DRAFT.json"
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+BINARY_SUFFIXES = {".lib", ".dll", ".so", ".dylib", ".a"}
+
+
+def tracked_binary_paths() -> set[str]:
+    result = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "ls-files", "-z"],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    tracked_paths = result.stdout.decode("utf-8").split("\0")
+    return {
+        path.replace("\\", "/")
+        for path in tracked_paths
+        if path and Path(path).suffix.lower() in BINARY_SUFFIXES
+    }
 
 
 def build_document(input_path: Path) -> dict:
     raw_manifest = input_path.read_bytes()
     manifest_hash = hashlib.sha256(raw_manifest).hexdigest()
     files = []
+    manifest_paths = set()
     with input_path.open(newline="", encoding="utf-8-sig") as stream:
         reader = csv.DictReader(stream)
         expected = {"path", "size_bytes", "sha256"}
@@ -66,6 +84,18 @@ def build_document(input_path: Path) -> dict:
                     "copyrightText": "NOASSERTION",
                 }
             )
+        manifest_paths = seen_paths
+
+    tracked_paths = tracked_binary_paths()
+    if manifest_paths != tracked_paths:
+        missing = sorted(tracked_paths - manifest_paths)
+        stale = sorted(manifest_paths - tracked_paths)
+        details = []
+        if missing:
+            details.append(f"unlisted tracked binaries: {', '.join(missing)}")
+        if stale:
+            details.append(f"manifest paths not tracked by git: {', '.join(stale)}")
+        raise ValueError("Binary manifest coverage mismatch: " + "; ".join(details))
 
     if not files:
         raise ValueError("The binary hash manifest is empty")
@@ -100,7 +130,7 @@ def main() -> int:
     document = build_document(args.input.resolve())
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(document, indent=2, sort_keys=False) + "\n", encoding="utf-8")
-    print(f"Wrote {len(document['files'])} tracked binary file entries to {args.output}")
+    print(f"Wrote {len(document['files'])} tracked binary file entries to {args.output}; manifest coverage matches git")
     return 0
 
 
