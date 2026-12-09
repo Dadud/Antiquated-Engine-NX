@@ -22,7 +22,8 @@ struct EngineRendererBasicMaterialConstants
 	float specular[4];
 	float alphaCutoff;
 	float specularPower;
-	float padding[2];
+	float reliefDepth;
+	float reliefEnabled;
 };
 
 // Packs caller-owned transforms/lighting and material data into the EngineModelBasic.hlsl uniform block.
@@ -84,6 +85,10 @@ struct EngineRendererBasicMaterialDrawContext
 	const float* pfLightColor;
 	float fAlphaCutoff;
 	bool bShadowPass;
+	// Relief mapping is opt-in so the caller can preserve the Engine's global relief toggle.
+	bool bEnableRelief;
+	// Multiplies ModelMaterialData::GetReliefDepth(); use 1.0 for the stored depth.
+	float fReliefDepthScale;
 };
 
 class EngineRendererMaterialProvider
@@ -96,7 +101,7 @@ public:
 		ModelMaterialData* pMaterial, uint32_t ulMaterialId, void* pDrawContext) = 0;
 };
 
-// Basic provider. It supports diffuse/normal/specular textures and color, ambient+directional lighting, alpha/additive blending,
+// Basic provider. It supports diffuse/normal/specular/relief textures and color, ambient+directional lighting, alpha/additive blending,
 // double-sided materials, and opaque or alpha-tested shadow casters. Legacy blend/effect modes outside that set are skipped/rejected.
 class EngineRendererBasicMaterialProvider : public EngineRendererMaterialProvider
 {

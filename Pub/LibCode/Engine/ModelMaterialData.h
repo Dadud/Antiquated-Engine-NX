@@ -135,6 +135,7 @@ public:
 	// A height map for parallax and surface lighting (ATMFormat.md, chunk 0x1F; EngineSetModelRelief)
 	void			LoadReliefFromMem( byte* pbMem, int nMemSize, float fDepth, int nTextureWidth, int nTextureHeight );
 	bool			HasRelief( void ) { return( m_hReliefTexture != NOTFOUND ); }
+	TEXTURE_HANDLE	GetReliefTextureHandle( void ) { return( m_hReliefTexture ); }
 	float			GetReliefDepth( void ) { return( m_fReliefDepth ); }
 	int				GetReliefTextureWidth( void ) { return( m_nReliefTextureWidth ); }
 	int				GetReliefTextureHeight( void ) { return( m_nReliefTextureHeight ); }

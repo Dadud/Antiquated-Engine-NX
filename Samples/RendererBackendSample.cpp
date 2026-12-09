@@ -44,7 +44,8 @@ struct SampleEngineBasicConstants
 	float specular[4];
 	float alphaCutoff;
 	float specularPower;
-	float padding[2];
+	float reliefDepth;
+	float reliefEnabled;
 };
 
 static_assert(sizeof(SampleEngineBasicConstants) == 416, "EngineModelBasic.hlsl constant layout changed");
@@ -341,6 +342,8 @@ int main(int argc, char** argv)
 	engineModelConstants.lightColor[0] = engineModelConstants.lightColor[1] = engineModelConstants.lightColor[2] = 0.75f;
 	engineModelConstants.specular[0] = engineModelConstants.specular[1] = engineModelConstants.specular[2] = 0.25f;
 	engineModelConstants.specularPower = 16.0f;
+	engineModelConstants.reliefDepth = 0.03f;
+	engineModelConstants.reliefEnabled = 1.0f;
 	engineModelConstants.alphaCutoff = 0.5f;
 	bufferInfo.ullSizeBytes = sizeof(engineModelConstants);
 	bufferInfo.ullInitialDataSizeBytes = sizeof(engineModelConstants);

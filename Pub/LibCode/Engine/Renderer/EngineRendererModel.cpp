@@ -284,6 +284,12 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 		pContext->pView, pContext->pProjection, pContext->pLightViewProjection, pContext->pfAmbient, pContext->pfLightDirection,
 		pContext->pfLightColor, pContext->bShadowPass && pMaterial->GetBlendType() == ModelMaterialData::NONE ? -1.0f :
 		(pContext->bShadowPass ? 0.5f : pContext->fAlphaCutoff), &constants)) return false;
+	const bool reliefEnabled = !pContext->bShadowPass && pContext->bEnableRelief && pMaterial->HasRelief();
+	if (reliefEnabled)
+	{
+		constants.reliefDepth = pMaterial->GetReliefDepth() * pContext->fReliefDepthScale;
+		constants.reliefEnabled = 1.0f;
+	}
 	if (!m_pRenderer->UpdateBuffer(m_xConstantsBuffer, 0, &constants, sizeof(constants)) ||
 		!m_pRenderer->SetUniformBuffer(m_xConstantsBuffer)) return false;
 	RendererTextureHandle textures[RENDERER_TEXTURE_SLOT_COUNT];
@@ -295,6 +301,11 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 	{
 		const TEXTURE_HANDLE engineTexture = pMaterial->GetTexture(materialSlots[i]);
 		if (engineTexture != NOTFOUND && !m_pTextureResolver->ResolveTexture(engineTexture, &textures[engineSlots[i]])) return false;
+	}
+	if (reliefEnabled)
+	{
+		const TEXTURE_HANDLE reliefTexture = pMaterial->GetReliefTextureHandle();
+		if (reliefTexture != NOTFOUND && !m_pTextureResolver->ResolveTexture(reliefTexture, &textures[6])) return false;
 	}
 	for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot)
 		if (!m_pRenderer->SetTexture(textures[slot], slot, RENDERER_TEXTURE_FILTER_LINEAR, RENDERER_TEXTURE_ADDRESS_WRAP)) return false;

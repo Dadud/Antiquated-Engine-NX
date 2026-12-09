@@ -32,7 +32,8 @@ struct EngineModelBasicConstants
 	float4 specular;
 	float alphaCutoff;
 	float specularPower;
-	float2 padding;
+	float reliefDepth;
+	float reliefEnabled;
 };
 
 #if defined(RENDERER_VULKAN)
@@ -42,6 +43,8 @@ struct EngineModelBasicConstants
 [[vk::combinedImageSampler]][[vk::binding(2, 0)]] SamplerState normalSampler : register(s2);
 [[vk::combinedImageSampler]][[vk::binding(3, 0)]] Texture2D<float4> specularTexture : register(t3);
 [[vk::combinedImageSampler]][[vk::binding(3, 0)]] SamplerState specularSampler : register(s3);
+[[vk::combinedImageSampler]][[vk::binding(6, 0)]] Texture2D<float4> reliefTexture : register(t6);
+[[vk::combinedImageSampler]][[vk::binding(6, 0)]] SamplerState reliefSampler : register(s6);
 [[vk::binding(7, 0)]] ConstantBuffer<EngineModelBasicConstants> modelConstants;
 #else
 Texture2D<float4> diffuseTexture : register(t0);
@@ -50,6 +53,8 @@ Texture2D<float4> normalTexture : register(t2);
 SamplerState normalSampler : register(s2);
 Texture2D<float4> specularTexture : register(t3);
 SamplerState specularSampler : register(s3);
+Texture2D<float4> reliefTexture : register(t6);
+SamplerState reliefSampler : register(s6);
 cbuffer EngineModelBasicConstantsBuffer : register(b1)
 {
 	EngineModelBasicConstants modelConstants;
@@ -114,21 +119,38 @@ void ShadowPS(EngineModelShadowVertexOutput input)
 
 float4 PSMain(EngineModelVertexOutput input) : SV_Target0
 {
-	float4 texel = diffuseTexture.Sample(diffuseSampler, input.uv);
-	float alpha = texel.a * input.color.a;
-	clip(alpha - modelConstants.alphaCutoff);
 	float3 normal = normalize(input.normal);
 	float3 tangent = normalize(input.tangent - normal * dot(normal, input.tangent));
 	float3 bitangent = normalize(cross(normal, tangent));
-	float3 mappedNormal = normalTexture.Sample(normalSampler, input.uv).xyz * 2.0 - 1.0;
+	float3 viewDirection = normalize(-input.viewPosition);
+	float2 uv = input.uv;
+	if (modelConstants.reliefEnabled > 0.5 && modelConstants.reliefDepth > 0.0)
+	{
+		float3 tangentViewDirection = float3(dot(viewDirection, tangent), dot(viewDirection, bitangent),
+			dot(viewDirection, normal));
+		float layerStep = 1.0 / 12.0;
+		float2 uvStep = tangentViewDirection.xy / max(tangentViewDirection.z, 0.15) *
+			modelConstants.reliefDepth * layerStep;
+		float layerDepth = 0.0;
+		for (uint layer = 0; layer < 12; ++layer)
+		{
+			float height = 1.0 - reliefTexture.Sample(reliefSampler, uv).r;
+			if (layerDepth >= height) break;
+			uv -= uvStep;
+			layerDepth += layerStep;
+		}
+	}
+	float4 texel = diffuseTexture.Sample(diffuseSampler, uv);
+	float alpha = texel.a * input.color.a;
+	clip(alpha - modelConstants.alphaCutoff);
+	float3 mappedNormal = normalTexture.Sample(normalSampler, uv).xyz * 2.0 - 1.0;
 	normal = normalize(tangent * mappedNormal.x + bitangent * mappedNormal.y + normal * mappedNormal.z);
 	float3 lightDirection = normalize(input.lightDirection);
 	float diffuseAmount = saturate(dot(normal, lightDirection));
 	float3 lighting = modelConstants.ambient.rgb + modelConstants.lightColor.rgb * diffuseAmount;
-	float3 viewDirection = normalize(-input.viewPosition);
 	float3 halfDirection = normalize(viewDirection + lightDirection);
 	float specularAmount = pow(saturate(dot(normal, halfDirection)), max(modelConstants.specularPower, 1.0));
-	float3 specularMap = specularTexture.Sample(specularSampler, input.uv).rgb;
+	float3 specularMap = specularTexture.Sample(specularSampler, uv).rgb;
 	float3 specularLight = modelConstants.specular.rgb * specularMap * modelConstants.lightColor.rgb * specularAmount;
 	return float4(texel.rgb * input.color.rgb * lighting + specularLight, alpha);
 }
