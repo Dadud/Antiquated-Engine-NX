@@ -4,6 +4,12 @@
 
 DX9 Win32 is the only live renderer. DX9 calls, D3DX-era shaders, handles and device globals are spread across Engine and Interface. Existing normal map/shadow issue reports remain open even though partial code exists. Keep the old renderer as the visual reference.
 
+## Representative scene contract
+
+The existing `02_BasicEngine` sample loads `Data/Samples/caveman1.atm`, applies a fixed camera and simple directional light, and renders the model with its walk animation. `Tests/UIXTests/Source/UIXTests_Renderer.cpp` captures this production ATM v1 scene as `Renderer_ATMV1CavemanScene`. That fixture is the legacy visual regression anchor; it does not exercise an authored game scene, runtime input, packaging, transparency, shadows, or the new renderer.
+
+The shared renderer prototype must add a small project-authored scene that exercises the showcase workflow without changing the ATM golden: low-poly ground and props, one animated character, a readable texture, alpha-tested or translucent detail, depth, one directional light and shadow, and a compact text HUD. The same scene should be created from the project template, accept keyboard and controller movement, load its scene/assets through the project format while retaining an ATM v2 compatibility asset, and run from the packaged output. Renderer comparison should report feature gaps individually instead of treating the legacy golden as proof of new-backend parity.
+
 ## Candidate comparison
 
 | Option | Relevant documented coverage | Cost / caution | Proposed use |
