@@ -607,8 +607,8 @@ int main(int argc, char** argv)
 	engineMaterialContext.bEnableShadows = true;
 	float atmModelScale = atmReferenceTest ? 1.0f : 0.45f;
 	// Capture-fitted origin correction aligns the sample parser's model center with DX9's screen space.
-	float atmModelOffsetX = atmReferenceTest ? -0.035f : 0.0f;
-	float atmModelOffsetY = atmReferenceTest ? -0.09f : 0.20f;
+	float atmModelOffsetX = atmReferenceTest ? -0.013f : 0.0f;
+	float atmModelOffsetY = atmReferenceTest ? -0.034f : 0.20f;
 	if ( argc > 2 && std::strcmp(argv[2], "atm-multimaterial") == 0 )
 	{
 		atmModelScale = 0.13f;

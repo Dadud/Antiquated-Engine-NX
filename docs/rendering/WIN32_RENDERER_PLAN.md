@@ -23,7 +23,7 @@ The live engine remains the existing Win32/DX9 application. The DX12 and Vulkan 
 2. **Real model coverage.** Extend the sample ATM path and compare more repository assets, multiple materials, keyframes, and supported geometry layouts. Keep the parser sample-only until production compatibility is demonstrated.
 3. **Scene integration.** Add an opt-in internal adapter that submits Engine model data through the existing Win32 app lifecycle. Match transform, lighting, transparency ordering, and shadow behavior against the DX9 path without changing shipped public interfaces.
 4. **2D/UI integration.** Map the existing Interface drawing operations onto `Renderer2DBatch`, then validate clipping, font atlas behavior, blend modes, and ordering in representative screens.
-5. **Parity and driver coverage.** Resolve measured DX9 camera/render differences, capture representative scenes, and validate on NVIDIA and Intel hardware. Continue DX12/Vulkan cross-backend image comparisons after each shared feature change. The focused caveman capture's DX12-to-DX9 mean RGB difference is currently 2.42 after a capture-fitted origin correction; material/geometry differences remain.
+5. **Parity and driver coverage.** Resolve measured DX9 camera/render differences, capture representative scenes, and validate on NVIDIA and Intel hardware. Continue DX12/Vulkan cross-backend image comparisons after each shared feature change. The focused caveman capture's DX12-to-DX9 mean RGB difference is currently 1.08 after a capture-fitted origin correction; model bounds are within 4 pixels horizontally and 1 pixel vertically, while material/geometry differences remain.
 
 ## Later additions
 
@@ -31,4 +31,4 @@ After the existing Engine path is represented, consider compute, indirect drawin
 
 ## Verification limits
 
-Current CMake builds and visual smoke runs establish that the standalone Win32 sample can create both backend devices. They do not establish full Engine rendering compatibility or production asset coverage. The focused ATM view produces identical DX12/Vulkan captures on the tested NVIDIA adapter. DX12-to-DX9 mean RGB difference is 2.42 after a capture-fitted origin adjustment; its geometry and material path still differ from the legacy render.
+Current CMake builds and visual smoke runs establish that the standalone Win32 sample can create both backend devices. They do not establish full Engine rendering compatibility or production asset coverage. The focused ATM view produces identical DX12/Vulkan captures on the tested NVIDIA adapter. DX12-to-DX9 mean RGB difference is 1.08 after a capture-fitted origin adjustment; its geometry and material path still differ from the legacy render.
