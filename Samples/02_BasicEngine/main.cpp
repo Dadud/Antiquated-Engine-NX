@@ -106,6 +106,8 @@ void	MainInitialise( void )
 
 	// Now init the engine library
 	EngineInitFromInterface();
+	// D3D9Ex rejects the managed pool used by embedded ATM textures; use the compatible default pool in this sample.
+	EngineSetLoadTextureFromFileInMemUsesDefaultPool( TRUE );
 
 	// Initialise the scene that holds our example
 	SceneInitialise();
