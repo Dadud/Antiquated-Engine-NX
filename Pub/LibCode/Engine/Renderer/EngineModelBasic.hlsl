@@ -94,6 +94,9 @@ EngineModelVertexOutput VSMain(EngineModelVertexInput input)
 	output.lightDirection = normalize(mul(-modelConstants.lightDirection.xyz, (float3x3)modelConstants.view));
 #endif
 #if defined(RENDERER_VULKAN)
+	output.position.y = -output.position.y;
+#endif
+#if defined(RENDERER_VULKAN)
 	output.shadowPosition = mul(modelConstants.lightViewProjection, worldPosition);
 #else
 	output.shadowPosition = mul(worldPosition, modelConstants.lightViewProjection);
@@ -119,6 +122,9 @@ EngineModelShadowVertexOutput ShadowVS(EngineModelVertexInput input)
 #else
 	float4 worldPosition = mul(float4(input.position, 1.0), modelConstants.world);
 	output.position = mul(worldPosition, modelConstants.lightViewProjection);
+#endif
+#if defined(RENDERER_VULKAN)
+	output.position.y = -output.position.y;
 #endif
 	output.color = input.color * modelConstants.diffuse;
 	output.uv = input.uv;

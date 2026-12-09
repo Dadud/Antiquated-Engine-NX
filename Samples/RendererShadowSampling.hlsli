@@ -4,7 +4,7 @@ float2 RendererShadowCoordinate(float4 shadowPosition, float2 atlasOffset, float
 {
 	float2 shadowNdc = shadowPosition.xy / shadowPosition.w;
 #if defined(RENDERER_VULKAN)
-	return atlasOffset + (shadowNdc * 0.5 + 0.5) * atlasScale;
+	return atlasOffset + float2(shadowNdc.x * 0.5 + 0.5, 0.5 - shadowNdc.y * 0.5) * atlasScale;
 #else
 	return atlasOffset + float2(shadowNdc.x * 0.5 + 0.5, 0.5 - shadowNdc.y * 0.5) * atlasScale;
 #endif

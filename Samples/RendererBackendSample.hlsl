@@ -72,6 +72,7 @@ VertexOutput VSMain(VertexInput input)
 	VertexOutput output;
 #if defined(RENDERER_VULKAN)
 	output.position = mul(sampleConstants.transform, float4(input.position, 1.0));
+	output.position.y = -output.position.y;
 #else
 	output.position = mul(transform, float4(input.position, 1.0));
 #endif

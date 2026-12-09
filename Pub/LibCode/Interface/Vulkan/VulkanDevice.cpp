@@ -796,7 +796,8 @@ bool VulkanDevice::CreateGraphicsPipeline(const RendererGraphicsPipelineCreateIn
 	rasterization.polygonMode = VK_POLYGON_MODE_FILL;
 	rasterization.cullMode = createInfo.eCullMode == RENDERER_CULL_BACK ? VK_CULL_MODE_BACK_BIT :
 		(createInfo.eCullMode == RENDERER_CULL_FRONT ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_NONE);
-	rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+	// The Vulkan HLSL variants flip clip-space Y to match the DX12 top-left viewport convention.
+	rasterization.frontFace = VK_FRONT_FACE_CLOCKWISE;
 	rasterization.lineWidth = 1.0f;
 	if ((createInfo.ulDepthFlags & ~(RENDERER_DEPTH_TEST | RENDERER_DEPTH_WRITE)) != 0 ||
 		((createInfo.ulDepthFlags & RENDERER_DEPTH_WRITE) != 0 && (createInfo.ulDepthFlags & RENDERER_DEPTH_TEST) == 0))
