@@ -187,6 +187,7 @@ int main(int argc, char** argv)
 	RendererTextureCreateInfo textureInfo = {};
 	textureInfo.ulWidth = 2;
 	textureInfo.ulHeight = 2;
+	textureInfo.ulMipLevels = 2;
 	textureInfo.ullInitialDataSizeBytes = sizeof(pixels[0]);
 	for (uint32_t i = 0; i < RENDERER_TEXTURE_SLOT_COUNT; ++i)
 	{

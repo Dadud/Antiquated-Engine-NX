@@ -103,6 +103,7 @@ private:
 		Microsoft::WRL::ComPtr<ID3D12Resource> pDepthStencil;
 		uint32_t ulWidth;
 		uint32_t ulHeight;
+		uint32_t ulMipLevels;
 		uint32_t ulGeneration;
 		D3D12_RESOURCE_STATES eState;
 		D3D12_RESOURCE_STATES eDepthState;

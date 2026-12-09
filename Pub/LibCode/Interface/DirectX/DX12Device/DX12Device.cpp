@@ -2,6 +2,8 @@
 
 #include "DX12Device.h"
 
+#include "../../../Renderer/RendererTextureMips.h"
+
 #include <cstring>
 #include <limits>
 
@@ -610,6 +612,9 @@ bool DX12Device::CreateTexture(const RendererTextureCreateInfo& createInfo, Rend
 	const uint64_t sourceRowPitch = static_cast<uint64_t>(createInfo.ulWidth) * 4;
 	const uint64_t sourceSize = sourceRowPitch * createInfo.ulHeight;
 	if (createInfo.ullInitialDataSizeBytes < sourceSize || sourceSize > std::numeric_limits<SIZE_T>::max()) return false;
+	const uint32_t mipLevels = createInfo.ulMipLevels == 0 ? 1 : createInfo.ulMipLevels;
+	std::vector<std::vector<unsigned char> > mipData;
+	if (!RendererBuildRgba8MipChain(createInfo.pInitialData, createInfo.ulWidth, createInfo.ulHeight, mipLevels, &mipData)) return false;
 
 	uint32_t index = 0;
 	for (; index < kTextureCount; ++index)
@@ -624,7 +629,7 @@ bool DX12Device::CreateTexture(const RendererTextureCreateInfo& createInfo, Rend
 	textureDesc.Width = createInfo.ulWidth;
 	textureDesc.Height = createInfo.ulHeight;
 	textureDesc.DepthOrArraySize = 1;
-	textureDesc.MipLevels = 1;
+	textureDesc.MipLevels = static_cast<UINT16>(mipLevels);
 	textureDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	textureDesc.SampleDesc.Count = 1;
 	textureDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
@@ -637,12 +642,20 @@ bool DX12Device::CreateTexture(const RendererTextureCreateInfo& createInfo, Rend
 		D3D12_RESOURCE_STATE_COPY_DEST, NULL, IID_PPV_ARGS(&texture));
 	if (FAILED(hr)) return false;
 
-	D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint = {};
-	UINT rowCount = 0;
-	UINT64 rowSize = 0;
+	std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(mipLevels);
+	std::vector<UINT> rowCounts(mipLevels);
+	std::vector<UINT64> rowSizes(mipLevels);
 	UINT64 uploadSize = 0;
-	m_device->GetCopyableFootprints(&textureDesc, 0, 1, 0, &footprint, &rowCount, &rowSize, &uploadSize);
-	if (rowCount != createInfo.ulHeight || rowSize != sourceRowPitch || uploadSize > std::numeric_limits<SIZE_T>::max()) return false;
+	m_device->GetCopyableFootprints(&textureDesc, 0, mipLevels, 0, &footprints[0], &rowCounts[0], &rowSizes[0], &uploadSize);
+	if (uploadSize > std::numeric_limits<SIZE_T>::max()) return false;
+	uint32_t mipWidth = createInfo.ulWidth;
+	uint32_t mipHeight = createInfo.ulHeight;
+	for (uint32_t mip = 0; mip < mipLevels; ++mip)
+	{
+		if (rowCounts[mip] != mipHeight || rowSizes[mip] != static_cast<UINT64>(mipWidth) * 4) return false;
+		mipWidth = mipWidth > 1 ? mipWidth / 2 : 1;
+		mipHeight = mipHeight > 1 ? mipHeight / 2 : 1;
+	}
 	D3D12_RESOURCE_DESC uploadDesc = {};
 	uploadDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
 	uploadDesc.Width = uploadSize;
@@ -663,13 +676,20 @@ bool DX12Device::CreateTexture(const RendererTextureCreateInfo& createInfo, Rend
 	void* pUploadData = NULL;
 	hr = upload->Map(0, &readRange, &pUploadData);
 	if (FAILED(hr)) return false;
-	for (uint32_t row = 0; row < rowCount; ++row)
+	mipWidth = createInfo.ulWidth;
+	mipHeight = createInfo.ulHeight;
+	for (uint32_t mip = 0; mip < mipLevels; ++mip)
 	{
-		unsigned char* pDestination = static_cast<unsigned char*>(pUploadData) + footprint.Offset +
-			static_cast<uint64_t>(row) * footprint.Footprint.RowPitch;
-		const unsigned char* pSource = static_cast<const unsigned char*>(createInfo.pInitialData) +
-			static_cast<uint64_t>(row) * sourceRowPitch;
-		std::memcpy(pDestination, pSource, static_cast<size_t>(sourceRowPitch));
+		const uint64_t rowPitch = static_cast<uint64_t>(mipWidth) * 4;
+		for (uint32_t row = 0; row < rowCounts[mip]; ++row)
+		{
+			unsigned char* pDestination = static_cast<unsigned char*>(pUploadData) + footprints[mip].Offset +
+				static_cast<uint64_t>(row) * footprints[mip].Footprint.RowPitch;
+			const unsigned char* pSource = &mipData[mip][static_cast<size_t>(row) * rowPitch];
+			std::memcpy(pDestination, pSource, static_cast<size_t>(rowPitch));
+		}
+		mipWidth = mipWidth > 1 ? mipWidth / 2 : 1;
+		mipHeight = mipHeight > 1 ? mipHeight / 2 : 1;
 	}
 	D3D12_RANGE writtenRange = { 0, static_cast<SIZE_T>(uploadSize) };
 	upload->Unmap(0, &writtenRange);
@@ -678,15 +698,18 @@ bool DX12Device::CreateTexture(const RendererTextureCreateInfo& createInfo, Rend
 	if (FAILED(hr)) return false;
 	hr = m_commandList->Reset(m_commandAllocator[m_frameIndex].Get(), NULL);
 	if (FAILED(hr)) return false;
-	D3D12_TEXTURE_COPY_LOCATION destination = {};
-	destination.pResource = texture.Get();
-	destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-	destination.SubresourceIndex = 0;
-	D3D12_TEXTURE_COPY_LOCATION source = {};
-	source.pResource = upload.Get();
-	source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-	source.PlacedFootprint = footprint;
-	m_commandList->CopyTextureRegion(&destination, 0, 0, 0, &source, NULL);
+	for (uint32_t mip = 0; mip < mipLevels; ++mip)
+	{
+		D3D12_TEXTURE_COPY_LOCATION destination = {};
+		destination.pResource = texture.Get();
+		destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		destination.SubresourceIndex = mip;
+		D3D12_TEXTURE_COPY_LOCATION source = {};
+		source.pResource = upload.Get();
+		source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+		source.PlacedFootprint = footprints[mip];
+		m_commandList->CopyTextureRegion(&destination, 0, 0, 0, &source, NULL);
+	}
 	D3D12_RESOURCE_BARRIER barrier = {};
 	barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 	barrier.Transition.pResource = texture.Get();
@@ -707,6 +730,7 @@ bool DX12Device::CreateTexture(const RendererTextureCreateInfo& createInfo, Rend
 	slot.pDepthStencil.Reset();
 	slot.ulWidth = createInfo.ulWidth;
 	slot.ulHeight = createInfo.ulHeight;
+	slot.ulMipLevels = mipLevels;
 	slot.eState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 	slot.bRenderTarget = false;
 	slot.bInitialized = true;
@@ -715,7 +739,7 @@ bool DX12Device::CreateTexture(const RendererTextureCreateInfo& createInfo, Rend
 	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-	srvDesc.Texture2D.MipLevels = 1;
+	srvDesc.Texture2D.MipLevels = mipLevels;
 	D3D12_CPU_DESCRIPTOR_HANDLE descriptor = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
 	descriptor.ptr += static_cast<SIZE_T>(index) * m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 	m_device->CreateShaderResourceView(texture.Get(), &srvDesc, descriptor);
@@ -781,6 +805,7 @@ bool DX12Device::CreateRenderTarget(const RendererRenderTargetCreateInfo& create
 	texture.pDepthStencil = depth;
 	texture.ulWidth = createInfo.ulWidth;
 	texture.ulHeight = createInfo.ulHeight;
+	texture.ulMipLevels = 1;
 	texture.eState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 	texture.bRenderTarget = true;
 	texture.bInitialized = false;
@@ -936,16 +961,27 @@ bool DX12Device::UpdateTexture(RendererTextureHandle handle, const void* pData, 
 	const uint64_t sourceRowPitch = static_cast<uint64_t>(m_textures[index].ulWidth) * 4;
 	const uint64_t sourceSize = sourceRowPitch * m_textures[index].ulHeight;
 	if (ullDataSizeBytes < sourceSize || sourceSize > std::numeric_limits<SIZE_T>::max()) return false;
+	std::vector<std::vector<unsigned char> > mipData;
+	if (!RendererBuildRgba8MipChain(pData, m_textures[index].ulWidth, m_textures[index].ulHeight,
+		m_textures[index].ulMipLevels, &mipData)) return false;
 	if (FAILED(WaitForFrame())) return false;
 
 	const D3D12_RESOURCE_DESC textureDesc = m_textures[index].pResource->GetDesc();
-	D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint = {};
-	UINT rowCount = 0;
-	UINT64 rowSize = 0;
+	const uint32_t mipLevels = m_textures[index].ulMipLevels;
+	std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(mipLevels);
+	std::vector<UINT> rowCounts(mipLevels);
+	std::vector<UINT64> rowSizes(mipLevels);
 	UINT64 uploadSize = 0;
-	m_device->GetCopyableFootprints(&textureDesc, 0, 1, 0, &footprint, &rowCount, &rowSize, &uploadSize);
-	if (rowCount != m_textures[index].ulHeight || rowSize != sourceRowPitch ||
-		uploadSize > std::numeric_limits<SIZE_T>::max()) return false;
+	m_device->GetCopyableFootprints(&textureDesc, 0, mipLevels, 0, &footprints[0], &rowCounts[0], &rowSizes[0], &uploadSize);
+	if (uploadSize > std::numeric_limits<SIZE_T>::max()) return false;
+	uint32_t mipWidth = m_textures[index].ulWidth;
+	uint32_t mipHeight = m_textures[index].ulHeight;
+	for (uint32_t mip = 0; mip < mipLevels; ++mip)
+	{
+		if (rowCounts[mip] != mipHeight || rowSizes[mip] != static_cast<UINT64>(mipWidth) * 4) return false;
+		mipWidth = mipWidth > 1 ? mipWidth / 2 : 1;
+		mipHeight = mipHeight > 1 ? mipHeight / 2 : 1;
+	}
 	D3D12_RESOURCE_DESC uploadDesc = {};
 	uploadDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
 	uploadDesc.Width = uploadSize;
@@ -964,13 +1000,20 @@ bool DX12Device::UpdateTexture(RendererTextureHandle handle, const void* pData, 
 	D3D12_RANGE readRange = { 0, 0 };
 	void* pUploadData = NULL;
 	if (FAILED(upload->Map(0, &readRange, &pUploadData))) return false;
-	for (uint32_t row = 0; row < rowCount; ++row)
+	mipWidth = m_textures[index].ulWidth;
+	mipHeight = m_textures[index].ulHeight;
+	for (uint32_t mip = 0; mip < mipLevels; ++mip)
 	{
-		unsigned char* pDestination = static_cast<unsigned char*>(pUploadData) + footprint.Offset +
-			static_cast<uint64_t>(row) * footprint.Footprint.RowPitch;
-		const unsigned char* pSource = static_cast<const unsigned char*>(pData) +
-			static_cast<uint64_t>(row) * sourceRowPitch;
-		std::memcpy(pDestination, pSource, static_cast<size_t>(sourceRowPitch));
+		const uint64_t rowPitch = static_cast<uint64_t>(mipWidth) * 4;
+		for (uint32_t row = 0; row < rowCounts[mip]; ++row)
+		{
+			unsigned char* pDestination = static_cast<unsigned char*>(pUploadData) + footprints[mip].Offset +
+				static_cast<uint64_t>(row) * footprints[mip].Footprint.RowPitch;
+			const unsigned char* pSource = &mipData[mip][static_cast<size_t>(row) * rowPitch];
+			std::memcpy(pDestination, pSource, static_cast<size_t>(rowPitch));
+		}
+		mipWidth = mipWidth > 1 ? mipWidth / 2 : 1;
+		mipHeight = mipHeight > 1 ? mipHeight / 2 : 1;
 	}
 	D3D12_RANGE writtenRange = { 0, static_cast<SIZE_T>(uploadSize) };
 	upload->Unmap(0, &writtenRange);
@@ -983,14 +1026,18 @@ bool DX12Device::UpdateTexture(RendererTextureHandle handle, const void* pData, 
 	toCopy.Transition.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 	toCopy.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
 	m_commandList->ResourceBarrier(1, &toCopy);
-	D3D12_TEXTURE_COPY_LOCATION destination = {};
-	destination.pResource = m_textures[index].pResource.Get();
-	destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-	D3D12_TEXTURE_COPY_LOCATION source = {};
-	source.pResource = upload.Get();
-	source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-	source.PlacedFootprint = footprint;
-	m_commandList->CopyTextureRegion(&destination, 0, 0, 0, &source, NULL);
+	for (uint32_t mip = 0; mip < mipLevels; ++mip)
+	{
+		D3D12_TEXTURE_COPY_LOCATION destination = {};
+		destination.pResource = m_textures[index].pResource.Get();
+		destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		destination.SubresourceIndex = mip;
+		D3D12_TEXTURE_COPY_LOCATION source = {};
+		source.pResource = upload.Get();
+		source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+		source.PlacedFootprint = footprints[mip];
+		m_commandList->CopyTextureRegion(&destination, 0, 0, 0, &source, NULL);
+	}
 	D3D12_RESOURCE_BARRIER toShader = toCopy;
 	toShader.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
 	toShader.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
@@ -1020,6 +1067,7 @@ void DX12Device::DestroyTexture(RendererTextureHandle handle)
 	texture.pDepthStencil.Reset();
 	texture.ulWidth = 0;
 	texture.ulHeight = 0;
+	texture.ulMipLevels = 0;
 	texture.bRenderTarget = false;
 	texture.bInitialized = false;
 	texture.bDepthOnly = false;
@@ -1458,6 +1506,7 @@ void DX12Device::ReleaseTextures()
 		m_textures[i].pDepthStencil.Reset();
 		m_textures[i].ulWidth = 0;
 		m_textures[i].ulHeight = 0;
+		m_textures[i].ulMipLevels = 0;
 		m_textures[i].bRenderTarget = false;
 		m_textures[i].bInitialized = false;
 		m_textures[i].bDepthOnly = false;

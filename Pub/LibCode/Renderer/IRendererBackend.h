@@ -181,6 +181,8 @@ struct RendererTextureCreateInfo
 	uint32_t ulHeight;
 	uint64_t ullInitialDataSizeBytes;
 	const void* pInitialData;
+	// Zero selects one mip for compatibility; larger values build that many RGBA8 levels from the base image.
+	uint32_t ulMipLevels;
 };
 
 // Render targets use a surface-compatible color format and a backend-owned depth attachment by default.

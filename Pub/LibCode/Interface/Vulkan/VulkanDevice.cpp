@@ -2,6 +2,8 @@
 
 #include "VulkanDevice.h"
 
+#include "../../Renderer/RendererTextureMips.h"
+
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -1118,6 +1120,17 @@ bool VulkanDevice::CreateTexture(const RendererTextureCreateInfo& createInfo, Re
 	}
 	const uint64_t sourceSize = static_cast<uint64_t>(createInfo.ulWidth) * createInfo.ulHeight * 4;
 	if (createInfo.ullInitialDataSizeBytes < sourceSize || sourceSize > std::numeric_limits<size_t>::max()) return false;
+	const uint32_t mipLevels = createInfo.ulMipLevels == 0 ? 1 : createInfo.ulMipLevels;
+	std::vector<std::vector<unsigned char> > mipData;
+	if (!RendererBuildRgba8MipChain(createInfo.pInitialData, createInfo.ulWidth, createInfo.ulHeight, mipLevels, &mipData)) return false;
+	std::vector<VkDeviceSize> mipOffsets(mipLevels);
+	VkDeviceSize stagingSize = 0;
+	for (uint32_t mip = 0; mip < mipLevels; ++mip)
+	{
+		mipOffsets[mip] = stagingSize;
+		if (mipData[mip].size() > std::numeric_limits<VkDeviceSize>::max() - stagingSize) return false;
+		stagingSize += mipData[mip].size();
+	}
 	uint32_t index = 0;
 	for (; index < kTextureCount; ++index)
 	{
@@ -1148,7 +1161,7 @@ bool VulkanDevice::CreateTexture(const RendererTextureCreateInfo& createInfo, Re
 
 	VkBufferCreateInfo stagingInfo = {};
 	stagingInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-	stagingInfo.size = sourceSize;
+	stagingInfo.size = stagingSize;
 	stagingInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
 	stagingInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	if (vkCreateBuffer(m_device, &stagingInfo, NULL, &stagingBuffer) != VK_SUCCESS)
@@ -1178,7 +1191,8 @@ bool VulkanDevice::CreateTexture(const RendererTextureCreateInfo& createInfo, Re
 		return false;
 	}
 	stagingMapped = true;
-	std::memcpy(mappedData, createInfo.pInitialData, static_cast<size_t>(sourceSize));
+	for (uint32_t mip = 0; mip < mipLevels; ++mip)
+		std::memcpy(static_cast<unsigned char*>(mappedData) + mipOffsets[mip], &mipData[mip][0], mipData[mip].size());
 	if ((stagingFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0)
 	{
 		VkMappedMemoryRange range = {};
@@ -1202,7 +1216,7 @@ bool VulkanDevice::CreateTexture(const RendererTextureCreateInfo& createInfo, Re
 	imageInfo.extent.width = createInfo.ulWidth;
 	imageInfo.extent.height = createInfo.ulHeight;
 	imageInfo.extent.depth = 1;
-	imageInfo.mipLevels = 1;
+	imageInfo.mipLevels = mipLevels;
 	imageInfo.arrayLayers = 1;
 	imageInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
 	imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -1271,17 +1285,27 @@ bool VulkanDevice::CreateTexture(const RendererTextureCreateInfo& createInfo, Re
 	toTransfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	toTransfer.image = image;
 	toTransfer.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	toTransfer.subresourceRange.levelCount = 1;
+	toTransfer.subresourceRange.levelCount = mipLevels;
 	toTransfer.subresourceRange.layerCount = 1;
 	vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
 		0, 0, NULL, 0, NULL, 1, &toTransfer);
-	VkBufferImageCopy copyRegion = {};
-	copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	copyRegion.imageSubresource.layerCount = 1;
-	copyRegion.imageExtent.width = createInfo.ulWidth;
-	copyRegion.imageExtent.height = createInfo.ulHeight;
-	copyRegion.imageExtent.depth = 1;
-	vkCmdCopyBufferToImage(commandBuffer, stagingBuffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion);
+	std::vector<VkBufferImageCopy> copyRegions(mipLevels);
+	uint32_t mipWidth = createInfo.ulWidth;
+	uint32_t mipHeight = createInfo.ulHeight;
+	for (uint32_t mip = 0; mip < mipLevels; ++mip)
+	{
+		copyRegions[mip].bufferOffset = mipOffsets[mip];
+		copyRegions[mip].imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		copyRegions[mip].imageSubresource.mipLevel = mip;
+		copyRegions[mip].imageSubresource.layerCount = 1;
+		copyRegions[mip].imageExtent.width = mipWidth;
+		copyRegions[mip].imageExtent.height = mipHeight;
+		copyRegions[mip].imageExtent.depth = 1;
+		mipWidth = mipWidth > 1 ? mipWidth / 2 : 1;
+		mipHeight = mipHeight > 1 ? mipHeight / 2 : 1;
+	}
+	vkCmdCopyBufferToImage(commandBuffer, stagingBuffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		mipLevels, &copyRegions[0]);
 	VkImageMemoryBarrier toShader = {};
 	toShader.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
 	toShader.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -1318,7 +1342,7 @@ bool VulkanDevice::CreateTexture(const RendererTextureCreateInfo& createInfo, Re
 	viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
 	viewInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
 	viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	viewInfo.subresourceRange.levelCount = 1;
+	viewInfo.subresourceRange.levelCount = mipLevels;
 	viewInfo.subresourceRange.layerCount = 1;
 	if (vkCreateImageView(m_device, &viewInfo, NULL, &imageView) != VK_SUCCESS)
 	{
@@ -1337,6 +1361,7 @@ bool VulkanDevice::CreateTexture(const RendererTextureCreateInfo& createInfo, Re
 	slot.framebuffer = VK_NULL_HANDLE;
 	slot.width = createInfo.ulWidth;
 	slot.height = createInfo.ulHeight;
+	slot.mipLevels = mipLevels;
 	slot.format = VK_FORMAT_R8G8B8A8_UNORM;
 	slot.renderTarget = false;
 	slot.initialized = true;
@@ -1503,6 +1528,7 @@ bool VulkanDevice::CreateRenderTarget(const RendererRenderTargetCreateInfo& crea
 	texture.framebuffer = framebuffer;
 	texture.width = createInfo.ulWidth;
 	texture.height = createInfo.ulHeight;
+	texture.mipLevels = 1;
 	texture.format = m_swapChainFormat;
 	texture.renderTarget = true;
 	texture.depthOnly = createInfo.bDepthOnly != 0;
@@ -1613,6 +1639,16 @@ bool VulkanDevice::UpdateTexture(RendererTextureHandle handle, const void* pData
 	const uint64_t sourceSize = static_cast<uint64_t>(texture.width) * texture.height * 4;
 	if (ullDataSizeBytes < sourceSize || sourceSize > std::numeric_limits<size_t>::max() ||
 		vkQueueWaitIdle(m_graphicsQueue) != VK_SUCCESS) return false;
+	std::vector<std::vector<unsigned char> > mipData;
+	if (!RendererBuildRgba8MipChain(pData, texture.width, texture.height, texture.mipLevels, &mipData)) return false;
+	std::vector<VkDeviceSize> mipOffsets(texture.mipLevels);
+	VkDeviceSize stagingSize = 0;
+	for (uint32_t mip = 0; mip < texture.mipLevels; ++mip)
+	{
+		mipOffsets[mip] = stagingSize;
+		if (mipData[mip].size() > std::numeric_limits<VkDeviceSize>::max() - stagingSize) return false;
+		stagingSize += mipData[mip].size();
+	}
 
 	VkBuffer stagingBuffer = VK_NULL_HANDLE;
 	VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
@@ -1628,7 +1664,7 @@ bool VulkanDevice::UpdateTexture(RendererTextureHandle handle, const void* pData
 	};
 	VkBufferCreateInfo stagingInfo = {};
 	stagingInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-	stagingInfo.size = sourceSize;
+	stagingInfo.size = stagingSize;
 	stagingInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
 	stagingInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	if (vkCreateBuffer(m_device, &stagingInfo, NULL, &stagingBuffer) != VK_SUCCESS)
@@ -1658,7 +1694,8 @@ bool VulkanDevice::UpdateTexture(RendererTextureHandle handle, const void* pData
 		return false;
 	}
 	memoryMapped = true;
-	std::memcpy(mappedData, pData, static_cast<size_t>(sourceSize));
+	for (uint32_t mip = 0; mip < texture.mipLevels; ++mip)
+		std::memcpy(static_cast<unsigned char*>(mappedData) + mipOffsets[mip], &mipData[mip][0], mipData[mip].size());
 	if ((stagingFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0)
 	{
 		VkMappedMemoryRange range = {};
@@ -1702,17 +1739,27 @@ bool VulkanDevice::UpdateTexture(RendererTextureHandle handle, const void* pData
 	toTransfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	toTransfer.image = texture.image;
 	toTransfer.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	toTransfer.subresourceRange.levelCount = 1;
+	toTransfer.subresourceRange.levelCount = texture.mipLevels;
 	toTransfer.subresourceRange.layerCount = 1;
 	vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
 		0, 0, NULL, 0, NULL, 1, &toTransfer);
-	VkBufferImageCopy copyRegion = {};
-	copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	copyRegion.imageSubresource.layerCount = 1;
-	copyRegion.imageExtent.width = texture.width;
-	copyRegion.imageExtent.height = texture.height;
-	copyRegion.imageExtent.depth = 1;
-	vkCmdCopyBufferToImage(commandBuffer, stagingBuffer, texture.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion);
+	std::vector<VkBufferImageCopy> copyRegions(texture.mipLevels);
+	uint32_t mipWidth = texture.width;
+	uint32_t mipHeight = texture.height;
+	for (uint32_t mip = 0; mip < texture.mipLevels; ++mip)
+	{
+		copyRegions[mip].bufferOffset = mipOffsets[mip];
+		copyRegions[mip].imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		copyRegions[mip].imageSubresource.mipLevel = mip;
+		copyRegions[mip].imageSubresource.layerCount = 1;
+		copyRegions[mip].imageExtent.width = mipWidth;
+		copyRegions[mip].imageExtent.height = mipHeight;
+		copyRegions[mip].imageExtent.depth = 1;
+		mipWidth = mipWidth > 1 ? mipWidth / 2 : 1;
+		mipHeight = mipHeight > 1 ? mipHeight / 2 : 1;
+	}
+	vkCmdCopyBufferToImage(commandBuffer, stagingBuffer, texture.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		texture.mipLevels, &copyRegions[0]);
 	VkImageMemoryBarrier toShader = toTransfer;
 	toShader.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 	toShader.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
@@ -1775,6 +1822,7 @@ void VulkanDevice::DestroyTexture(RendererTextureHandle handle)
 	texture.depthOnly = false;
 	texture.width = 0;
 	texture.height = 0;
+	texture.mipLevels = 0;
 	texture.format = VK_FORMAT_UNDEFINED;
 	++texture.generation;
 	if (texture.generation == 0) texture.generation = 1;
@@ -1960,7 +2008,7 @@ bool VulkanDevice::CreateTextureBindingResources()
 			samplerInfo.maxAnisotropy = 1.0f;
 			samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
 			samplerInfo.minLod = 0.0f;
-			samplerInfo.maxLod = 0.0f;
+			samplerInfo.maxLod = VK_LOD_CLAMP_NONE;
 			samplerInfo.borderColor = VK_BORDER_COLOR_INT_OPAQUE_WHITE;
 			const uint32_t samplerIndex = filter * 2 + address;
 			if (vkCreateSampler(m_device, &samplerInfo, NULL, &m_textureSamplers[samplerIndex]) != VK_SUCCESS) return false;
@@ -2511,6 +2559,7 @@ void VulkanDevice::DestroyTextures()
 		texture.depthOnly = false;
 		texture.width = 0;
 		texture.height = 0;
+		texture.mipLevels = 0;
 		texture.format = VK_FORMAT_UNDEFINED;
 		++texture.generation;
 		if (texture.generation == 0) texture.generation = 1;

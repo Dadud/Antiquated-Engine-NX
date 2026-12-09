@@ -203,6 +203,9 @@
     <ClInclude Include="..\LibCode\Renderer\IRendererBackend.h">
       <Filter>Renderer</Filter>
     </ClInclude>
+    <ClInclude Include="..\LibCode\Renderer\RendererTextureMips.h">
+      <Filter>Renderer</Filter>
+    </ClInclude>
     <ClInclude Include="..\LibCode\Interface\Common\Font\FontCommon.h">
       <Filter>Common\Font</Filter>
     </ClInclude>

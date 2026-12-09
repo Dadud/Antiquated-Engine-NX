@@ -687,6 +687,7 @@
     <ClInclude Include="..\LibCode\Interface\DirectX\DX12Device\DX12Device.h" />
     <ClInclude Include="..\LibCode\Interface\Vulkan\VulkanDevice.h" />
     <ClInclude Include="..\LibCode\Renderer\IRendererBackend.h" />
+    <ClInclude Include="..\LibCode\Renderer\RendererTextureMips.h" />
     <ClInclude Include="..\LibCode\Interface\DirectX\DX9Device\d3dutil.h">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug DX11|Win32'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug DX11|x64'">true</ExcludedFromBuild>
