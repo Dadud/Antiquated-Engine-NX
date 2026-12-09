@@ -17,7 +17,7 @@ struct SampleConstants
 {
 	float4x4 transform;
 };
-[[vk::push_constant]] ConstantBuffer<SampleConstants> sampleConstants;
+[[vk::push_constant]] SampleConstants sampleConstants;
 [[vk::combinedImageSampler]][[vk::binding(0, 0)]] Texture2D<float4> sampleTexture : register(t0);
 [[vk::combinedImageSampler]][[vk::binding(0, 0)]] SamplerState sampleSampler : register(s0);
 #else
