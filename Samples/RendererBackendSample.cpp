@@ -41,11 +41,13 @@ struct SampleEngineBasicConstants
 	float ambient[4];
 	float lightDirection[4];
 	float lightColor[4];
+	float specular[4];
 	float alphaCutoff;
-	float padding[3];
+	float specularPower;
+	float padding[2];
 };
 
-static_assert(sizeof(SampleEngineBasicConstants) == 400, "EngineModelBasic.hlsl constant layout changed");
+static_assert(sizeof(SampleEngineBasicConstants) == 416, "EngineModelBasic.hlsl constant layout changed");
 
 static bool LoadFile(const char* pPath, std::vector<unsigned char>* pBytes)
 {
@@ -94,12 +96,12 @@ static bool BindSampleDrawResources(IRendererBackend* renderer, RendererPipeline
 
 static bool BindEngineModelSampleDrawResources(IRendererBackend* renderer, RendererPipelineHandle pipeline,
 	RendererBufferHandle vertexBuffer, RendererBufferHandle indexBuffer, RendererBufferHandle uniformBuffer,
-	RendererTextureHandle texture)
+	const RendererTextureHandle* textures)
 {
 	if (!renderer->SetGraphicsPipeline(pipeline) || !renderer->SetVertexBuffer(vertexBuffer, 0) ||
 		!renderer->SetIndexBuffer(indexBuffer, RENDERER_INDEX_UINT16, 0) || !renderer->SetUniformBuffer(uniformBuffer)) return false;
 	for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot)
-		if (!renderer->SetTexture(texture, slot, RENDERER_TEXTURE_FILTER_LINEAR, RENDERER_TEXTURE_ADDRESS_WRAP)) return false;
+		if (!renderer->SetTexture(textures[slot], slot, RENDERER_TEXTURE_FILTER_LINEAR, RENDERER_TEXTURE_ADDRESS_WRAP)) return false;
 	return true;
 }
 
@@ -337,6 +339,8 @@ int main(int argc, char** argv)
 	engineModelConstants.ambient[0] = engineModelConstants.ambient[1] = engineModelConstants.ambient[2] = 0.25f;
 	engineModelConstants.lightDirection[2] = 1.0f;
 	engineModelConstants.lightColor[0] = engineModelConstants.lightColor[1] = engineModelConstants.lightColor[2] = 0.75f;
+	engineModelConstants.specular[0] = engineModelConstants.specular[1] = engineModelConstants.specular[2] = 0.25f;
+	engineModelConstants.specularPower = 16.0f;
 	engineModelConstants.alphaCutoff = 0.5f;
 	bufferInfo.ullSizeBytes = sizeof(engineModelConstants);
 	bufferInfo.ullInitialDataSizeBytes = sizeof(engineModelConstants);
@@ -548,7 +552,7 @@ int main(int argc, char** argv)
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
 				!renderer->DrawIndexed(3, 3, 0) ||
 				!BindEngineModelSampleDrawResources(renderer, engineModelShadowPipeline, engineModelVertexBuffer,
-					indexBuffer, engineModelUniformBuffer, textures[0]) ||
+					indexBuffer, engineModelUniformBuffer, textures) ||
 				!renderer->DrawIndexed(3, 0, 0) ||
 				(hasR32FloatTarget && (!renderer->SetRenderTarget(linearDepthTarget, 1.0f, 1.0f, 1.0f, 1.0f) ||
 					!renderer->SetGraphicsPipeline(linearDepthPipeline) ||
@@ -587,7 +591,7 @@ int main(int argc, char** argv)
 					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 				!renderer->DrawIndexed(3, 0, 0) ||
 				!BindEngineModelSampleDrawResources(renderer, engineModelPipeline, engineModelVertexBuffer,
-					indexBuffer, engineModelUniformBuffer, textures[0]) ||
+					indexBuffer, engineModelUniformBuffer, textures) ||
 				!renderer->DrawIndexed(3, 0, 0) ||
 				!BindSampleDrawResources(renderer, alphaPipeline, vertexBuffer, indexBuffer, uniformBuffer, textures,
 					linearDepthTarget, renderTarget, hasR32FloatTarget, hasStencil, transform, sizeof(transform)) ||

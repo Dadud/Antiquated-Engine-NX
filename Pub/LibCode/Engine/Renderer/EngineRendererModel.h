@@ -19,8 +19,10 @@ struct EngineRendererBasicMaterialConstants
 	float ambient[4];
 	float lightDirection[4];
 	float lightColor[4];
+	float specular[4];
 	float alphaCutoff;
-	float padding[3];
+	float specularPower;
+	float padding[2];
 };
 
 // Packs caller-owned transforms/lighting and material data into the EngineModelBasic.hlsl uniform block.
@@ -94,7 +96,7 @@ public:
 		ModelMaterialData* pMaterial, uint32_t ulMaterialId, void* pDrawContext) = 0;
 };
 
-// Basic provider. It supports diffuse texture/color, ambient+directional lighting, alpha/additive blending,
+// Basic provider. It supports diffuse/normal/specular textures and color, ambient+directional lighting, alpha/additive blending,
 // double-sided materials, and opaque or alpha-tested shadow casters. Legacy blend/effect modes outside that set are skipped/rejected.
 class EngineRendererBasicMaterialProvider : public EngineRendererMaterialProvider
 {
@@ -116,6 +118,7 @@ private:
 	EngineRendererTextureResolver* m_pTextureResolver;
 	RendererBufferHandle m_xConstantsBuffer;
 	RendererTextureHandle m_xWhiteTexture;
+	RendererTextureHandle m_xFlatNormalTexture;
 	RendererPipelineHandle m_axPipelines[8];
 };
 

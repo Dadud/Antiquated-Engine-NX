@@ -3,7 +3,7 @@
 #include <cstring>
 #include <limits>
 
-static_assert(sizeof(EngineRendererBasicMaterialConstants) == 400, "EngineModelBasic.hlsl constant layout changed");
+static_assert(sizeof(EngineRendererBasicMaterialConstants) == 416, "EngineModelBasic.hlsl constant layout changed");
 
 bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, const ENGINEMATRIX* pWorld,
 	const ENGINEMATRIX* pNormalTransform, const ENGINEMATRIX* pView, const ENGINEMATRIX* pProjection,
@@ -20,10 +20,16 @@ bool EngineRendererBuildBasicMaterialConstants(ModelMaterialData* pMaterial, con
 	std::memcpy(pConstants->projection, pProjection, sizeof(*pProjection));
 	std::memcpy(pConstants->lightViewProjection, pLightViewProjection, sizeof(*pLightViewProjection));
 	const MATERIAL_COLOUR diffuse = pMaterial->GetColour(ModelMaterialData::DIFFUSE);
+	const MATERIAL_COLOUR specular = pMaterial->GetColour(ModelMaterialData::SPECULAR);
 	pConstants->diffuse[0] = diffuse.fRed;
 	pConstants->diffuse[1] = diffuse.fGreen;
 	pConstants->diffuse[2] = diffuse.fBlue;
 	pConstants->diffuse[3] = diffuse.fAlpha;
+	pConstants->specular[0] = specular.fRed;
+	pConstants->specular[1] = specular.fGreen;
+	pConstants->specular[2] = specular.fBlue;
+	pConstants->specular[3] = specular.fAlpha;
+	pConstants->specularPower = pMaterial->GetSpecularPower();
 	std::memcpy(pConstants->ambient, pfAmbient, sizeof(pConstants->ambient));
 	std::memcpy(pConstants->lightDirection, pfLightDirection, sizeof(pConstants->lightDirection));
 	std::memcpy(pConstants->lightColor, pfLightColor, sizeof(pConstants->lightColor));
@@ -107,6 +113,7 @@ EngineRendererBasicMaterialProvider::EngineRendererBasicMaterialProvider()
 {
 	std::memset(&m_xConstantsBuffer, 0, sizeof(m_xConstantsBuffer));
 	std::memset(&m_xWhiteTexture, 0, sizeof(m_xWhiteTexture));
+	std::memset(&m_xFlatNormalTexture, 0, sizeof(m_xFlatNormalTexture));
 	std::memset(m_axPipelines, 0, sizeof(m_axPipelines));
 }
 
@@ -134,6 +141,13 @@ bool EngineRendererBasicMaterialProvider::Initialise(IRendererBackend* pRenderer
 	textureInfo.ullInitialDataSizeBytes = sizeof(whitePixel);
 	textureInfo.pInitialData = whitePixel;
 	if (!m_pRenderer->CreateTexture(textureInfo, &m_xWhiteTexture))
+	{
+		Shutdown();
+		return false;
+	}
+	const unsigned char flatNormalPixel[4] = { 128, 128, 255, 255 };
+	textureInfo.pInitialData = flatNormalPixel;
+	if (!m_pRenderer->CreateTexture(textureInfo, &m_xFlatNormalTexture))
 	{
 		Shutdown();
 		return false;
@@ -206,9 +220,11 @@ void EngineRendererBasicMaterialProvider::Shutdown()
 		}
 		if (m_xConstantsBuffer.ulGeneration != 0) m_pRenderer->DestroyBuffer(m_xConstantsBuffer);
 		if (m_xWhiteTexture.ulGeneration != 0) m_pRenderer->DestroyTexture(m_xWhiteTexture);
+		if (m_xFlatNormalTexture.ulGeneration != 0) m_pRenderer->DestroyTexture(m_xFlatNormalTexture);
 	}
 	std::memset(&m_xConstantsBuffer, 0, sizeof(m_xConstantsBuffer));
 	std::memset(&m_xWhiteTexture, 0, sizeof(m_xWhiteTexture));
+	std::memset(&m_xFlatNormalTexture, 0, sizeof(m_xFlatNormalTexture));
 	m_pTextureResolver = NULL;
 	m_pRenderer = NULL;
 }
@@ -270,11 +286,18 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 		(pContext->bShadowPass ? 0.5f : pContext->fAlphaCutoff), &constants)) return false;
 	if (!m_pRenderer->UpdateBuffer(m_xConstantsBuffer, 0, &constants, sizeof(constants)) ||
 		!m_pRenderer->SetUniformBuffer(m_xConstantsBuffer)) return false;
-	RendererTextureHandle texture = m_xWhiteTexture;
-	const TEXTURE_HANDLE engineTexture = pMaterial->GetTexture(DIFFUSEMAP);
-	if (engineTexture != NOTFOUND && !m_pTextureResolver->ResolveTexture(engineTexture, &texture)) return false;
+	RendererTextureHandle textures[RENDERER_TEXTURE_SLOT_COUNT];
+	for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot) textures[slot] = m_xWhiteTexture;
+	textures[2] = m_xFlatNormalTexture;
+	const uint32_t engineSlots[] = { 0, 2, 3 };
+	const int materialSlots[] = { DIFFUSEMAP, NORMALMAP, SPECULARMAP };
+	for (uint32_t i = 0; i < 3; ++i)
+	{
+		const TEXTURE_HANDLE engineTexture = pMaterial->GetTexture(materialSlots[i]);
+		if (engineTexture != NOTFOUND && !m_pTextureResolver->ResolveTexture(engineTexture, &textures[engineSlots[i]])) return false;
+	}
 	for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot)
-		if (!m_pRenderer->SetTexture(texture, slot, RENDERER_TEXTURE_FILTER_LINEAR, RENDERER_TEXTURE_ADDRESS_WRAP)) return false;
+		if (!m_pRenderer->SetTexture(textures[slot], slot, RENDERER_TEXTURE_FILTER_LINEAR, RENDERER_TEXTURE_ADDRESS_WRAP)) return false;
 	return true;
 }
 

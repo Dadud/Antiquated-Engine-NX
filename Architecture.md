@@ -238,10 +238,10 @@ for the SDL3 whole-engine prerequisites and integration sequence.
 
 `Engine/Renderer/EngineModelBasic.hlsl` defines a first static-mesh shader variant and compiles for DXIL and SPIR-V
 through the renderer CMake target. `EngineRendererBuildBasicMaterialConstants` packs explicit caller-supplied
-transforms, lighting, and material diffuse color without reading D3D9 state. `EngineRendererBasicMaterialProvider`
-adds opaque/alpha/additive pipelines and opaque or alpha-tested depth shadow casters, and delegates Engine texture conversion to
+transforms, lighting, diffuse/specular colors, and specular power without reading D3D9 state. `EngineRendererBasicMaterialProvider`
+adds diffuse/normal/specular texture bindings at legacy slots 0/2/3, opaque/alpha/additive pipelines and opaque or alpha-tested depth shadow casters, and delegates Engine texture conversion to
 an injected resolver; it skips unsupported shadow materials and rejects unsupported legacy blend modes. Depth-only pipelines can include a pixel shader with no color output for alpha testing. The renderer
-sample exercises the base shader and alpha-tested shadow shader with synthetic vertices that match the Engine mesh layout on Vulkan and DX12, but no
+sample exercises the base shader, normal/specular maps and alpha-tested shadow shader with synthetic vertices that match the Engine mesh layout on Vulkan and DX12, but no
 actual `EngineMesh` has been submitted through it yet. `EngineRendererTextureCache` caches resolver-supplied RGBA8
 copies by Engine texture handle; the platform-specific source/decoder and texture-lifetime invalidation remain caller
 responsibilities. A transitional `EngineRendererDX9TextureSource` extracts loaded D3D9 textures into RGBA8, but

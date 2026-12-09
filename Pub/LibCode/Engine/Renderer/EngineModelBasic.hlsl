@@ -13,6 +13,9 @@ struct EngineModelVertexOutput
 	float4 color : COLOR0;
 	float2 uv : TEXCOORD0;
 	float3 normal : TEXCOORD1;
+	float3 tangent : TEXCOORD2;
+	float3 viewPosition : TEXCOORD3;
+	float3 lightDirection : TEXCOORD4;
 };
 
 struct EngineModelBasicConstants
@@ -26,17 +29,27 @@ struct EngineModelBasicConstants
 	float4 ambient;
 	float4 lightDirection;
 	float4 lightColor;
+	float4 specular;
 	float alphaCutoff;
-	float3 padding;
+	float specularPower;
+	float2 padding;
 };
 
 #if defined(RENDERER_VULKAN)
 [[vk::combinedImageSampler]][[vk::binding(0, 0)]] Texture2D<float4> diffuseTexture : register(t0);
 [[vk::combinedImageSampler]][[vk::binding(0, 0)]] SamplerState diffuseSampler : register(s0);
+[[vk::combinedImageSampler]][[vk::binding(2, 0)]] Texture2D<float4> normalTexture : register(t2);
+[[vk::combinedImageSampler]][[vk::binding(2, 0)]] SamplerState normalSampler : register(s2);
+[[vk::combinedImageSampler]][[vk::binding(3, 0)]] Texture2D<float4> specularTexture : register(t3);
+[[vk::combinedImageSampler]][[vk::binding(3, 0)]] SamplerState specularSampler : register(s3);
 [[vk::binding(7, 0)]] ConstantBuffer<EngineModelBasicConstants> modelConstants;
 #else
 Texture2D<float4> diffuseTexture : register(t0);
 SamplerState diffuseSampler : register(s0);
+Texture2D<float4> normalTexture : register(t2);
+SamplerState normalSampler : register(s2);
+Texture2D<float4> specularTexture : register(t3);
+SamplerState specularSampler : register(s3);
 cbuffer EngineModelBasicConstantsBuffer : register(b1)
 {
 	EngineModelBasicConstants modelConstants;
@@ -49,15 +62,23 @@ EngineModelVertexOutput VSMain(EngineModelVertexInput input)
 #if defined(RENDERER_VULKAN)
 	float4 worldPosition = mul(modelConstants.world, float4(input.position, 1.0));
 	float3 worldNormal = mul((float3x3)modelConstants.normalTransform, input.normal);
+	output.tangent = mul((float3x3)modelConstants.view,
+		mul((float3x3)modelConstants.world, input.tangent));
 	float4 viewPosition = mul(modelConstants.view, worldPosition);
 	output.position = mul(modelConstants.projection, viewPosition);
+	output.viewPosition = viewPosition.xyz;
+	output.normal = normalize(mul((float3x3)modelConstants.view, worldNormal));
+	output.lightDirection = normalize(mul((float3x3)modelConstants.view, -modelConstants.lightDirection.xyz));
 #else
 	float4 worldPosition = mul(float4(input.position, 1.0), modelConstants.world);
 	float3 worldNormal = mul(input.normal, (float3x3)modelConstants.normalTransform);
+	output.tangent = mul(mul(input.tangent, (float3x3)modelConstants.world), (float3x3)modelConstants.view);
 	float4 viewPosition = mul(worldPosition, modelConstants.view);
 	output.position = mul(viewPosition, modelConstants.projection);
+	output.viewPosition = viewPosition.xyz;
+	output.normal = normalize(mul(worldNormal, (float3x3)modelConstants.view));
+	output.lightDirection = normalize(mul(-modelConstants.lightDirection.xyz, (float3x3)modelConstants.view));
 #endif
-	output.normal = normalize(worldNormal);
 	output.color = input.color * modelConstants.diffuse;
 	output.uv = input.uv;
 	return output;
@@ -97,7 +118,17 @@ float4 PSMain(EngineModelVertexOutput input) : SV_Target0
 	float alpha = texel.a * input.color.a;
 	clip(alpha - modelConstants.alphaCutoff);
 	float3 normal = normalize(input.normal);
-	float diffuseAmount = saturate(dot(normal, normalize(-modelConstants.lightDirection.xyz)));
+	float3 tangent = normalize(input.tangent - normal * dot(normal, input.tangent));
+	float3 bitangent = normalize(cross(normal, tangent));
+	float3 mappedNormal = normalTexture.Sample(normalSampler, input.uv).xyz * 2.0 - 1.0;
+	normal = normalize(tangent * mappedNormal.x + bitangent * mappedNormal.y + normal * mappedNormal.z);
+	float3 lightDirection = normalize(input.lightDirection);
+	float diffuseAmount = saturate(dot(normal, lightDirection));
 	float3 lighting = modelConstants.ambient.rgb + modelConstants.lightColor.rgb * diffuseAmount;
-	return float4(texel.rgb * input.color.rgb * lighting, alpha);
+	float3 viewDirection = normalize(-input.viewPosition);
+	float3 halfDirection = normalize(viewDirection + lightDirection);
+	float specularAmount = pow(saturate(dot(normal, halfDirection)), max(modelConstants.specularPower, 1.0));
+	float3 specularMap = specularTexture.Sample(specularSampler, input.uv).rgb;
+	float3 specularLight = modelConstants.specular.rgb * specularMap * modelConstants.lightColor.rgb * specularAmount;
+	return float4(texel.rgb * input.color.rgb * lighting + specularLight, alpha);
 }
