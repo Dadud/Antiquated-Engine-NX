@@ -48,6 +48,8 @@ public:
 	bool CreateRenderTarget(const RendererRenderTargetCreateInfo& createInfo, RendererTextureHandle* pHandle) override;
 	bool SetRenderTarget(RendererTextureHandle handle, float red, float green, float blue, float alpha) override;
 	bool SetDefaultRenderTarget() override;
+	bool SetRenderTargetDepthTexture(RendererTextureHandle handle, uint32_t ulSlot,
+		RendererTextureFilter eFilter, RendererTextureAddressMode eAddressMode) override;
 	bool UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes) override;
 	void DestroyTexture(RendererTextureHandle handle) override;
 	bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot, RendererTextureFilter eFilter,
@@ -102,6 +104,7 @@ private:
 		uint32_t ulHeight;
 		uint32_t ulGeneration;
 		D3D12_RESOURCE_STATES eState;
+		D3D12_RESOURCE_STATES eDepthState;
 		bool bRenderTarget;
 		bool bInitialized;
 	};

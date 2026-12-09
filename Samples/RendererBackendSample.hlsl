@@ -26,6 +26,8 @@ struct SampleConstants
 [[vk::combinedImageSampler]][[vk::binding(2, 0)]] SamplerState maskSampler : register(s2);
 [[vk::combinedImageSampler]][[vk::binding(3, 0)]] Texture2D<float4> glowTexture : register(t3);
 [[vk::combinedImageSampler]][[vk::binding(3, 0)]] SamplerState glowSampler : register(s3);
+[[vk::combinedImageSampler]][[vk::binding(4, 0)]] Texture2D<float> depthTexture : register(t4);
+[[vk::combinedImageSampler]][[vk::binding(4, 0)]] SamplerState depthSampler : register(s4);
 [[vk::combinedImageSampler]][[vk::binding(6, 0)]] Texture2D<float4> reliefTexture : register(t6);
 [[vk::combinedImageSampler]][[vk::binding(6, 0)]] SamplerState reliefSampler : register(s6);
 struct SampleMaterial
@@ -46,6 +48,8 @@ Texture2D<float4> maskTexture : register(t2);
 SamplerState maskSampler : register(s2);
 Texture2D<float4> glowTexture : register(t3);
 SamplerState glowSampler : register(s3);
+Texture2D<float> depthTexture : register(t4);
+SamplerState depthSampler : register(s4);
 Texture2D<float4> reliefTexture : register(t6);
 SamplerState reliefSampler : register(s6);
 cbuffer SampleMaterial : register(b1)
@@ -73,10 +77,11 @@ float4 PSMain(VertexOutput input) : SV_Target0
 	float4 detailColor = detailTexture.Sample(detailSampler, input.uv);
 	float mask = maskTexture.Sample(maskSampler, input.uv).r;
 	float4 glowColor = glowTexture.Sample(glowSampler, input.uv);
+	float depth = depthTexture.Sample(depthSampler, input.uv);
 	float relief = reliefTexture.Sample(reliefSampler, input.uv).r;
 #if defined(RENDERER_VULKAN)
-	return input.color * lerp(baseColor, detailColor, mask) * sampleMaterial.tint + glowColor * 0.1 + relief * 0.02;
+	return (input.color * lerp(baseColor, detailColor, mask) * sampleMaterial.tint + glowColor * 0.1 + relief * 0.02) * (0.5 + depth * 0.5);
 #else
-	return input.color * lerp(baseColor, detailColor, mask) * tint + glowColor * 0.1 + relief * 0.02;
+	return (input.color * lerp(baseColor, detailColor, mask) * tint + glowColor * 0.1 + relief * 0.02) * (0.5 + depth * 0.5);
 #endif
 }

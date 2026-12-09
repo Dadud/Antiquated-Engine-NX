@@ -17,6 +17,7 @@ enum RendererCapabilityFlag
 	RENDERER_CAPABILITY_SHADERS = 1 << 2,
 	RENDERER_CAPABILITY_DEPTH_STENCIL = 1 << 3,
 	RENDERER_CAPABILITY_COMPUTE = 1 << 4,
+	RENDERER_CAPABILITY_SAMPLEABLE_DEPTH = 1 << 5,
 };
 
 enum RendererNativeWindowType
@@ -237,6 +238,13 @@ public:
 	virtual bool SetRenderTarget(RendererTextureHandle handle, float red, float green, float blue, float alpha) { (void)handle; (void)red; (void)green; (void)blue; (void)alpha; return false; }
 	// Switches back to the default surface without clearing it.
 	virtual bool SetDefaultRenderTarget() { return false; }
+	// Selects an initialized target's depth attachment as a sampled texture in this slot.
+	virtual bool SetRenderTargetDepthTexture(RendererTextureHandle handle, uint32_t ulSlot,
+		RendererTextureFilter eFilter = RENDERER_TEXTURE_FILTER_POINT,
+		RendererTextureAddressMode eAddressMode = RENDERER_TEXTURE_ADDRESS_CLAMP)
+	{
+		(void)handle; (void)ulSlot; (void)eFilter; (void)eAddressMode; return false;
+	}
 	// Replaces a texture's full RGBA8 image outside a render frame. Dimensions stay unchanged; updates may wait for GPU work.
 	virtual bool UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes) = 0;
 	virtual void DestroyTexture(RendererTextureHandle handle) = 0;

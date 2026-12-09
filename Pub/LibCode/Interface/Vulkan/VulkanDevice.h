@@ -43,6 +43,8 @@ public:
 	bool CreateRenderTarget(const RendererRenderTargetCreateInfo& createInfo, RendererTextureHandle* pHandle) override;
 	bool SetRenderTarget(RendererTextureHandle handle, float red, float green, float blue, float alpha) override;
 	bool SetDefaultRenderTarget() override;
+	bool SetRenderTargetDepthTexture(RendererTextureHandle handle, uint32_t ulSlot,
+		RendererTextureFilter eFilter, RendererTextureAddressMode eAddressMode) override;
 	bool UpdateTexture(RendererTextureHandle handle, const void* pData, uint64_t ullDataSizeBytes) override;
 	void DestroyTexture(RendererTextureHandle handle) override;
 	bool SetTexture(RendererTextureHandle handle, uint32_t ulSlot, RendererTextureFilter eFilter,
@@ -114,6 +116,7 @@ private:
 		VkImage depthImage;
 		VkDeviceMemory depthMemory;
 		VkImageView depthView;
+		VkImageView depthSampleView;
 		VkFramebuffer framebuffer;
 		VkFormat format;
 		uint32_t width;
@@ -159,6 +162,7 @@ private:
 	std::vector<VkDescriptorPool> m_drawDescriptorPools[kFrameCount];
 	uint32_t m_drawDescriptorPoolIndex[kFrameCount];
 	int m_boundTextures[RENDERER_TEXTURE_SLOT_COUNT];
+	bool m_boundDepthTextures[RENDERER_TEXTURE_SLOT_COUNT];
 	uint32_t m_boundSamplers[RENDERER_TEXTURE_SLOT_COUNT];
 	int m_boundUniformBuffer;
 	RendererTextureHandle m_fallbackTexture;

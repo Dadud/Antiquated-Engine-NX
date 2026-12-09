@@ -202,6 +202,7 @@ int main(int argc, char** argv)
 	pipelineInfo.ulVertexAttributeCount = 3;
 	pipelineInfo.ulVertexStrideBytes = sizeof(SampleVertex);
 	pipelineInfo.eTopology = RENDERER_TOPOLOGY_TRIANGLE_LIST;
+	pipelineInfo.ulDepthFlags = RENDERER_DEPTH_TEST | RENDERER_DEPTH_WRITE;
 	pipelineInfo.ulPushConstantSizeBytes = 64;
 	pipelineInfo.eCullMode = RENDERER_CULL_NONE;
 	resourcesReady = resourcesReady && renderer->CreateGraphicsPipeline(pipelineInfo, &pipeline);
@@ -274,6 +275,8 @@ int main(int argc, char** argv)
 				!renderer->SetDefaultRenderTarget() ||
 				!renderer->SetScissorRect(surfaceScissor) ||
 				!renderer->SetTexture(renderTarget, 0) ||
+				!renderer->SetRenderTargetDepthTexture(renderTarget, 4, RENDERER_TEXTURE_FILTER_POINT,
+					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 				!renderer->DrawIndexed(3, 0, 0) || !renderer->EndRenderFrame())
 			{
 				std::fprintf(stderr, "Renderer frame submission failed.\n");
