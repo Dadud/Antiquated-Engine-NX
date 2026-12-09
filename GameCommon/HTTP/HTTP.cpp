@@ -3,6 +3,10 @@
 #include <limits.h>
 #include "StandardDef.h"
 
+#if defined(_WIN32)
+#include <intrin.h>
+#endif
+
 #include "HTTP.h"
 #include "HTTPFetch.h"
 
@@ -32,6 +36,7 @@ enum
 	HTTP_DOWNLOAD_STATE_QUEUED,
 	HTTP_DOWNLOAD_STATE_IN_PROGRESS,
 	HTTP_DOWNLOAD_COMPLETED,
+	HTTP_DOWNLOAD_STATE_CALLBACK,
 };
 
 //#define HTTP_POST_LOGGING
@@ -44,12 +49,54 @@ BOOL					mbHTTPDownloadKillThread = FALSE;
 BOOL					mbHTTPInitialised = FALSE;
 int						mnHTTPNumDownloadsInProgress = 0;
 
+#if defined(_WIN32)
+static volatile LONG glHTTPStateLock = 0;
+static void HTTPLockState( void )
+{
+	while ( _InterlockedCompareExchange( &glHTTPStateLock, 1, 0 ) != 0 ) { }
+}
+static void HTTPUnlockState( void )
+{
+	_InterlockedExchange( &glHTTPStateLock, 0 );
+}
+#elif defined(__GNUC__) || defined(__clang__)
+static volatile int glHTTPStateLock = 0;
+static void HTTPLockState( void )
+{
+	while ( __sync_lock_test_and_set( &glHTTPStateLock, 1 ) != 0 ) { }
+}
+static void HTTPUnlockState( void )
+{
+	__sync_lock_release( &glHTTPStateLock );
+}
+#else
+#error HTTP queue synchronization needs a supported platform atomic primitive
+#endif
+
+static int gnHTTPUpdatesInProgress = 0;
+static BOOL gbHTTPUpdateActive = FALSE;
+static BOOL gbHTTPShutdownInProgress = FALSE;
+static BOOL gbHTTPShutdownDeferred = FALSE;
+
+#if defined(_MSC_VER)
+__declspec(thread) static int gnHTTPCallbackDepth = 0;
+#elif defined(__GNUC__) || defined(__clang__)
+static __thread int gnHTTPCallbackDepth = 0;
+#else
+#error HTTP callback reentrancy needs thread-local storage
+#endif
+
 BOOL		HTTPThreadShutdownRequested( void )
 {
-	return( mbHTTPDownloadKillThread );
+BOOL bShutdownRequested;
+
+	HTTPLockState();
+	bShutdownRequested = mbHTTPDownloadKillThread;
+	HTTPUnlockState();
+	return( bShutdownRequested );
 }
 
-HTTPDownloadDetails*	HTTPDownloadGetNewDetails( void )
+static HTTPDownloadDetails*	HTTPDownloadGetNewDetails( void )
 {
 int		nLoop;
 
@@ -71,7 +118,7 @@ char* pcPostBody = NULL;
 BYTE* pbResponse = NULL;
 size_t nURLLength;
 
-	if ( !HTTPStringFitsAllocation( szURL ) || !mbHTTPInitialised || mbHTTPDownloadKillThread || nBodyLen < 0 || nBodyLen == INT_MAX || ( nBodyLen > 0 && pbBody == NULL ) )
+	if ( !HTTPStringFitsAllocation( szURL ) || nBodyLen < 0 || nBodyLen == INT_MAX || ( nBodyLen > 0 && pbBody == NULL ) )
 	{
 		return( NULL );
 	}
@@ -80,12 +127,26 @@ size_t nURLLength;
 		return( NULL );
 	}
 
+	HTTPLockState();
+	if ( !mbHTTPInitialised || mbHTTPDownloadKillThread )
+	{
+		HTTPUnlockState();
+		return( NULL );
+	}
 	pxDetails = HTTPDownloadGetNewDetails();
-	if ( pxDetails == NULL ) return( NULL );
+	if ( pxDetails == NULL )
+	{
+		HTTPUnlockState();
+		return( NULL );
+	}
 
 	nURLLength = strlen( szURL );
 	pcURL = (char*)SystemMalloc( (int)nURLLength + 1 );
-	if ( pcURL == NULL ) return( NULL );
+	if ( pcURL == NULL )
+	{
+		HTTPUnlockState();
+		return( NULL );
+	}
 	strcpy( pcURL, szURL );
 
 	if ( bPost )
@@ -94,6 +155,7 @@ size_t nURLLength;
 		if ( pcPostBody == NULL )
 		{
 			SystemFree( pcURL );
+			HTTPUnlockState();
 			return( NULL );
 		}
 		if ( nBodyLen > 0 ) memcpy( pcPostBody, pbBody, nBodyLen );
@@ -106,6 +168,7 @@ size_t nURLLength;
 		{
 			if ( pcPostBody ) SystemFree( pcPostBody );
 			SystemFree( pcURL );
+			HTTPUnlockState();
 			return( NULL );
 		}
 	}
@@ -131,6 +194,7 @@ size_t nURLLength;
 	// Publish only after every required allocation and field initialization succeeds.
 	pxDetails->nState = HTTP_DOWNLOAD_STATE_QUEUED;
 	mnHTTPNumDownloadsInProgress++;
+	HTTPUnlockState();
 	return( pxDetails );
 }
 
@@ -175,24 +239,43 @@ long WINAPI HTTPCommonDownloadNewThread(long lParam)
 { 
 HTTPDownloadDetails*	pxDetails;
 int			nRet;
+BOOL bShutdownRequested;
 
 	HTTPFetchSystemInit();
 
-	while( mbHTTPDownloadKillThread == FALSE )
+	for ( ;; )
 	{
-		if ( mbHTTPDownloadJobPending == TRUE )
+		HTTPLockState();
+		bShutdownRequested = mbHTTPDownloadKillThread;
+		pxDetails = NULL;
+		if ( bShutdownRequested == FALSE && mbHTTPDownloadJobPending == TRUE )
 		{
 			pxDetails = mpxHTTPDownloadNextJob;
-			pxDetails->nState = HTTP_DOWNLOAD_STATE_IN_PROGRESS;
+			if ( pxDetails && pxDetails->nState == HTTP_DOWNLOAD_STATE_QUEUED )
+			{
+				pxDetails->nState = HTTP_DOWNLOAD_STATE_IN_PROGRESS;
+			}
+			else
+			{
+				pxDetails = NULL;
+			}
 			mpxHTTPDownloadNextJob = NULL;
+			mbHTTPDownloadJobPending = FALSE;
+		}
+		HTTPUnlockState();
+
+		if ( bShutdownRequested ) break;
+		if ( pxDetails )
+		{
 
 #ifdef HTTP_POST_LOGGING
 			HTTPLog( pxDetails->pcFullURL, pxDetails->pcPostFields, pxDetails->nPostBodyLen );
 #endif
-			mbHTTPDownloadJobPending = FALSE;
 			nRet = HTTPPerformFetch( pxDetails->pcFullURL, pxDetails );
+			HTTPLockState();
 			pxDetails->nResponseCode = nRet;
 			pxDetails->nState = HTTP_DOWNLOAD_COMPLETED;
+			HTTPUnlockState();
 		}
 		else
 		{
@@ -238,6 +321,27 @@ void	HTTPResetDownloadDetails( HTTPDownloadDetails*	pxDownloadDetails )
 
 }
 
+// Called with the state lock held, after the worker has been joined and all
+// HTTPUpdate calls have stopped using request slots.
+static void HTTPFinalizeShutdownLocked( void )
+{
+int nLoop;
+
+	HTTPFetchGlobalShutdown();
+	for ( nLoop = 0; nLoop < MAX_HTTP_DOWNLOADS; nLoop++ )
+	{
+		HTTPResetDownloadDetails( &maHTTPDownloadDetails[nLoop] );
+	}
+	mnHTTPNumDownloadsInProgress = 0;
+	mbHTTPDownloadJobPending = FALSE;
+	mpxHTTPDownloadNextJob = NULL;
+	mhHTTPDownloadThread = 0;
+	mbHTTPInitialised = FALSE;
+	gbHTTPUpdateActive = FALSE;
+	gbHTTPShutdownInProgress = FALSE;
+	gbHTTPShutdownDeferred = FALSE;
+}
+
 //------------------------------------------------------------------------------------
 //-  HTTPUpdate ---------- Must be called regularly to receive callbacks
 //   (When a download gets to HTTP_DOWNLOAD_COMPLETED state, this frees up allocated data within the details
@@ -245,43 +349,88 @@ void	HTTPResetDownloadDetails( HTTPDownloadDetails*	pxDownloadDetails )
 //----------------------------------------------------------------
 void		HTTPUpdate( float fDelta )
 {
-	if ( mnHTTPNumDownloadsInProgress > 0 )
+HTTPDownloadDetails* pxDownloadDetails;
+HTTPResponseHandler fnCallback;
+BYTE* pbResponse;
+int nResponseCode;
+int nResponseLength;
+void* vpParam;
+int nLoop;
+
+	HTTPLockState();
+	if ( mbHTTPInitialised == FALSE || mbHTTPDownloadKillThread || gbHTTPUpdateActive )
 	{
-	HTTPDownloadDetails*	pxDownloadDetails;
-	int		nLoop;
+		HTTPUnlockState();
+		return;
+	}
+	gbHTTPUpdateActive = TRUE;
+	gnHTTPUpdatesInProgress++;
+	HTTPUnlockState();
 
-		for( nLoop = 0; nLoop < MAX_HTTP_DOWNLOADS; nLoop++ )
+	for ( nLoop = 0; nLoop < MAX_HTTP_DOWNLOADS; nLoop++ )
+	{
+		HTTPLockState();
+		if ( mbHTTPDownloadKillThread )
 		{
-			pxDownloadDetails = maHTTPDownloadDetails + nLoop;
+			HTTPUnlockState();
+			break;
+		}
 
-			switch( pxDownloadDetails->nState )
+		pxDownloadDetails = maHTTPDownloadDetails + nLoop;
+		switch ( pxDownloadDetails->nState )
+		{
+		case HTTP_DOWNLOAD_STATE_QUEUED:
+			if ( mbHTTPDownloadJobPending == FALSE )
 			{
-			case HTTP_DOWNLOAD_STATE_QUEUED:
-				if ( mbHTTPDownloadJobPending == FALSE )
-				{
-					mpxHTTPDownloadNextJob = pxDownloadDetails;
-					mbHTTPDownloadJobPending = TRUE;
-				}
-				break;
-			case HTTP_DOWNLOAD_COMPLETED:
-				if ( pxDownloadDetails->fnResponseCallback )
-				{
-					pxDownloadDetails->fnResponseCallback( pxDownloadDetails->nResponseCode, pxDownloadDetails->pbResponseBuffer, pxDownloadDetails->nTotalBytes, pxDownloadDetails->vpCBParam );
-				}
-			
+				mpxHTTPDownloadNextJob = pxDownloadDetails;
+				mbHTTPDownloadJobPending = TRUE;
+			}
+			HTTPUnlockState();
+			break;
+		case HTTP_DOWNLOAD_COMPLETED:
+			pxDownloadDetails->nState = HTTP_DOWNLOAD_STATE_CALLBACK;
+			fnCallback = pxDownloadDetails->fnResponseCallback;
+			pbResponse = pxDownloadDetails->pbResponseBuffer;
+			nResponseCode = pxDownloadDetails->nResponseCode;
+			nResponseLength = pxDownloadDetails->nTotalBytes;
+			vpParam = pxDownloadDetails->vpCBParam;
+			HTTPUnlockState();
+
+			if ( fnCallback )
+			{
+				gnHTTPCallbackDepth++;
+				fnCallback( nResponseCode, pbResponse, nResponseLength, vpParam );
+				gnHTTPCallbackDepth--;
+			}
+
+			HTTPLockState();
+			if ( pxDownloadDetails->nState == HTTP_DOWNLOAD_STATE_CALLBACK )
+			{
 				HTTPResetDownloadDetails( pxDownloadDetails );
 				mnHTTPNumDownloadsInProgress--;
-				break;
-			default:
-				break;
 			}
+			HTTPUnlockState();
+			break;
+		default:
+			HTTPUnlockState();
+			break;
 		}
 	}
+
+	HTTPLockState();
+	gnHTTPUpdatesInProgress--;
+	gbHTTPUpdateActive = FALSE;
+	if ( gnHTTPUpdatesInProgress == 0 && gbHTTPShutdownDeferred )
+	{
+		HTTPFinalizeShutdownLocked();
+	}
+	HTTPUnlockState();
 }
 
 //------------------------------------------------------------------------------------
 void		HTTPInitialise( void )
 {
+	HTTPLockState();
 	if ( mbHTTPInitialised == FALSE )
 	{
 	int		nLoop;
@@ -302,6 +451,8 @@ void		HTTPInitialise( void )
 		if ( mhHTTPDownloadThread == 0 )
 		{
 			HTTPFetchGlobalShutdown();
+			mbHTTPDownloadKillThread = FALSE;
+			HTTPUnlockState();
 			return;
 		}
 		#else
@@ -309,19 +460,32 @@ void		HTTPInitialise( void )
 		#endif
 		mbHTTPInitialised = TRUE;
 	}
+	HTTPUnlockState();
 }
 
 
 
 void		HTTPShutdown( void )
 {
-int		nLoop;
+SYS_THREAD_HANDLE hThread;
 
-	if ( mbHTTPInitialised == FALSE ) return;
-	mbHTTPDownloadKillThread = TRUE;
-	#if defined(UNIX) || defined(_WIN32)
-	if ( mhHTTPDownloadThread != 0 && SysJoinThread( mhHTTPDownloadThread ) == FALSE )
+	HTTPLockState();
+	if ( mbHTTPInitialised == FALSE || gbHTTPShutdownInProgress )
 	{
+		HTTPUnlockState();
+		return;
+	}
+	gbHTTPShutdownInProgress = TRUE;
+	mbHTTPDownloadKillThread = TRUE;
+	hThread = mhHTTPDownloadThread;
+	HTTPUnlockState();
+
+	#if defined(UNIX) || defined(_WIN32)
+	if ( hThread != 0 && SysJoinThread( hThread ) == FALSE )
+	{
+		HTTPLockState();
+		gbHTTPShutdownInProgress = FALSE;
+		HTTPUnlockState();
 		SysUserPrint( 0, "ERROR: HTTP shutdown could not join its worker; retaining state" );
 		return;
 	}
@@ -329,17 +493,24 @@ int		nLoop;
 	SysSleep(5);
 	#endif
 
-	HTTPFetchGlobalShutdown();
-
-	for ( nLoop = 0; nLoop < MAX_HTTP_DOWNLOADS; nLoop++ )
+	for ( ;; )
 	{
-		HTTPResetDownloadDetails( &maHTTPDownloadDetails[nLoop] );
+		HTTPLockState();
+		if ( gnHTTPUpdatesInProgress == 0 )
+		{
+			HTTPFinalizeShutdownLocked();
+			HTTPUnlockState();
+			return;
+		}
+		if ( gnHTTPCallbackDepth > 0 )
+		{
+			gbHTTPShutdownDeferred = TRUE;
+			HTTPUnlockState();
+			return;
+		}
+		HTTPUnlockState();
+		SysSleep( 1 );
 	}
-	mnHTTPNumDownloadsInProgress = 0;
-	mbHTTPDownloadJobPending = FALSE;
-	mpxHTTPDownloadNextJob = NULL;
-	mhHTTPDownloadThread = 0;
-	mbHTTPInitialised = FALSE;
 }
 
 

@@ -1,0 +1,19 @@
+# Visual Studio project intermediates
+/Pub/Objs/
+/Samples/Objs/
+/Tools/Objs/
+/Samples/04_Milkd.*/
+
+# Local build products
+/Exe/*.exe
+/Exe/*.pdb
+/Pub/Libs/*D.lib
+/Pub/Libs/EngineD-*.lib
+/Pub/Libs/InterfaceD-*.lib
+/Pub/Libs/*.pdb
+/Pub/Libs/*.idb
+/Pub/Libs/Interface.bsc
+
+# Python bytecode
+__pycache__/
+*.py[cod]

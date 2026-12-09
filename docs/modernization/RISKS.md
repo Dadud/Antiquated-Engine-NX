@@ -3,7 +3,7 @@
 | Risk | Likelihood / impact | Mitigation / decision gate |
 |---|---|---|
 | Shipped games break on ABI/API or asset changes | High / critical | Additive facade, ABI and ATM fixtures, owner sign-off before removals. |
-| HTTP queue races can corrupt requests or access freed state | Confirmed / high | Admission failures now return `0`; Windows/Linux shutdown joins the worker before freeing state. Synchronize queue ownership and add shutdown/reinit/concurrency stress coverage; Marmalade has no verified join path. |
+| HTTP queue races can corrupt requests or access freed state | Confirmed / high | Admission, dispatch, completion, callback claiming, and lifecycle state are now protected by a private lock; Windows/Linux shutdown joins the worker and waits for active updates before releasing state. The local probe covers simultaneous admission/update calls, but live-worker sanitizer stress remains open; Marmalade has no verified join path. |
 | TLS trust behavior differs by platform/backend | Partially mitigated / high | Peer and hostname verification plus Windows native CA support are enabled and locally covered for trusted, untrusted and wrong-host certificates. Add expired-certificate coverage and validate each platform's trust-store behavior before claiming platform support. |
 | Missing game/server source hides runtime contracts | Confirmed / high | Request owner requirements/traces before networking/protocol/platform claims. |
 | Partial source paths mistaken for supported features | High / high | Mark partial/unverified; runtime tests and issue closure evidence. |

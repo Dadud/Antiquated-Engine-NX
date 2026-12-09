@@ -6,7 +6,20 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef DWORD (WINAPI *HTTP_TEST_THREAD_START)( LPVOID );
+extern "C" __declspec(dllimport) HANDLE WINAPI CreateThread( HANDLE, size_t, HTTP_TEST_THREAD_START, LPVOID, DWORD, LPDWORD );
+extern "C" __declspec(dllimport) DWORD WINAPI WaitForMultipleObjects( DWORD, const HANDLE*, BOOL, DWORD );
+extern "C" __declspec(dllimport) DWORD WINAPI WaitForSingleObject( HANDLE, DWORD );
+extern "C" __declspec(dllimport) BOOL WINAPI GetExitCodeThread( HANDLE, LPDWORD );
+extern "C" __declspec(dllimport) BOOL WINAPI CloseHandle( HANDLE );
+
+#define HTTP_TEST_INFINITE 0xFFFFFFFF
+#define HTTP_TEST_WAIT_FAILED 0xFFFFFFFF
+#define HTTP_TEST_WAIT_OBJECT_0 0
+
 extern size_t HTTPDataReceive( const void* pMem, size_t size, size_t num, void* pData );
+extern HTTPDownloadDetails maHTTPDownloadDetails[16];
+extern int mnHTTPNumDownloadsInProgress;
 
 static int g_nMallocCalls = 0;
 static int g_nFailAllocation = 0;
@@ -122,6 +135,121 @@ int nLoop;
 	return( TRUE );
 }
 
+#define HTTP_TEST_CONCURRENT_THREADS 32
+
+static DWORD WINAPI HTTPConcurrentRequestThread( LPVOID vpParam )
+{
+	(void)vpParam;
+	return( (DWORD)HTTPGet( "https://localhost/concurrent", NULL, NULL ) );
+}
+
+static DWORD WINAPI HTTPConcurrentUpdateThread( LPVOID vpParam )
+{
+	(void)vpParam;
+	HTTPUpdate( 0.0f );
+	return( 1 );
+}
+
+static BOOL RunConcurrentThreadBatch( HTTP_TEST_THREAD_START pfnThread, int* pnSuccessCount )
+{
+HANDLE ahThreads[HTTP_TEST_CONCURRENT_THREADS];
+DWORD dwResult;
+int nCreated = 0;
+int nLoop;
+BOOL bSucceeded = TRUE;
+
+	*pnSuccessCount = 0;
+	for ( nLoop = 0; nLoop < HTTP_TEST_CONCURRENT_THREADS; nLoop++ )
+	{
+		ahThreads[nLoop] = CreateThread( NULL, 0, pfnThread, NULL, 0, NULL );
+		if ( ahThreads[nLoop] == NULL )
+		{
+			bSucceeded = FALSE;
+			break;
+		}
+		nCreated++;
+	}
+
+	if ( nCreated > 0 )
+	{
+		if ( WaitForMultipleObjects( nCreated, ahThreads, TRUE, HTTP_TEST_INFINITE ) == HTTP_TEST_WAIT_FAILED )
+		{
+			bSucceeded = FALSE;
+		}
+		for ( nLoop = 0; nLoop < nCreated; nLoop++ )
+		{
+			if ( WaitForSingleObject( ahThreads[nLoop], HTTP_TEST_INFINITE ) != HTTP_TEST_WAIT_OBJECT_0 ||
+				 GetExitCodeThread( ahThreads[nLoop], &dwResult ) == FALSE )
+			{
+				bSucceeded = FALSE;
+			}
+			else if ( dwResult != 0 )
+			{
+				(*pnSuccessCount)++;
+			}
+			CloseHandle( ahThreads[nLoop] );
+		}
+	}
+	return( bSucceeded && nCreated == HTTP_TEST_CONCURRENT_THREADS );
+}
+
+static BOOL TestConcurrentQueueAccess( void )
+{
+int nAcceptedRequests;
+int nCompletedUpdates;
+
+	HTTPInitialise();
+	if ( RunConcurrentThreadBatch( HTTPConcurrentRequestThread, &nAcceptedRequests ) == FALSE ||
+		 nAcceptedRequests != 16 )
+	{
+		HTTPShutdown();
+		return( FALSE );
+	}
+	if ( RunConcurrentThreadBatch( HTTPConcurrentUpdateThread, &nCompletedUpdates ) == FALSE ||
+		 nCompletedUpdates != HTTP_TEST_CONCURRENT_THREADS )
+	{
+		HTTPShutdown();
+		return( FALSE );
+	}
+
+	HTTPShutdown();
+	return( TRUE );
+}
+
+#define HTTP_TEST_DOWNLOAD_COMPLETED_STATE 3
+
+static BOOL gbHTTPShutdownCallbackCalled = FALSE;
+
+static void HTTPShutdownFromResponseCallback( int nResponseCode, unsigned char* pbResponse, int nResponseLength, void* vpParam )
+{
+	(void)nResponseCode;
+	(void)pbResponse;
+	(void)nResponseLength;
+	(void)vpParam;
+	gbHTTPShutdownCallbackCalled = TRUE;
+	HTTPShutdown();
+}
+
+static BOOL TestShutdownFromCallback( void )
+{
+	HTTPInitialise();
+	gbHTTPShutdownCallbackCalled = FALSE;
+	maHTTPDownloadDetails[0].fnResponseCallback = HTTPShutdownFromResponseCallback;
+	maHTTPDownloadDetails[0].nState = HTTP_TEST_DOWNLOAD_COMPLETED_STATE;
+	mnHTTPNumDownloadsInProgress = 1;
+
+	HTTPUpdate( 0.0f );
+	if ( gbHTTPShutdownCallbackCalled == FALSE || HTTPGet( "https://localhost/after-shutdown", NULL, NULL ) != 0 )
+	{
+		HTTPShutdown();
+		return( FALSE );
+	}
+
+	HTTPInitialise();
+	HTTPShutdown();
+	return( TRUE );
+}
+
 int main( int nArgc, char** ppszArgv )
 {
 	if ( nArgc != 3 )
@@ -147,6 +275,18 @@ int main( int nArgc, char** ppszArgv )
 		return( 5 );
 	}
 	printf( "HTTP request admission test passed.\n" );
+	if ( TestConcurrentQueueAccess() == FALSE )
+	{
+		fprintf( stderr, "HTTP concurrent queue access test failed.\n" );
+		return( 6 );
+	}
+	printf( "HTTP concurrent queue access test passed.\n" );
+	if ( TestShutdownFromCallback() == FALSE )
+	{
+		fprintf( stderr, "HTTP shutdown-from-callback test failed.\n" );
+		return( 7 );
+	}
+	printf( "HTTP shutdown-from-callback test passed.\n" );
 
 	HTTPFetchGlobalInit();
 	HTTPFetchSystemInit();
