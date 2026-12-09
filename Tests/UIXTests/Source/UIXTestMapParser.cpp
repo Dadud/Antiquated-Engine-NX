@@ -35,6 +35,11 @@ static void UIXTestMapPacketHandler( int nPacketType, void* pxMapPacket )
 	}
 }
 
+static void UIXTestMapPacketCountHandler( int nPacketType, void* pxMapPacket )
+{
+	if ( ( nPacketType == MAP_FOREST ) && ( pxMapPacket != NULL ) ) msnMapPacketCount++;
+}
+
 static BOOL UIXTestWriteMapFixture( const char* szFilename, const unsigned char* pbHeader, int nHeaderSize, const unsigned char* pbPacket, size_t uPacketSize )
 {
 FILE* pFile = fopen( szFilename, "wb" );
@@ -67,6 +72,7 @@ static const char* aszInvalidHeaderPaths[] =
 	"Data/uix_parser_map_bad_coords.map",
 };
 unsigned char abHeader[16];
+unsigned char abPacket[513];
 int nFailed = 0;
 int nLoop;
 
@@ -110,6 +116,33 @@ int nLoop;
 		printf( "Map loader: FAILED to create legacy v4 fixture\n" );
 		nFailed++;
 	}
+
+	MapDataRegisterPacketHandler( MAP_FOREST, UIXTestMapPacketCountHandler );
+	for ( nLoop = 0; nLoop <= 513; nLoop++ )
+	{
+		int nBytesToWrite = ( nLoop < 4 ) ? 4 : nLoop;
+		int nPacketCountBefore = msnMapPacketCount;
+		memset( abPacket, 0, sizeof( abPacket ) );
+		abPacket[0] = 0x50;
+		abPacket[1] = MAP_FOREST;
+		abPacket[2] = (unsigned char)( nLoop & 0xFF );
+		abPacket[3] = (unsigned char)( ( nLoop >> 8 ) & 0xFF );
+		if ( !UIXTestWriteMapFixture( "Data/uix_parser_map_length.map", abValidHeader, 16, abPacket, nBytesToWrite ) )
+		{
+			printf( "Map loader: FAILED to create packet length fixture %d\n", nLoop );
+			nFailed++;
+			break;
+		}
+		MapFileLoad( "Data/uix_parser_map_length.map" );
+		if ( ( nLoop >= 4 && nLoop <= 512 && msnMapPacketCount != nPacketCountBefore + 1 ) ||
+			 ( ( nLoop < 4 || nLoop > 512 ) && msnMapPacketCount != nPacketCountBefore ) )
+		{
+			printf( "Map loader: FAILED packet length boundary %d\n", nLoop );
+			nFailed++;
+		}
+		remove( "Data/uix_parser_map_length.map" );
+	}
+	if ( nFailed == 0 ) printf( "Map loader: PASS packet lengths 0 through 513\n" );
 
 	for ( nLoop = 0; nLoop < (int)( sizeof( aszInvalidHeaderPaths ) / sizeof( aszInvalidHeaderPaths[0] ) ); nLoop++ )
 	{
