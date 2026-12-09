@@ -39,8 +39,8 @@ The Win32 procedure currently maps `WM_MOUSEMOVE`, left/right button transitions
 
 - Add an SDL3 host configuration to CMake or a dedicated CMake application target that compiles the relevant first-party Engine, Interface, GameCommon platform, and CodeUtil sources. The current CMake project builds only the standalone renderer seam/sample.
 - Add a matching selectable Visual Studio configuration only after the source set and runtime dependencies are defined. Preserve all existing DX9 project configurations. GameCommon has no standalone project, so each consuming application configuration must select exactly one platform implementation.
+- The experimental CMake target now gates Vulkan and DX12 sources with `ANTIQUE_ENABLE_VULKAN` and `ANTIQUE_ENABLE_DX12`; DX12 defaults off outside Windows. The vcpkg manifest still installs SDL3's Vulkan feature and `vulkan-loader` unconditionally, so manifest-level feature selection remains to be added if Vulkan-free dependency installation is needed.
 - Define SDL3 linkage/deployment for Windows (including runtime DLL handling if using the dynamic triplet), Vulkan loader/runtime requirements, DX12 system libraries, and non-Windows platform libraries. The current root vcpkg manifest lists SDL3 with Vulkan support, `vulkan-loader`, and `directx-dxc`, but existing `.vcxproj` files do not consume this manifest.
-- Add platform gating so a Vulkan-only Linux build does not compile/link DX12, and a DX12 Windows build does not require a Vulkan SDK unless Vulkan is selected. The current experimental CMake target requires Vulkan unconditionally.
 - Audit CodeUtil OS services and build assumptions for any new target OS: timers/sleep, filesystem paths, dialogs, clipboard, registry/settings, process launch, sockets, threads, and crash handling. SDL does not replace these engine services automatically.
 
 ### 5. Keep audio migration separate from window/input migration

@@ -221,10 +221,10 @@ Live vs dead code paths
 When changing a public function, update the live DX9 implementation; update other back-ends only if they
 contain that function and the change is mechanical (signature), so they don't silently rot further.
 
-The root CMake project builds the experimental `AntiquatedRendererBackend` library with SDL3 and Vulkan
-dependencies and the `RendererBackendSample` indexed textured-triangle executable. DXC compiles its sample shader to
-DXIL and SPIR-V. It is not yet a CMake build of the
-Engine or Interface modules.
+The root CMake project builds the experimental `AntiquatedRendererBackend` library with SDL3 and the
+`RendererBackendSample` indexed textured-triangle executable. `ANTIQUE_ENABLE_VULKAN` and
+`ANTIQUE_ENABLE_DX12` select backend sources; DXC compiles the sample shader formats for the enabled backends. It is
+not yet a CMake build of the Engine or Interface modules.
 
 The SDL3 application/platform port audit and staged follow-up work are recorded in
 [`docs/rendering/SDL3_ENGINE_PORT_PLAN.md`](docs/rendering/SDL3_ENGINE_PORT_PLAN.md). SDL3 currently hosts only the

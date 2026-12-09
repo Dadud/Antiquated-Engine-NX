@@ -37,12 +37,30 @@ static bool LoadFile(const char* pPath, std::vector<unsigned char>* pBytes)
 
 int main(int argc, char** argv)
 {
+#if defined(RENDERER_SAMPLE_HAS_VULKAN)
 	RendererBackendType backendType = RENDERER_BACKEND_VULKAN;
+#elif defined(RENDERER_SAMPLE_HAS_DX12)
+	RendererBackendType backendType = RENDERER_BACKEND_DX12;
+#endif
 	if (argc > 1 && std::strcmp(argv[1], "dx12") == 0)
 	{
+#if defined(RENDERER_SAMPLE_HAS_DX12)
 		backendType = RENDERER_BACKEND_DX12;
+#else
+		std::fprintf(stderr, "DX12 backend was not built.\n");
+		return 2;
+#endif
 	}
-	else if (argc > 1 && std::strcmp(argv[1], "vulkan") != 0)
+	else if (argc > 1 && std::strcmp(argv[1], "vulkan") == 0)
+	{
+#if defined(RENDERER_SAMPLE_HAS_VULKAN)
+		backendType = RENDERER_BACKEND_VULKAN;
+#else
+		std::fprintf(stderr, "Vulkan backend was not built.\n");
+		return 2;
+#endif
+	}
+	else if (argc > 1)
 	{
 		std::fprintf(stderr, "Usage: RendererBackendSample [vulkan|dx12]\n");
 		return 2;

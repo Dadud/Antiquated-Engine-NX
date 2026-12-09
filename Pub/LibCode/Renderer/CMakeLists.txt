@@ -1,12 +1,36 @@
+option(ANTIQUE_ENABLE_VULKAN "Build the SDL3 Vulkan renderer backend" ON)
+if(WIN32)
+	option(ANTIQUE_ENABLE_DX12 "Build the Win32 Direct3D 12 renderer backend" ON)
+else()
+	option(ANTIQUE_ENABLE_DX12 "Build the Win32 Direct3D 12 renderer backend" OFF)
+endif()
+
 find_package(SDL3 CONFIG REQUIRED)
-find_package(Vulkan REQUIRED)
 find_program(DXC_EXECUTABLE NAMES dxc REQUIRED)
+
+if(ANTIQUE_ENABLE_VULKAN)
+	find_package(Vulkan REQUIRED)
+endif()
+if(ANTIQUE_ENABLE_DX12 AND NOT WIN32)
+	message(FATAL_ERROR "ANTIQUE_ENABLE_DX12 requires a Windows target.")
+endif()
+if(NOT ANTIQUE_ENABLE_VULKAN AND NOT ANTIQUE_ENABLE_DX12)
+	message(FATAL_ERROR "Enable at least one renderer backend.")
+endif()
 
 set(RENDERER_SAMPLE_SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/renderer_sample_shaders")
 file(MAKE_DIRECTORY "${RENDERER_SAMPLE_SHADER_DIR}")
 set(RENDERER_SAMPLE_SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../../Samples/RendererBackendSample.hlsl")
 
-foreach(SHADER_BACKEND IN ITEMS dxil spirv)
+set(RENDERER_SAMPLE_BACKENDS)
+if(ANTIQUE_ENABLE_DX12)
+	list(APPEND RENDERER_SAMPLE_BACKENDS dxil)
+endif()
+if(ANTIQUE_ENABLE_VULKAN)
+	list(APPEND RENDERER_SAMPLE_BACKENDS spirv)
+endif()
+
+foreach(SHADER_BACKEND IN LISTS RENDERER_SAMPLE_BACKENDS)
 	if(SHADER_BACKEND STREQUAL "dxil")
 		set(SHADER_ARGS -DRENDERER_DX12=1)
 	else()
@@ -32,24 +56,38 @@ add_custom_target(RendererBackendSampleShaders DEPENDS ${RENDERER_SAMPLE_SHADERS
 
 add_library(AntiquatedRendererBackend STATIC
 	RendererBackendFactory.cpp
-	../Interface/Vulkan/VulkanDevice.cpp
 )
 
-if(WIN32)
+if(ANTIQUE_ENABLE_VULKAN)
+	target_sources(AntiquatedRendererBackend PRIVATE
+		../Interface/Vulkan/VulkanDevice.cpp
+	)
+	target_compile_definitions(AntiquatedRendererBackend PUBLIC ENABLE_VULKAN_RENDERER)
+	target_link_libraries(AntiquatedRendererBackend PUBLIC Vulkan::Vulkan)
+endif()
+
+if(ANTIQUE_ENABLE_DX12)
 	target_sources(AntiquatedRendererBackend PRIVATE
 		../Interface/DirectX/DX12Device/DX12Device.cpp
 	)
 	target_link_libraries(AntiquatedRendererBackend PRIVATE d3d12 dxgi)
+else()
+	target_compile_definitions(AntiquatedRendererBackend PRIVATE RENDERER_DISABLE_DX12)
 endif()
 
 target_compile_features(AntiquatedRendererBackend PUBLIC cxx_std_14)
-target_compile_definitions(AntiquatedRendererBackend PUBLIC ENABLE_VULKAN_RENDERER)
 target_include_directories(AntiquatedRendererBackend PUBLIC
 	${CMAKE_CURRENT_SOURCE_DIR}
 )
-target_link_libraries(AntiquatedRendererBackend PUBLIC SDL3::SDL3 Vulkan::Vulkan)
+target_link_libraries(AntiquatedRendererBackend PUBLIC SDL3::SDL3)
 
 add_executable(RendererBackendSample ../../../Samples/RendererBackendSample.cpp)
 target_link_libraries(RendererBackendSample PRIVATE AntiquatedRendererBackend)
 add_dependencies(RendererBackendSample RendererBackendSampleShaders)
 target_compile_definitions(RendererBackendSample PRIVATE RENDERER_SAMPLE_SHADER_DIR="${RENDERER_SAMPLE_SHADER_DIR}")
+if(ANTIQUE_ENABLE_VULKAN)
+	target_compile_definitions(RendererBackendSample PRIVATE RENDERER_SAMPLE_HAS_VULKAN)
+endif()
+if(ANTIQUE_ENABLE_DX12)
+	target_compile_definitions(RendererBackendSample PRIVATE RENDERER_SAMPLE_HAS_DX12)
+endif()
