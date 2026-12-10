@@ -29,6 +29,8 @@ namespace
 	EngineRendererSceneAdapter g_xSceneAdapter;
 	EngineRendererLoadedModel g_xLoadedModel;
 	int g_nTextureArchiveHandle = NOTFOUND;
+	RendererTextureHandle g_hShadowMapTarget = {};
+	const uint32_t g_ulShadowMapSize = 1024;
 	struct AttachedWheelInstance
 	{
 		int nHandle;
@@ -188,6 +190,47 @@ namespace
 		matrix->_11 = matrix->_22 = matrix->_33 = matrix->_44 = 1.0f;
 	}
 
+	void BuildLightViewProjection(ENGINEMATRIX* lightViewProjection)
+	{
+		const float directionLength = sqrtf(g_afLightDirection[0] * g_afLightDirection[0] +
+			g_afLightDirection[1] * g_afLightDirection[1] + g_afLightDirection[2] * g_afLightDirection[2]);
+		const float direction[3] = {
+			g_afLightDirection[0] / directionLength,
+			g_afLightDirection[1] / directionLength,
+			g_afLightDirection[2] / directionLength
+		};
+		const float eye[3] = { -direction[0] * 40.0f, -direction[1] * 40.0f, -direction[2] * 40.0f };
+		const float up[3] = { 0.0f, 0.0f, 1.0f };
+		float x[3] = { up[1] * direction[2] - up[2] * direction[1],
+			up[2] * direction[0] - up[0] * direction[2], up[0] * direction[1] - up[1] * direction[0] };
+		const float xLength = sqrtf(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+		for (int i = 0; i < 3; ++i) x[i] /= xLength;
+		const float y[3] = {
+			direction[1] * x[2] - direction[2] * x[1],
+			direction[2] * x[0] - direction[0] * x[2],
+			direction[0] * x[1] - direction[1] * x[0]
+		};
+
+		ENGINEMATRIX lightView, lightProjection;
+		IdentityMatrix(&lightView);
+		lightView._11 = x[0]; lightView._12 = y[0]; lightView._13 = direction[0];
+		lightView._21 = x[1]; lightView._22 = y[1]; lightView._23 = direction[1];
+		lightView._31 = x[2]; lightView._32 = y[2]; lightView._33 = direction[2];
+		lightView._41 = -(x[0] * eye[0] + x[1] * eye[1] + x[2] * eye[2]);
+		lightView._42 = -(y[0] * eye[0] + y[1] * eye[1] + y[2] * eye[2]);
+		lightView._43 = -(direction[0] * eye[0] + direction[1] * eye[1] + direction[2] * eye[2]);
+		IdentityMatrix(&lightProjection);
+		const float shadowExtent = 24.0f;
+		const float nearPlane = 0.1f;
+		const float farPlane = 80.0f;
+		lightProjection._11 = 2.0f / shadowExtent;
+		lightProjection._22 = 2.0f / shadowExtent;
+		lightProjection._33 = 1.0f / (farPlane - nearPlane);
+		lightProjection._43 = -nearPlane / (farPlane - nearPlane);
+		*lightViewProjection = lightView;
+		EngineMatrixMultiply(lightViewProjection, &lightProjection);
+	}
+
 	void ResetAttachedWheelModels()
 	{
 		const int rootHandle = g_xLoadedModel.GetHandle();
@@ -264,9 +307,10 @@ namespace
 		return true;
 	}
 
-	bool DrawAttachedWheel(const AttachedWheelInstance& instance, int rootHandle)
+	bool DrawAttachedWheel(const AttachedWheelInstance& instance, int rootHandle,
+		EngineRendererBasicMaterialDrawContext* drawContext, bool shadowPass)
 	{
-		if (instance.nAttachVertex < 0 || instance.nAttachVertex >= static_cast<int>(g_xRootVertices.size())) return false;
+		if (drawContext == NULL || instance.nAttachVertex < 0 || instance.nAttachVertex >= static_cast<int>(g_xRootVertices.size())) return false;
 		MODEL_RENDER_DATA* pRoot = &maxModelRenderData[rootHandle];
 		VECT localAnchor = g_xRootVertices[instance.nAttachVertex];
 		localAnchor.x += instance.xAttachOffset.x + instance.xRenderOffset.x;
@@ -343,12 +387,11 @@ namespace
 		childWorld._42 = worldAnchor.y;
 		childWorld._43 = worldAnchor.z;
 
-		EngineRendererBasicMaterialDrawContext drawContext = g_xDrawContext;
 		ENGINEMATRIX normalTransform = childWorld;
 		normalTransform._41 = normalTransform._42 = normalTransform._43 = 0.0f;
-		drawContext.pWorld = &childWorld;
-		drawContext.pNormalTransform = &normalTransform;
-		return g_xSceneAdapter.DrawModel(instance.nHandle, &drawContext, false, false);
+		drawContext->pWorld = &childWorld;
+		drawContext->pNormalTransform = &normalTransform;
+		return g_xSceneAdapter.DrawModel(instance.nHandle, drawContext, shadowPass, false);
 	}
 
 	void SetIntegrationStatus(const char* status)
@@ -472,6 +515,16 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		return false;
 	}
 	SetIntegrationStatus("BasicEngine renderer integration - scene adapter initialized");
+	RendererRenderTargetCreateInfo shadowTargetInfo = {};
+	shadowTargetInfo.ulWidth = g_ulShadowMapSize;
+	shadowTargetInfo.ulHeight = g_ulShadowMapSize;
+	shadowTargetInfo.bDepthOnly = 1;
+	if (!g_pRenderer->CreateRenderTarget(shadowTargetInfo, &g_hShadowMapTarget))
+	{
+		SetIntegrationStatus("BasicEngine renderer integration - shadow target failed");
+		RendererIntegrationShutdown();
+		return false;
+	}
 	char captureEngineLog[2];
 	const bool captureDebug = GetEnvironmentVariableA("BASICENGINE_RENDERER_CAPTURE_ENGINE_LOG", captureEngineLog, sizeof(captureEngineLog)) > 0;
 	if (captureDebug) SysRegisterDebugPrintHandler(LogEngineDebug);
@@ -498,7 +551,7 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 
 	IdentityMatrix(&g_xWorld);
 	IdentityMatrix(&g_xNormalTransform);
-	IdentityMatrix(&g_xLightViewProjection);
+	BuildLightViewProjection(&g_xLightViewProjection);
 	ZeroMemory(&g_xDrawContext, sizeof(g_xDrawContext));
 	g_xDrawContext.pWorld = &g_xWorld;
 	g_xDrawContext.pNormalTransform = &g_xNormalTransform;
@@ -509,7 +562,15 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_xDrawContext.fAlphaCutoff = 0.5f;
 	g_xDrawContext.bEnableRelief = false;
 	g_xDrawContext.fReliefDepthScale = 1.0f;
-	g_xDrawContext.bEnableShadows = false;
+	g_xDrawContext.hShadowMapTarget = g_hShadowMapTarget;
+	g_xDrawContext.afShadowAtlas[0] = 0.0f;
+	g_xDrawContext.afShadowAtlas[1] = 0.0f;
+	g_xDrawContext.afShadowAtlas[2] = 1.0f;
+	g_xDrawContext.afShadowAtlas[3] = 1.0f;
+	g_xDrawContext.fShadowDepthBias = 0.005f;
+	g_xDrawContext.fShadowStrength = 0.85f;
+	g_xDrawContext.fShadowFloor = 0.35f;
+	g_xDrawContext.bEnableShadows = true;
 	return true;
 }
 
@@ -524,6 +585,8 @@ void RendererIntegrationShutdown()
 	g_nTextureArchiveHandle = NOTFOUND;
 	if (g_pRenderer != NULL)
 	{
+		if (g_hShadowMapTarget.ulGeneration != 0) g_pRenderer->DestroyTexture(g_hShadowMapTarget);
+		std::memset(&g_hShadowMapTarget, 0, sizeof(g_hShadowMapTarget));
 		g_pRenderer->Shutdown();
 		RendererBackendDestroy(g_pRenderer);
 		g_pRenderer = NULL;
@@ -562,13 +625,40 @@ bool RendererIntegrationDraw()
 		SetWindowTextA(g_hWindow, "BasicEngine renderer integration - frame begin failed");
 		return false;
 	}
-	bool drew = g_xMaterialProvider.BeginRenderFrame() &&
-		g_xLoadedModel.Draw(&g_xDrawContext, false, false);
 	const int rootHandle = g_xLoadedModel.GetHandle();
-	if (drew && rootHandle >= 0)
+	bool drew = g_xMaterialProvider.BeginRenderFrame();
+	bool shadowPassComplete = false;
+	RendererViewport shadowViewport = { 0, 0, g_ulShadowMapSize, g_ulShadowMapSize };
+	RendererScissorRect shadowScissor = { 0, 0, g_ulShadowMapSize, g_ulShadowMapSize };
+	RendererViewport surfaceViewport = { 0, 0, static_cast<uint32_t>(clientRect.right), static_cast<uint32_t>(clientRect.bottom) };
+	RendererScissorRect surfaceScissor = { 0, 0, static_cast<uint32_t>(clientRect.right), static_cast<uint32_t>(clientRect.bottom) };
+	EngineRendererBasicMaterialDrawContext shadowContext = g_xDrawContext;
+	shadowContext.bShadowPass = true;
+	shadowContext.bEnableShadows = false;
+	if (drew)
 	{
-		for (int i = 0; i < g_nWheelInstanceCount; ++i)
-			if (!DrawAttachedWheel(g_axWheelInstances[i], rootHandle)) drew = false;
+		drew = g_pRenderer->SetRenderTarget(g_hShadowMapTarget, 1.0f, 1.0f, 1.0f, 1.0f) &&
+			g_pRenderer->SetViewport(shadowViewport) && g_pRenderer->SetScissorRect(shadowScissor) &&
+			g_xLoadedModel.Draw(&shadowContext, true, false);
+		if (drew && rootHandle >= 0)
+		{
+			for (int i = 0; i < g_nWheelInstanceCount; ++i)
+				if (!DrawAttachedWheel(g_axWheelInstances[i], rootHandle, &shadowContext, true)) drew = false;
+		}
+		shadowPassComplete = drew;
+		const bool restoredSurface = g_pRenderer->SetDefaultRenderTarget() &&
+			g_pRenderer->SetViewport(surfaceViewport) && g_pRenderer->SetScissorRect(surfaceScissor);
+		drew = drew && restoredSurface;
+	}
+	if (drew)
+	{
+		g_xDrawContext.bShadowPass = false;
+		drew = g_xLoadedModel.Draw(&g_xDrawContext, false, false);
+		if (drew && rootHandle >= 0)
+		{
+			for (int i = 0; i < g_nWheelInstanceCount; ++i)
+				if (!DrawAttachedWheel(g_axWheelInstances[i], rootHandle, &g_xDrawContext, false)) drew = false;
+		}
 	}
 	const bool presented = g_pRenderer->EndRenderFrame();
 	if (!g_bFirstFrameLogged)
@@ -577,6 +667,7 @@ bool RendererIntegrationDraw()
 		_snprintf_s(frameResult, sizeof(frameResult), _TRUNCATE, "First frame: provider/draw=%s present=%s",
 			drew ? "true" : "false", presented ? "true" : "false");
 		LogIntegration(frameResult);
+		LogIntegration(shadowPassComplete ? "Shadow pass: completed" : "Shadow pass: failed");
 		g_bFirstFrameLogged = true;
 	}
 	if (!g_bFrameStatusReported || !drew || !presented)

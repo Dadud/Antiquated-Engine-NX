@@ -53,7 +53,8 @@ try {
 				'Renderer texture archive ',
 				'mounted (handle ',
 				'[ATM] loaded file=Data\Models\Vhcls\atTractor.atm vertices=499 indices=936 materials=3 submodels=2',
-				'Registered 4 attached wheel instances (mode 6)'
+				'Registered 4 attached wheel instances (mode 6)',
+				'Shadow pass: completed'
 			)
 			foreach ($evidence in $requiredEvidence) {
 				if (-not $log.Contains($evidence)) {
@@ -61,7 +62,7 @@ try {
 					throw "$backend run reached first frame but lacked required log evidence '$evidence'.`n$tail"
 				}
 			}
-			Write-Host "$backend passed: Engine model load, four attached wheels, archive mount, draw and present."
+			Write-Host "$backend passed: Engine model load, four attached wheels, shadow pass, archive mount, draw and present."
 		}
 		finally {
 			$process.Refresh()
