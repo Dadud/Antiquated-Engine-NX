@@ -5,6 +5,8 @@
 
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererModel.h"
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererWICImageDecoder.h"
+#include "../../Pub/LibCode/Engine/ModelRendering.h"
+#include <EngineMaths.h>
 
 #include <cstdio>
 #include <cstring>
@@ -25,6 +27,17 @@ namespace
 	EngineRendererBasicMaterialProvider g_xMaterialProvider;
 	EngineRendererSceneAdapter g_xSceneAdapter;
 	EngineRendererLoadedModel g_xLoadedModel;
+	struct AttachedWheelInstance
+	{
+		int nHandle;
+		int nAttachVertex;
+		VECT xAttachOffset;
+		VECT xRenderOffset;
+		int nWheelSlot;
+	};
+	AttachedWheelInstance g_axWheelInstances[4] = {};
+	int g_nWheelInstanceCount = 0;
+	std::vector<VECT> g_xRootVertices;
 	ENGINEMATRIX g_xWorld;
 	ENGINEMATRIX g_xNormalTransform;
 	ENGINEMATRIX g_xView;
@@ -118,6 +131,169 @@ namespace
 	{
 		std::memset(matrix, 0, sizeof(*matrix));
 		matrix->_11 = matrix->_22 = matrix->_33 = matrix->_44 = 1.0f;
+	}
+
+	void ResetAttachedWheelModels()
+	{
+		const int rootHandle = g_xLoadedModel.GetHandle();
+		for (int i = 0; i < g_nWheelInstanceCount; ++i)
+		{
+			const int childHandle = g_axWheelInstances[i].nHandle;
+			bool usedEarlier = false;
+			for (int j = 0; j < i; ++j)
+				if (g_axWheelInstances[j].nHandle == childHandle) usedEarlier = true;
+			if (childHandle > 0 && childHandle != rootHandle && !usedEarlier)
+			{
+				g_xSceneAdapter.UnregisterModel(childHandle);
+				g_xAssetBridge.UnregisterModel(childHandle);
+			}
+		}
+		g_nWheelInstanceCount = 0;
+		g_xRootVertices.clear();
+	}
+
+	bool RegisterAttachedWheelModels(int rootHandle)
+	{
+		if (rootHandle < 0 || rootHandle >= MAX_MODELS_LOADED) return false;
+		MODEL_RENDER_DATA* pRoot = &maxModelRenderData[rootHandle];
+		TURRET_ATTACH_DATA* attachData[4] = {
+			&pRoot->xWheel1AttachData, &pRoot->xWheel2AttachData,
+			&pRoot->xWheel3AttachData, &pRoot->xWheel4AttachData
+		};
+		const VECT* renderOffsets[4] = {
+			&pRoot->axWheelRenderOffset[0], &pRoot->axWheelRenderOffset[1],
+			&pRoot->axWheelRenderOffset[2], &pRoot->axWheelRenderOffset[3]
+		};
+		for (int slot = 0; slot < 4; ++slot)
+		{
+			TURRET_ATTACH_DATA* pAttach = attachData[slot];
+			const int childHandle = pAttach->nModelHandle;
+			if (childHandle <= 0 || childHandle >= MAX_MODELS_LOADED || pAttach->nAttachVertex <= 0) continue;
+			g_axWheelInstances[g_nWheelInstanceCount].nHandle = childHandle;
+			g_axWheelInstances[g_nWheelInstanceCount].nAttachVertex = pAttach->nAttachVertex;
+			g_axWheelInstances[g_nWheelInstanceCount].xAttachOffset = pAttach->xAttachOffset;
+			g_axWheelInstances[g_nWheelInstanceCount].xRenderOffset = *renderOffsets[slot];
+			g_axWheelInstances[g_nWheelInstanceCount].nWheelSlot = slot;
+			++g_nWheelInstanceCount;
+		}
+		if (pRoot->pxBaseMesh == NULL || g_nWheelInstanceCount == 0) return true;
+		g_xRootVertices.resize(static_cast<size_t>(pRoot->pxBaseMesh->GetNumVertices()));
+		if (g_xRootVertices.empty() || ModelGetVertexPositions(rootHandle, &g_xRootVertices[0],
+			static_cast<int>(g_xRootVertices.size())) != static_cast<int>(g_xRootVertices.size()))
+		{
+			ResetAttachedWheelModels();
+			return false;
+		}
+		for (int i = 0; i < g_nWheelInstanceCount; ++i)
+		{
+			const AttachedWheelInstance& instance = g_axWheelInstances[i];
+			if (instance.nAttachVertex >= static_cast<int>(g_xRootVertices.size()))
+			{
+				ResetAttachedWheelModels();
+				return false;
+			}
+			bool registeredEarlier = false;
+			for (int j = 0; j < i; ++j)
+				if (g_axWheelInstances[j].nHandle == instance.nHandle) registeredEarlier = true;
+			if (registeredEarlier) continue;
+			if (!g_xAssetBridge.RegisterModel(instance.nHandle) || !g_xSceneAdapter.RegisterModel(instance.nHandle))
+			{
+				ResetAttachedWheelModels();
+				return false;
+			}
+		}
+		char message[128];
+		_snprintf_s(message, sizeof(message), _TRUNCATE, "Registered %d attached wheel instances (mode %d)",
+			g_nWheelInstanceCount, pRoot->bWheelDisplayMode);
+		LogIntegration(message);
+		return true;
+	}
+
+	bool DrawAttachedWheel(const AttachedWheelInstance& instance, int rootHandle)
+	{
+		if (instance.nAttachVertex < 0 || instance.nAttachVertex >= static_cast<int>(g_xRootVertices.size())) return false;
+		MODEL_RENDER_DATA* pRoot = &maxModelRenderData[rootHandle];
+		VECT localAnchor = g_xRootVertices[instance.nAttachVertex];
+		localAnchor.x += instance.xAttachOffset.x + instance.xRenderOffset.x;
+		localAnchor.y += instance.xAttachOffset.y + instance.xRenderOffset.y;
+		localAnchor.z += instance.xAttachOffset.z + instance.xRenderOffset.z;
+		VECT worldAnchor = {};
+		VectTransform(&worldAnchor, &localAnchor, &g_xWorld);
+
+		const TURRET_ATTACH_DATA* pWheel = instance.nWheelSlot == 0 ? &pRoot->xWheel1AttachData :
+			instance.nWheelSlot == 1 ? &pRoot->xWheel2AttachData :
+			instance.nWheelSlot == 2 ? &pRoot->xWheel3AttachData : &pRoot->xWheel4AttachData;
+		float xRotation = 0.0f;
+		float yRotation = 0.0f;
+		float zRotation = 0.0f;
+		const float twoPi = PI * 2.0f;
+		switch (instance.nWheelSlot)
+		{
+		case 0:
+			switch (pRoot->bWheelDisplayMode)
+			{
+			case 1:
+			case 2: xRotation = pWheel->xCurrentRotations.x; break;
+			case 3:
+			case 4: zRotation = pWheel->xCurrentRotations.x; break;
+			case 6:
+			case 7:
+			case 10: xRotation = twoPi - pWheel->xCurrentRotations.y; break;
+			case 8:
+			case 9: yRotation = pWheel->xCurrentRotations.x; break;
+			case 0:
+		case 5:
+		default:
+				yRotation = twoPi - pWheel->xCurrentRotations.y;
+				zRotation = pWheel->xCurrentRotations.z;
+				break;
+			}
+			if (pRoot->bWheelDisplayMode == 6 || pRoot->bWheelDisplayMode == 7)
+				zRotation = pWheel->xCurrentRotations.z;
+			break;
+		case 1:
+			if (pRoot->bWheelDisplayMode != 0 && pRoot->bWheelDisplayMode != 6 && pRoot->bWheelDisplayMode != 10)
+				return true;
+			if (pRoot->bWheelDisplayMode == 0) yRotation = twoPi - pWheel->xCurrentRotations.y;
+			else xRotation = twoPi - pWheel->xCurrentRotations.y;
+			zRotation = pWheel->xCurrentRotations.z + PI;
+			break;
+		case 2:
+			if (pRoot->bWheelDisplayMode == 2) return true;
+			if (pRoot->bWheelDisplayMode == 1) xRotation = pRoot->xWheel1AttachData.xCurrentRotations.x;
+			else if (pRoot->bWheelDisplayMode == 6 || pRoot->bWheelDisplayMode == 7 ||
+				pRoot->bWheelDisplayMode == 8 || pRoot->bWheelDisplayMode == 9 || pRoot->bWheelDisplayMode == 10)
+				xRotation = twoPi - pWheel->xCurrentRotations.y;
+			else yRotation = twoPi - pWheel->xCurrentRotations.y;
+			break;
+		case 3:
+			if (pRoot->bWheelDisplayMode == 0) yRotation = twoPi - pWheel->xCurrentRotations.y;
+			else if (pRoot->bWheelDisplayMode == 6 || pRoot->bWheelDisplayMode == 10)
+				xRotation = twoPi - pWheel->xCurrentRotations.y;
+			else return true;
+			zRotation = PI;
+			break;
+		default:
+			return false;
+		}
+		ENGINEMATRIX rotateX, rotateY, rotateZ, childWorld;
+		EngineMatrixRotationX(&rotateX, xRotation);
+		EngineMatrixRotationY(&rotateY, yRotation);
+		EngineMatrixRotationZ(&rotateZ, zRotation);
+		childWorld = rotateX;
+		EngineMatrixMultiply(&childWorld, &rotateY);
+		EngineMatrixMultiply(&childWorld, &rotateZ);
+		EngineMatrixMultiply(&childWorld, &g_xWorld);
+		childWorld._41 = worldAnchor.x;
+		childWorld._42 = worldAnchor.y;
+		childWorld._43 = worldAnchor.z;
+
+		EngineRendererBasicMaterialDrawContext drawContext = g_xDrawContext;
+		ENGINEMATRIX normalTransform = childWorld;
+		normalTransform._41 = normalTransform._42 = normalTransform._43 = 0.0f;
+		drawContext.pWorld = &childWorld;
+		drawContext.pNormalTransform = &normalTransform;
+		return g_xSceneAdapter.DrawModel(instance.nHandle, &drawContext, false, false);
 	}
 
 	void SetIntegrationStatus(const char* status)
@@ -257,6 +433,12 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		return false;
 	}
 	SetIntegrationStatus("BasicEngine renderer integration - Engine model lifecycle registered");
+	if (!RegisterAttachedWheelModels(modelHandle))
+	{
+		SetIntegrationStatus("BasicEngine renderer integration - attached wheel registration failed");
+		RendererIntegrationShutdown();
+		return false;
+	}
 
 	IdentityMatrix(&g_xWorld);
 	IdentityMatrix(&g_xNormalTransform);
@@ -277,6 +459,7 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 
 void RendererIntegrationShutdown()
 {
+	ResetAttachedWheelModels();
 	g_xLoadedModel.Free();
 	g_xSceneAdapter.Shutdown();
 	g_xMaterialProvider.Shutdown();
@@ -321,8 +504,14 @@ bool RendererIntegrationDraw()
 		SetWindowTextA(g_hWindow, "BasicEngine renderer integration - frame begin failed");
 		return false;
 	}
-	const bool drew = g_xMaterialProvider.BeginRenderFrame() &&
+	bool drew = g_xMaterialProvider.BeginRenderFrame() &&
 		g_xLoadedModel.Draw(&g_xDrawContext, false, false);
+	const int rootHandle = g_xLoadedModel.GetHandle();
+	if (drew && rootHandle >= 0)
+	{
+		for (int i = 0; i < g_nWheelInstanceCount; ++i)
+			if (!DrawAttachedWheel(g_axWheelInstances[i], rootHandle)) drew = false;
+	}
 	const bool presented = g_pRenderer->EndRenderFrame();
 	if (!g_bFirstFrameLogged)
 	{
