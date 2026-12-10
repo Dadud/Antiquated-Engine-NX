@@ -89,8 +89,9 @@ try {
 				)
 			}
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
+				$wheelEvidence = if ($ExerciseMultipleModels) { 'Registered 8 attached wheel instances (mode 6)' } else { 'Registered 4 attached wheel instances (mode 6)' }
 				$requiredEvidence += @(
-					'Registered 4 attached wheel instances (mode 6)',
+					$wheelEvidence,
 					'Shadow pass: completed'
 				)
 			}
@@ -120,7 +121,8 @@ try {
 			$process.Refresh()
 			if ($process.HasExited) { throw "$backend exited after its first successful frame (code $($process.ExitCode))." }
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
-				$attachmentMode = if ($ExerciseTurretAttachments) { 'four wheels, synthetic horizontal/vertical turrets' } else { 'four attached wheels' }
+				$wheelMode = if ($ExerciseMultipleModels) { 'eight attached wheels across two roots' } else { 'four attached wheels' }
+				$attachmentMode = if ($ExerciseTurretAttachments) { "$wheelMode, synthetic horizontal/vertical turrets" } else { $wheelMode }
 				if ($ExerciseWheelMotion) { $attachmentMode += ', nonzero steering/spin fixture' }
 				if ($ExerciseMultipleModels) { $attachmentMode += ', translated second model instance' }
 				if ($ExerciseArchiveTexture) { $attachmentMode += ', archive texture decode/upload' }

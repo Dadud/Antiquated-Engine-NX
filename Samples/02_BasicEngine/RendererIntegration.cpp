@@ -92,8 +92,10 @@ namespace
 	const uint32_t g_ulShadowMapSize = 1024;
 	struct AttachedWheelInstance
 	{
+		int nRootHandle;
 		int nHandle;
 		int nAttachVertex;
+		VECT xRootPosition;
 		VECT xAttachOffset;
 		VECT xRenderOffset;
 		int nWheelSlot;
@@ -116,7 +118,7 @@ namespace
 		bool bActive;
 		bool bRegistered;
 	};
-	AttachedWheelInstance g_axWheelInstances[4] = {};
+	AttachedWheelInstance g_axWheelInstances[16] = {};
 	int g_nWheelInstanceCount = 0;
 	AttachedHorizontalTurret g_xHorizontalTurret = {};
 	AttachedVerticalTurret g_xVerticalTurret = {};
@@ -750,13 +752,14 @@ namespace
 	void ResetAttachedWheelModels()
 	{
 		const int rootHandle = g_xLoadedModel.GetHandle();
+		const int secondRootHandle = g_xSecondLoadedModel.GetHandle();
 		for (int i = 0; i < g_nWheelInstanceCount; ++i)
 		{
 			const int childHandle = g_axWheelInstances[i].nHandle;
 			bool usedEarlier = false;
 			for (int j = 0; j < i; ++j)
 				if (g_axWheelInstances[j].nHandle == childHandle) usedEarlier = true;
-			if (childHandle > 0 && childHandle != rootHandle && !usedEarlier)
+			if (childHandle > 0 && childHandle != rootHandle && childHandle != secondRootHandle && !usedEarlier)
 			{
 				g_xSceneAdapter.UnregisterModel(childHandle);
 				g_xAssetBridge.UnregisterModel(childHandle);
@@ -794,7 +797,7 @@ namespace
 		g_xHorizontalTurretVertices.clear();
 	}
 
-	bool RegisterAttachedWheelModels(int rootHandle)
+	bool RegisterAttachedWheelModels(int rootHandle, bool registerTurrets)
 	{
 		if (rootHandle < 0 || rootHandle >= MAX_MODELS_LOADED) return false;
 		MODEL_RENDER_DATA* pRoot = &maxModelRenderData[rootHandle];
@@ -811,35 +814,40 @@ namespace
 			TURRET_ATTACH_DATA* pAttach = attachData[slot];
 			const int childHandle = pAttach->nModelHandle;
 			if (childHandle <= 0 || childHandle >= MAX_MODELS_LOADED || pAttach->nAttachVertex <= 0) continue;
+			if (g_nWheelInstanceCount >= static_cast<int>(_countof(g_axWheelInstances))) return false;
 			g_axWheelInstances[g_nWheelInstanceCount].nHandle = childHandle;
+			g_axWheelInstances[g_nWheelInstanceCount].nRootHandle = rootHandle;
 			g_axWheelInstances[g_nWheelInstanceCount].nAttachVertex = pAttach->nAttachVertex;
 			g_axWheelInstances[g_nWheelInstanceCount].xAttachOffset = pAttach->xAttachOffset;
 			g_axWheelInstances[g_nWheelInstanceCount].xRenderOffset = *renderOffsets[slot];
 			g_axWheelInstances[g_nWheelInstanceCount].nWheelSlot = slot;
 			++g_nWheelInstanceCount;
 		}
-		const int turretHandle = pRoot->xHorizTurretData.nModelHandle;
-		if (turretHandle > 0 && turretHandle < MAX_MODELS_LOADED)
+		if (registerTurrets)
 		{
-			g_xHorizontalTurret.nHandle = turretHandle;
-			g_xHorizontalTurret.nAttachVertex = pRoot->xHorizTurretData.nAttachVertex;
-			g_xHorizontalTurret.xAttachOffset = pRoot->xHorizTurretData.xAttachOffset;
-			g_xHorizontalTurret.bActive = true;
-		}
-		const int verticalTurretHandle = pRoot->xVertTurretData.nModelHandle;
-		if (verticalTurretHandle > 0 && verticalTurretHandle < MAX_MODELS_LOADED)
-		{
-			g_xVerticalTurret.nHandle = verticalTurretHandle;
-			g_xVerticalTurret.nAttachVertex = pRoot->xVertTurretData.nAttachVertex;
-			g_xVerticalTurret.xAttachOffset = pRoot->xVertTurretData.xAttachOffset;
-			g_xVerticalTurret.bActive = true;
-			if (g_xHorizontalTurret.nHandle > 0)
+			const int turretHandle = pRoot->xHorizTurretData.nModelHandle;
+			if (turretHandle > 0 && turretHandle < MAX_MODELS_LOADED)
 			{
-				const int horizontalAttachVertex = maxModelRenderData[g_xHorizontalTurret.nHandle].xVertTurretData.nAttachVertex;
-				if (horizontalAttachVertex > 0)
+				g_xHorizontalTurret.nHandle = turretHandle;
+				g_xHorizontalTurret.nAttachVertex = pRoot->xHorizTurretData.nAttachVertex;
+				g_xHorizontalTurret.xAttachOffset = pRoot->xHorizTurretData.xAttachOffset;
+				g_xHorizontalTurret.bActive = true;
+			}
+			const int verticalTurretHandle = pRoot->xVertTurretData.nModelHandle;
+			if (verticalTurretHandle > 0 && verticalTurretHandle < MAX_MODELS_LOADED)
+			{
+				g_xVerticalTurret.nHandle = verticalTurretHandle;
+				g_xVerticalTurret.nAttachVertex = pRoot->xVertTurretData.nAttachVertex;
+				g_xVerticalTurret.xAttachOffset = pRoot->xVertTurretData.xAttachOffset;
+				g_xVerticalTurret.bActive = true;
+				if (g_xHorizontalTurret.nHandle > 0)
 				{
-					g_xVerticalTurret.bUsesHorizontalAttach = true;
-					g_xVerticalTurret.nHorizontalAttachVertex = horizontalAttachVertex;
+					const int horizontalAttachVertex = maxModelRenderData[g_xHorizontalTurret.nHandle].xVertTurretData.nAttachVertex;
+					if (horizontalAttachVertex > 0)
+					{
+						g_xVerticalTurret.bUsesHorizontalAttach = true;
+						g_xVerticalTurret.nHorizontalAttachVertex = horizontalAttachVertex;
+					}
 				}
 			}
 		}
@@ -854,8 +862,18 @@ namespace
 		}
 		for (int i = 0; i < g_nWheelInstanceCount; ++i)
 		{
-			const AttachedWheelInstance& instance = g_axWheelInstances[i];
-			if (instance.nAttachVertex >= static_cast<int>(g_xRootVertices.size()))
+			AttachedWheelInstance& instance = g_axWheelInstances[i];
+			if (instance.nRootHandle == rootHandle)
+			{
+				if (instance.nAttachVertex >= static_cast<int>(g_xRootVertices.size()))
+				{
+					ResetAttachedWheelModels();
+					return false;
+				}
+				instance.xRootPosition = g_xRootVertices[instance.nAttachVertex];
+			}
+			if (maxModelRenderData[instance.nRootHandle].pxBaseMesh == NULL || instance.nAttachVertex < 0 ||
+				instance.nAttachVertex >= maxModelRenderData[instance.nRootHandle].pxBaseMesh->GetNumVertices())
 			{
 				ResetAttachedWheelModels();
 				return false;
@@ -870,6 +888,7 @@ namespace
 				return false;
 			}
 		}
+		if (!registerTurrets) return true;
 		if (g_xHorizontalTurret.nHandle > 0)
 		{
 			if (g_xHorizontalTurret.nAttachVertex < 0 ||
@@ -1070,14 +1089,14 @@ namespace
 	bool DrawAttachedWheel(const AttachedWheelInstance& instance, int rootHandle,
 		EngineRendererBasicMaterialDrawContext* drawContext, bool shadowPass)
 	{
-		if (drawContext == NULL || instance.nAttachVertex < 0 || instance.nAttachVertex >= static_cast<int>(g_xRootVertices.size())) return false;
+		if (drawContext == NULL || rootHandle < 0 || rootHandle >= MAX_MODELS_LOADED || drawContext->pWorld == NULL) return false;
 		MODEL_RENDER_DATA* pRoot = &maxModelRenderData[rootHandle];
-		VECT localAnchor = g_xRootVertices[instance.nAttachVertex];
+		VECT localAnchor = instance.xRootPosition;
 		localAnchor.x += instance.xAttachOffset.x + instance.xRenderOffset.x;
 		localAnchor.y += instance.xAttachOffset.y + instance.xRenderOffset.y;
 		localAnchor.z += instance.xAttachOffset.z + instance.xRenderOffset.z;
 		VECT worldAnchor = {};
-		VectTransform(&worldAnchor, &localAnchor, &g_xWorld);
+		VectTransform(&worldAnchor, &localAnchor, drawContext->pWorld);
 
 		const TURRET_ATTACH_DATA* pWheel = instance.nWheelSlot == 0 ? &pRoot->xWheel1AttachData :
 			instance.nWheelSlot == 1 ? &pRoot->xWheel2AttachData :
@@ -1142,7 +1161,7 @@ namespace
 		childWorld = rotateX;
 		EngineMatrixMultiply(&childWorld, &rotateY);
 		EngineMatrixMultiply(&childWorld, &rotateZ);
-		EngineMatrixMultiply(&childWorld, &g_xWorld);
+		EngineMatrixMultiply(&childWorld, drawContext->pWorld);
 		childWorld._41 = worldAnchor.x;
 		childWorld._42 = worldAnchor.y;
 		childWorld._43 = worldAnchor.z;
@@ -1371,9 +1390,21 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		IdentityMatrix(&g_xSecondWorld);
 		g_xSecondWorld._41 = 4.5f;
 		g_bSecondModelInstanceActive = true;
+		std::vector<VECT> primaryRootVertices = g_xRootVertices;
+		const AttachedHorizontalTurret primaryHorizontalTurret = g_xHorizontalTurret;
+		const AttachedVerticalTurret primaryVerticalTurret = g_xVerticalTurret;
+		if (!RegisterAttachedWheelModels(g_xSecondLoadedModel.GetHandle(), false))
+		{
+			SetIntegrationStatus("BasicEngine renderer integration - second instance attachments failed");
+			RendererIntegrationShutdown();
+			return false;
+		}
+		g_xRootVertices.swap(primaryRootVertices);
+		g_xHorizontalTurret = primaryHorizontalTurret;
+		g_xVerticalTurret = primaryVerticalTurret;
 		LogIntegration("Registered translated second top-level model instance");
 	}
-	if (!RegisterAttachedWheelModels(modelHandle))
+	if (!RegisterAttachedWheelModels(modelHandle, true))
 	{
 		SetIntegrationStatus("BasicEngine renderer integration - attached wheel registration failed");
 		RendererIntegrationShutdown();
@@ -1525,7 +1556,12 @@ bool RendererIntegrationDraw()
 		if (drew && rootHandle >= 0)
 		{
 			for (int i = 0; i < g_nWheelInstanceCount; ++i)
-				if (!DrawAttachedWheel(g_axWheelInstances[i], rootHandle, &shadowContext, true)) drew = false;
+			{
+				EngineRendererBasicMaterialDrawContext wheelShadowContext = shadowContext;
+				if (g_bSecondModelInstanceActive && g_axWheelInstances[i].nRootHandle == g_xSecondLoadedModel.GetHandle())
+					wheelShadowContext.pWorld = &g_xSecondWorld;
+				if (!DrawAttachedWheel(g_axWheelInstances[i], g_axWheelInstances[i].nRootHandle, &wheelShadowContext, true)) drew = false;
+			}
 			if (drew && !DrawAttachedHorizontalTurret(rootHandle, &shadowContext, true)) drew = false;
 			if (drew && !DrawAttachedVerticalTurret(rootHandle, &shadowContext, true)) drew = false;
 		}
@@ -1558,7 +1594,12 @@ bool RendererIntegrationDraw()
 		if (drew && rootHandle >= 0)
 		{
 			for (int i = 0; i < g_nWheelInstanceCount; ++i)
-				if (!DrawAttachedWheel(g_axWheelInstances[i], rootHandle, &g_xDrawContext, false)) drew = false;
+			{
+				EngineRendererBasicMaterialDrawContext wheelDrawContext = g_xDrawContext;
+				if (g_bSecondModelInstanceActive && g_axWheelInstances[i].nRootHandle == g_xSecondLoadedModel.GetHandle())
+					wheelDrawContext.pWorld = &g_xSecondWorld;
+				if (!DrawAttachedWheel(g_axWheelInstances[i], g_axWheelInstances[i].nRootHandle, &wheelDrawContext, false)) drew = false;
+			}
 			if (drew && !DrawAttachedHorizontalTurret(rootHandle, &g_xDrawContext, false)) drew = false;
 			if (drew && !DrawAttachedVerticalTurret(rootHandle, &g_xDrawContext, false)) drew = false;
 			if (drew && g_xHorizontalTurret.bActive && g_xVerticalTurret.bActive && !g_bTurretFrameLogged)
