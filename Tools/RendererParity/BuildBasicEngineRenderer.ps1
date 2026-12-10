@@ -28,9 +28,22 @@ if (-not $PlatformToolset) {
 	$PlatformToolset = 'v14' + [string][math]::Floor([int]$Matches[1] / 10)
 }
 
-$dxc = Get-ChildItem -Path (Join-Path $repositoryRoot 'build-*\vcpkg_installed\x64-windows\tools\directx-dxc\dxc.exe') -File -ErrorAction SilentlyContinue |
-	Select-Object -First 1 -ExpandProperty FullName
-if (-not $dxc) { throw 'DXC was not found in an existing x64 vcpkg build. Configure the standalone renderer once first.' }
+$buildDirectories = @(Get-ChildItem -Path (Join-Path $repositoryRoot 'build-*') -Directory -ErrorAction SilentlyContinue)
+$dxc = $buildDirectories |
+	ForEach-Object { Join-Path $_.FullName 'vcpkg_installed\x86-windows\tools\directx-dxc\dxc.exe' } |
+	Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+	Select-Object -First 1
+if (-not $dxc) {
+	$dxc = $buildDirectories |
+		ForEach-Object { Join-Path $_.FullName 'vcpkg_installed\x64-windows\tools\directx-dxc\dxc.exe' } |
+		Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+		Select-Object -First 1
+}
+if (-not $dxc) {
+	$dxcCommand = Get-Command dxc.exe -ErrorAction SilentlyContinue
+	if ($dxcCommand) { $dxc = $dxcCommand.Source }
+}
+if (-not $dxc) { throw 'DXC was not found in an existing x86/x64 vcpkg build or on PATH. Configure the standalone renderer once or add DXC to PATH.' }
 
 $cmakeHelp = & $cmake --help | Out-String
 $vsMajor = [int]((& $vswhere -latest -products '*' -property installationVersion | Select-Object -First 1).Split('.')[0])

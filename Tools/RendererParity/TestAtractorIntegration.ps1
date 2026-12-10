@@ -23,7 +23,7 @@ if ($ExerciseAllFixtures) {
 $TestDirectory = (Resolve-Path -LiteralPath $TestDirectory).Path
 $BuiltExecutable = (Resolve-Path -LiteralPath $BuiltExecutable).Path
 $testExe = Join-Path $TestDirectory 'BasicEngineRendererTest.exe'
-$logPath = Join-Path $TestDirectory 'RendererIntegration.log'
+$logPath = Join-Path $TestDirectory 'RendererIntegration-dx12.log'
 $shaderDirectory = Join-Path $TestDirectory 'Shaders'
 $builtShaderDirectory = Join-Path $PSScriptRoot '..\..\build-engine-renderer-both-win32-root\Pub\LibCode\Renderer\renderer_sample_shaders'
 $archivePath = Join-Path $TestDirectory '..\Clients\Data\ContentArchive.tua'
@@ -71,6 +71,8 @@ $env:Path = "$TestDirectory;$originalPath"
 
 try {
 	foreach ($backend in @('dx12', 'vulkan')) {
+		$logPath = Join-Path $TestDirectory "RendererIntegration-$backend.log"
+		[Environment]::SetEnvironmentVariable('BASICENGINE_RENDERER_LOG', $logPath, 'Process')
 		Set-Content -LiteralPath $logPath -Value '' -Encoding Ascii
 		$arguments = "-renderer-$backend -parity `"$ModelPath`""
 		$process = Start-Process -FilePath $testExe -ArgumentList $arguments -WorkingDirectory (Join-Path $TestDirectory '..\Clients') -PassThru
@@ -143,10 +145,10 @@ try {
 				if ($ExerciseMultipleModels) { $attachmentMode += ', translated second model instance' }
 				if ($ExerciseCrossModelTransparency) { $attachmentMode += ', cross-model transparency ordering' }
 				if ($ExerciseArchiveTexture) { $attachmentMode += ', archive texture decode/upload' }
-				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load, $attachmentMode, shadow pass, archive mount, draw and present."
+				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load, $attachmentMode, shadow pass, archive mount, draw and present. Log: $logPath"
 			}
 			else {
-				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load for '$ModelPath', archive mount, draw and present."
+				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load for '$ModelPath', archive mount, draw and present. Log: $logPath"
 			}
 		}
 		finally {
