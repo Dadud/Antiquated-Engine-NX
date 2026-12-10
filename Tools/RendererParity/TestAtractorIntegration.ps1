@@ -62,6 +62,9 @@ try {
 					throw "$backend run reached first frame but lacked required log evidence '$evidence'.`n$tail"
 				}
 			}
+			Start-Sleep -Milliseconds 1000
+			$process.Refresh()
+			if ($process.HasExited) { throw "$backend exited after its first successful frame (code $($process.ExitCode))." }
 			Write-Host "$backend passed: Engine model load, four attached wheels, shadow pass, archive mount, draw and present."
 		}
 		finally {

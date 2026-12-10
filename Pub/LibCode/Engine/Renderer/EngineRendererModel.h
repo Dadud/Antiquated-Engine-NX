@@ -176,6 +176,14 @@ class EngineRendererMaterialProvider
 {
 public:
 	virtual ~EngineRendererMaterialProvider() {}
+	// Return false to preserve the mesh's source subset order. When supported, blended subsets are drawn after opaque ones.
+	virtual bool GetMaterialSortInfo(MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterial,
+		const float afLocalCenter[3], void* pDrawContext, bool bShadowPass,
+		bool* pbTransparent, float* pfViewDepth)
+	{
+		(void)pModelData; (void)pMaterial; (void)afLocalCenter; (void)pDrawContext; (void)bShadowPass;
+		(void)pbTransparent; (void)pfViewDepth; return false;
+	}
 	virtual bool ResolvePipeline(MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterial,
 		uint32_t ulMaterialId, bool bShadowPass, RendererPipelineHandle* pPipeline, bool* pbSkip) = 0;
 	virtual bool BindMaterial(IRendererBackend* pRenderer, MODEL_RENDER_DATA* pModelData,
@@ -196,6 +204,9 @@ public:
 	// Call once after the backend begins each render frame; material constants are allocated from a per-frame ring.
 	bool BeginRenderFrame();
 	void Shutdown();
+	bool GetMaterialSortInfo(MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterial,
+		const float afLocalCenter[3], void* pDrawContext, bool bShadowPass,
+		bool* pbTransparent, float* pfViewDepth);
 	bool ResolvePipeline(MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterial,
 		uint32_t ulMaterialId, bool bShadowPass, RendererPipelineHandle* pPipeline, bool* pbSkip);
 	bool BindMaterial(IRendererBackend* pRenderer, MODEL_RENDER_DATA* pModelData,
@@ -213,7 +224,7 @@ private:
 	RendererPipelineHandle m_axPipelines[16];
 };
 
-// Opt-in static/keyframe mesh submission. The provider owns shader, texture, blend, and uniform mapping.
+// Opt-in static/keyframe mesh submission. The provider owns shader, texture, blend, and uniform mapping; providers that supply sort info draw blended material subsets back-to-front.
 class EngineRendererModel
 {
 public:
@@ -231,8 +242,7 @@ private:
 	EngineRendererMesh m_xMesh;
 };
 
-// Opt-in registry for Engine-loaded static/keyframe models. DrawModel preserves caller order so render-pass
-// policy and transparent sorting stay with the application. Register/Unregister/Shutdown require a closed frame.
+// Opt-in registry for Engine-loaded static/keyframe models. DrawModel preserves caller model order; a material provider may sort blended subsets within each model. Register/Unregister/Shutdown require a closed frame.
 class EngineRendererSceneAdapter
 {
 public:

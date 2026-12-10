@@ -1,5 +1,6 @@
 #include "EngineRendererModel.h"
 
+#include <algorithm>
 #include <cstring>
 #include <limits>
 #include <new>
@@ -629,6 +630,30 @@ void EngineRendererBasicMaterialProvider::Shutdown()
 	m_pRenderer = NULL;
 }
 
+bool EngineRendererBasicMaterialProvider::GetMaterialSortInfo(MODEL_RENDER_DATA* pModelData,
+	ModelMaterialData* pMaterial, const float afLocalCenter[3], void* pDrawContext, bool bShadowPass,
+	bool* pbTransparent, float* pfViewDepth)
+{
+	(void)pModelData;
+	if (pMaterial == NULL || afLocalCenter == NULL || pDrawContext == NULL || pbTransparent == NULL || pfViewDepth == NULL)
+		return false;
+	if (pModelData == NULL || pModelData->bModelType == ASSETTYPE_KEYFRAME_ANIMATION) return false;
+	*pbTransparent = false;
+	*pfViewDepth = 0.0f;
+	if (bShadowPass) return true;
+	const EngineRendererBasicMaterialDrawContext* pContext =
+		static_cast<const EngineRendererBasicMaterialDrawContext*>(pDrawContext);
+	if (pContext->pWorld == NULL || pContext->pView == NULL) return false;
+	const ENGINEMATRIX& world = *pContext->pWorld;
+	const ENGINEMATRIX& view = *pContext->pView;
+	const float worldX = afLocalCenter[0] * world._11 + afLocalCenter[1] * world._21 + afLocalCenter[2] * world._31 + world._41;
+	const float worldY = afLocalCenter[0] * world._12 + afLocalCenter[1] * world._22 + afLocalCenter[2] * world._32 + world._42;
+	const float worldZ = afLocalCenter[0] * world._13 + afLocalCenter[1] * world._23 + afLocalCenter[2] * world._33 + world._43;
+	*pfViewDepth = worldX * view._13 + worldY * view._23 + worldZ * view._33 + view._43;
+	*pbTransparent = pMaterial->GetBlendType() != ModelMaterialData::NONE;
+	return true;
+}
+
 bool EngineRendererBasicMaterialProvider::ResolvePipeline(MODEL_RENDER_DATA* pModelData, ModelMaterialData* pMaterial,
 	uint32_t ulMaterialId, bool bShadowPass, RendererPipelineHandle* pPipeline, bool* pbSkip)
 {
@@ -788,8 +813,38 @@ bool EngineRendererModel::Draw(MODEL_RENDER_DATA* pModelData,
 	if (m_pRenderer == NULL || pModelData == NULL || pMaterialProvider == NULL ||
 		pModelData->pxBaseMesh != m_pSourceMesh || pModelData->pSkinnedModel != NULL ||
 		(bRefreshVertices && !m_xMesh.UpdateVertices(pModelData->pxBaseMesh))) return false;
+	struct SubsetDrawOrder
+	{
+		uint32_t ulSubset;
+		bool bTransparent;
+		float fViewDepth;
+	};
+	std::vector<SubsetDrawOrder> drawOrder;
+	drawOrder.reserve(m_xMesh.GetSubsetCount());
+	bool canSortMaterials = true;
 	for (uint32_t subset = 0; subset < m_xMesh.GetSubsetCount(); ++subset)
 	{
+		SubsetDrawOrder item = { subset, false, 0.0f };
+		const uint32_t materialId = m_xMesh.GetSubsetMaterialId(subset);
+		ModelMaterialData* pMaterial = FindRendererModelMaterial(pModelData, static_cast<int>(materialId));
+		float center[3];
+		if (!m_xMesh.GetSubsetCenter(subset, center) ||
+			!pMaterialProvider->GetMaterialSortInfo(pModelData, pMaterial, center, pDrawContext,
+				bShadowPass, &item.bTransparent, &item.fViewDepth)) canSortMaterials = false;
+		drawOrder.push_back(item);
+	}
+	if (canSortMaterials && !bShadowPass)
+	{
+		std::stable_sort(drawOrder.begin(), drawOrder.end(), [](const SubsetDrawOrder& left, const SubsetDrawOrder& right)
+		{
+			if (left.bTransparent != right.bTransparent) return !left.bTransparent;
+			if (left.bTransparent && left.fViewDepth != right.fViewDepth) return left.fViewDepth > right.fViewDepth;
+			return left.ulSubset < right.ulSubset;
+		});
+	}
+	for (std::vector<SubsetDrawOrder>::const_iterator it = drawOrder.begin(); it != drawOrder.end(); ++it)
+	{
+		const uint32_t subset = it->ulSubset;
 		const uint32_t materialId = m_xMesh.GetSubsetMaterialId(subset);
 		ModelMaterialData* pMaterial = FindRendererModelMaterial(pModelData, static_cast<int>(materialId));
 		RendererPipelineHandle pipeline = {};

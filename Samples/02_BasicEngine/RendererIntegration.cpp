@@ -387,11 +387,12 @@ namespace
 		childWorld._42 = worldAnchor.y;
 		childWorld._43 = worldAnchor.z;
 
+		EngineRendererBasicMaterialDrawContext childDrawContext = *drawContext;
 		ENGINEMATRIX normalTransform = childWorld;
 		normalTransform._41 = normalTransform._42 = normalTransform._43 = 0.0f;
-		drawContext->pWorld = &childWorld;
-		drawContext->pNormalTransform = &normalTransform;
-		return g_xSceneAdapter.DrawModel(instance.nHandle, drawContext, shadowPass, false);
+		childDrawContext.pWorld = &childWorld;
+		childDrawContext.pNormalTransform = &normalTransform;
+		return g_xSceneAdapter.DrawModel(instance.nHandle, &childDrawContext, shadowPass, false);
 	}
 
 	void SetIntegrationStatus(const char* status)

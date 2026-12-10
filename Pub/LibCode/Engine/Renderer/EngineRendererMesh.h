@@ -22,6 +22,7 @@ public:
 
 	uint32_t GetSubsetCount() const;
 	uint32_t GetSubsetMaterialId(uint32_t ulSubsetIndex) const;
+	bool GetSubsetCenter(uint32_t ulSubsetIndex, float afCenter[3]) const;
 	bool UpdateVertices(EngineMesh* pMesh);
 	static uint32_t GetVertexStrideBytes();
 	static void GetVertexAttributes(RendererVertexAttribute* pAttributes, uint32_t ulAttributeCount);
@@ -34,6 +35,7 @@ private:
 		uint32_t ulMaterialId;
 		uint32_t ulFirstIndex;
 		uint32_t ulIndexCount;
+		float afCenter[3];
 	};
 
 	IRendererBackend* m_pRenderer;

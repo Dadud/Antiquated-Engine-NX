@@ -120,6 +120,18 @@ bool EngineRendererMesh::Initialise(IRendererBackend* pRenderer, EngineMesh* pMe
 		subset.ulMaterialId = it->first;
 		subset.ulFirstIndex = static_cast<uint32_t>(indices.size());
 		subset.ulIndexCount = static_cast<uint32_t>(it->second.size());
+		float minimum[3] = { (std::numeric_limits<float>::max)(), (std::numeric_limits<float>::max)(), (std::numeric_limits<float>::max)() };
+		float maximum[3] = { -(std::numeric_limits<float>::max)(), -(std::numeric_limits<float>::max)(), -(std::numeric_limits<float>::max)() };
+		for (size_t index = 0; index < it->second.size(); ++index)
+		{
+			const float* position = vertices[it->second[index]].position;
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				if (position[axis] < minimum[axis]) minimum[axis] = position[axis];
+				if (position[axis] > maximum[axis]) maximum[axis] = position[axis];
+			}
+		}
+		for (int axis = 0; axis < 3; ++axis) subset.afCenter[axis] = (minimum[axis] + maximum[axis]) * 0.5f;
 		indices.insert(indices.end(), it->second.begin(), it->second.end());
 		subsets.push_back(subset);
 	}
@@ -171,6 +183,13 @@ uint32_t EngineRendererMesh::GetSubsetMaterialId(uint32_t ulSubsetIndex) const
 {
 	return ulSubsetIndex < m_xSubsets.size() ? m_xSubsets[ulSubsetIndex].ulMaterialId :
 		(std::numeric_limits<uint32_t>::max)();
+}
+
+bool EngineRendererMesh::GetSubsetCenter(uint32_t ulSubsetIndex, float afCenter[3]) const
+{
+	if (ulSubsetIndex >= m_xSubsets.size() || afCenter == NULL) return false;
+	std::memcpy(afCenter, m_xSubsets[ulSubsetIndex].afCenter, sizeof(m_xSubsets[ulSubsetIndex].afCenter));
+	return true;
 }
 
 bool EngineRendererMesh::UpdateVertices(EngineMesh* pMesh)
