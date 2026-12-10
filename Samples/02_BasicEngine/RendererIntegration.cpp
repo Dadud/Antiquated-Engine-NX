@@ -1723,6 +1723,7 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_xDrawContext.fShadowStrength = 0.85f;
 	g_xDrawContext.fShadowFloor = 0.35f;
 	g_xDrawContext.bEnableShadows = true;
+	g_xDrawContext.bEnableLighting = false;
 	return true;
 }
 

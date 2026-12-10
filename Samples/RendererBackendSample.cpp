@@ -689,6 +689,7 @@ int main(int argc, char** argv)
 	engineMaterialContext.fShadowStrength = 0.85f;
 	engineMaterialContext.fShadowFloor = 0.35f;
 	engineMaterialContext.bEnableShadows = true;
+	engineMaterialContext.bEnableLighting = true;
 	float atmModelScale = atmReferenceTest ? 1.0f : 0.45f;
 	const bool cavemanParityOriginCorrection = atmReferenceTest &&
 		std::strcmp(atmModelPath, RENDERER_SAMPLE_TEXTURED_ATM_PATH) == 0;

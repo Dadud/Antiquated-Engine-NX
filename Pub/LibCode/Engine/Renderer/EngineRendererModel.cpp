@@ -2,13 +2,15 @@
 
 #include <EngineMaths.h>
 #include "../ModelRendering.h"
+#ifndef ANTIQUE_RENDERER_SAMPLE
 #include "../Skeleton/ModelSkeleton.h"
+#endif
 #include <algorithm>
 #include <cstring>
 #include <limits>
 #include <new>
 
-static_assert(sizeof(EngineRendererBasicMaterialConstants) == 464, "EngineModelBasic.hlsl constant layout changed");
+static_assert(sizeof(EngineRendererBasicMaterialConstants) == 480, "EngineModelBasic.hlsl constant layout changed");
 
 bool EngineRendererTextureResolver::ResolveMaterialTexture(ModelMaterialData* pMaterial, int nTextureChannel,
 	bool bRelief, RendererTextureHandle* pRendererTexture)
@@ -737,6 +739,7 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 	if (!EngineRendererBuildBasicMaterialConstants(pMaterial, pContext->pWorld, pContext->pNormalTransform,
 		pContext->pView, pContext->pProjection, pContext->pLightViewProjection, pContext->pfAmbient, pContext->pfLightDirection,
 		pContext->pfLightColor, fAlphaCutoff, &constants)) return false;
+	constants.lightingEnabled = pContext->bEnableLighting ? 1.0f : 0.0f;
 	if (!pContext->bShadowPass)
 	{
 		for (int channel = 0; channel < 3; ++channel) constants.emissive[channel] += pContext->afEmissiveBoost[channel];
@@ -851,6 +854,9 @@ bool EngineRendererModel::Prepare(MODEL_RENDER_DATA* pModelData, bool bRefreshVe
 {
 	if (m_pRenderer == NULL || pModelData == NULL || pModelData->pxBaseMesh != m_pSourceMesh ||
 		pModelData->pSkinnedModel != NULL) return false;
+#ifdef ANTIQUE_RENDERER_SAMPLE
+	return !bRefreshVertices || m_xMesh.UpdateVertices(pModelData->pxBaseMesh);
+#else
 	if (pModelData->pSkeleton != NULL) pModelData->pSkeleton->UpdateAndSkin(pModelData, mulLastRenderingTick);
 	if (pModelData->bModelType == ASSETTYPE_KEYFRAME_ANIMATION)
 	{
@@ -865,6 +871,7 @@ bool EngineRendererModel::Prepare(MODEL_RENDER_DATA* pModelData, bool bRefreshVe
 	}
 	if (pModelData->pSkeleton != NULL) return m_xMesh.UpdateVertices(pModelData->pxBaseMesh);
 	return !bRefreshVertices || m_xMesh.UpdateVertices(pModelData->pxBaseMesh);
+#endif
 }
 
 uint32_t EngineRendererModel::GetSubsetCount() const
@@ -955,6 +962,7 @@ void EngineRendererSceneAdapter::UnregisterModel(MODEL_RENDER_DATA* pModelData)
 	m_xModels.erase(it);
 }
 
+#ifndef ANTIQUE_RENDERER_SAMPLE
 static MODEL_RENDER_DATA* EngineRendererSelectSceneLOD(const EngineRendererSceneModelDraw& draw,
 	uint32_t* pulLODLevel)
 {
@@ -1027,6 +1035,7 @@ static MODEL_RENDER_DATA* EngineRendererSelectSceneLOD(const EngineRendererScene
 	if (pulLODLevel != NULL) *pulLODLevel = 0;
 	return pModelData;
 }
+#endif
 
 bool EngineRendererSceneAdapter::DrawModel(MODEL_RENDER_DATA* pModelData, void* pDrawContext,
 	bool bShadowPass, bool bRefreshVertices)
@@ -1039,6 +1048,13 @@ bool EngineRendererSceneAdapter::DrawModel(MODEL_RENDER_DATA* pModelData, void* 
 bool EngineRendererSceneAdapter::DrawModels(const EngineRendererSceneModelDraw* pDraws,
 	uint32_t ulDrawCount, bool bShadowPass, EngineRendererSceneDrawStats* pStats)
 {
+#ifdef ANTIQUE_RENDERER_SAMPLE
+	(void)pDraws;
+	(void)ulDrawCount;
+	(void)bShadowPass;
+	(void)pStats;
+	return false;
+#else
 	if (m_pRenderer == NULL || m_pMaterialProvider == NULL || (ulDrawCount > 0 && pDraws == NULL)) return false;
 	EngineRendererSceneDrawStats stats = {};
 	stats.nLastOpaqueModelHandle = NOTFOUND;
@@ -1125,4 +1141,5 @@ bool EngineRendererSceneAdapter::DrawModels(const EngineRendererSceneModelDraw* 
 	}
 	if (pStats != NULL) *pStats = stats;
 	return true;
+#endif
 }

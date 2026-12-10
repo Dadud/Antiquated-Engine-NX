@@ -27,6 +27,8 @@ struct EngineRendererBasicMaterialConstants
 	float reliefEnabled;
 	float shadowAtlas[4];
 	float shadowParams[4];
+	float lightingEnabled;
+	float padding[3];
 };
 
 // Packs caller-owned transforms/lighting and material data into the EngineModelBasic.hlsl uniform block.
@@ -170,6 +172,7 @@ struct EngineRendererBasicMaterialDrawContext
 	float fShadowStrength; // 0 = unshadowed, 1 = full shadow comparison.
 	float fShadowFloor; // Minimum visibility for a fully occluded tap.
 	bool bEnableShadows;
+	bool bEnableLighting; // False matches the Engine's default unlit ModelRender path.
 };
 
 class EngineRendererMaterialProvider

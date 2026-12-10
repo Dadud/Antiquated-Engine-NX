@@ -40,6 +40,8 @@ struct EngineModelBasicConstants
 	float reliefEnabled;
 	float4 shadowAtlas;
 	float4 shadowParams;
+	float lightingEnabled;
+	float3 padding;
 };
 
 #if defined(RENDERER_VULKAN)
@@ -86,7 +88,8 @@ EngineModelVertexOutput VSMain(EngineModelVertexInput input)
 	output.position.y = -output.position.y;
 #endif
 	output.shadowPosition = mul(worldPosition, modelConstants.lightViewProjection);
-	output.color = input.color * modelConstants.diffuse;
+	float3 materialColor = lerp(1.0.xxx, modelConstants.diffuse.rgb, modelConstants.lightingEnabled);
+	output.color = input.color * float4(materialColor, modelConstants.diffuse.a);
 	output.uv = input.uv;
 	return output;
 }
@@ -147,11 +150,12 @@ float4 PSMain(EngineModelVertexOutput input) : SV_Target0
 	normal = normalize(tangent * mappedNormal.x + bitangent * mappedNormal.y + normal * mappedNormal.z);
 	float3 lightDirection = normalize(input.lightDirection);
 	float diffuseAmount = saturate(dot(normal, lightDirection));
-	float3 directLighting = modelConstants.lightColor.rgb * diffuseAmount;
+	float3 directLighting = modelConstants.lightColor.rgb * diffuseAmount * modelConstants.lightingEnabled;
 	float3 halfDirection = normalize(viewDirection + lightDirection);
 	float specularAmount = pow(saturate(dot(normal, halfDirection)), max(modelConstants.specularPower, 1.0));
 	float3 specularMap = specularTexture.Sample(specularSampler, uv).rgb;
-	float3 specularLight = modelConstants.specular.rgb * specularMap * modelConstants.lightColor.rgb * specularAmount;
+	float3 specularLight = modelConstants.specular.rgb * specularMap * modelConstants.lightColor.rgb * specularAmount *
+		modelConstants.lightingEnabled;
 	float shadowVisibility = 1.0;
 	if (modelConstants.shadowParams.z > 0.5 && input.shadowPosition.w > 0.0)
 	{
@@ -184,7 +188,8 @@ float4 PSMain(EngineModelVertexOutput input) : SV_Target0
 		}
 	}
 	float3 emissiveLight = texel.rgb * modelConstants.emissive.rgb;
-	float3 ambientLight = texel.rgb * input.color.rgb * modelConstants.ambient.rgb;
+	float3 ambientLight = texel.rgb * input.color.rgb * lerp(1.0.xxx, modelConstants.ambient.rgb,
+		modelConstants.lightingEnabled);
 	float3 directLight = (texel.rgb * input.color.rgb * directLighting + specularLight) * shadowVisibility;
 	return float4(ambientLight + directLight + emissiveLight, alpha);
 }
