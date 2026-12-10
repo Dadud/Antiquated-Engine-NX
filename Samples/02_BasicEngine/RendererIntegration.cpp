@@ -39,8 +39,17 @@ namespace
 		VECT xRenderOffset;
 		int nWheelSlot;
 	};
+	struct AttachedHorizontalTurret
+	{
+		int nHandle;
+		int nAttachVertex;
+		VECT xAttachOffset;
+		bool bActive;
+		bool bRegistered;
+	};
 	AttachedWheelInstance g_axWheelInstances[4] = {};
 	int g_nWheelInstanceCount = 0;
+	AttachedHorizontalTurret g_xHorizontalTurret = {};
 	std::vector<VECT> g_xRootVertices;
 	ENGINEMATRIX g_xWorld;
 	ENGINEMATRIX g_xNormalTransform;
@@ -246,7 +255,20 @@ namespace
 				g_xAssetBridge.UnregisterModel(childHandle);
 			}
 		}
+		if (g_xHorizontalTurret.bRegistered && g_xHorizontalTurret.nHandle > 0 &&
+			g_xHorizontalTurret.nHandle != rootHandle)
+		{
+			bool usedByWheel = false;
+			for (int i = 0; i < g_nWheelInstanceCount; ++i)
+				if (g_axWheelInstances[i].nHandle == g_xHorizontalTurret.nHandle) usedByWheel = true;
+			if (!usedByWheel)
+			{
+				g_xSceneAdapter.UnregisterModel(g_xHorizontalTurret.nHandle);
+				g_xAssetBridge.UnregisterModel(g_xHorizontalTurret.nHandle);
+			}
+		}
 		g_nWheelInstanceCount = 0;
+		std::memset(&g_xHorizontalTurret, 0, sizeof(g_xHorizontalTurret));
 		g_xRootVertices.clear();
 	}
 
@@ -274,7 +296,15 @@ namespace
 			g_axWheelInstances[g_nWheelInstanceCount].nWheelSlot = slot;
 			++g_nWheelInstanceCount;
 		}
-		if (pRoot->pxBaseMesh == NULL || g_nWheelInstanceCount == 0) return true;
+		const int turretHandle = pRoot->xHorizTurretData.nModelHandle;
+		if (turretHandle > 0 && turretHandle < MAX_MODELS_LOADED)
+		{
+			g_xHorizontalTurret.nHandle = turretHandle;
+			g_xHorizontalTurret.nAttachVertex = pRoot->xHorizTurretData.nAttachVertex;
+			g_xHorizontalTurret.xAttachOffset = pRoot->xHorizTurretData.xAttachOffset;
+			g_xHorizontalTurret.bActive = true;
+		}
+		if (pRoot->pxBaseMesh == NULL || (g_nWheelInstanceCount == 0 && g_xHorizontalTurret.nHandle == 0)) return true;
 		g_xRootVertices.resize(static_cast<size_t>(pRoot->pxBaseMesh->GetNumVertices()));
 		if (g_xRootVertices.empty() || ModelGetVertexPositions(rootHandle, &g_xRootVertices[0],
 			static_cast<int>(g_xRootVertices.size())) != static_cast<int>(g_xRootVertices.size()))
@@ -300,11 +330,69 @@ namespace
 				return false;
 			}
 		}
+		if (g_xHorizontalTurret.nHandle > 0)
+		{
+			if (g_xHorizontalTurret.nAttachVertex < 0 ||
+				g_xHorizontalTurret.nAttachVertex >= static_cast<int>(g_xRootVertices.size()))
+			{
+				ResetAttachedWheelModels();
+				return false;
+			}
+			bool registeredEarlier = false;
+			for (int i = 0; i < g_nWheelInstanceCount; ++i)
+				if (g_axWheelInstances[i].nHandle == g_xHorizontalTurret.nHandle) registeredEarlier = true;
+			if (!registeredEarlier)
+			{
+				g_xHorizontalTurret.bRegistered = true;
+				if (!g_xAssetBridge.RegisterModel(g_xHorizontalTurret.nHandle) ||
+					!g_xSceneAdapter.RegisterModel(g_xHorizontalTurret.nHandle))
+				{
+					ResetAttachedWheelModels();
+					return false;
+				}
+			}
+			char turretMessage[128];
+			_snprintf_s(turretMessage, sizeof(turretMessage), _TRUNCATE,
+				"Registered horizontal turret model handle %d", g_xHorizontalTurret.nHandle);
+			LogIntegration(turretMessage);
+		}
 		char message[128];
 		_snprintf_s(message, sizeof(message), _TRUNCATE, "Registered %d attached wheel instances (mode %d)",
 			g_nWheelInstanceCount, pRoot->bWheelDisplayMode);
 		LogIntegration(message);
 		return true;
+	}
+
+	bool DrawAttachedHorizontalTurret(int rootHandle,
+		EngineRendererBasicMaterialDrawContext* drawContext, bool shadowPass)
+	{
+		const AttachedHorizontalTurret& turret = g_xHorizontalTurret;
+		if (!turret.bActive) return true;
+		if (rootHandle < 0 || rootHandle >= MAX_MODELS_LOADED || drawContext == NULL || turret.nAttachVertex < 0 ||
+			turret.nAttachVertex >= static_cast<int>(g_xRootVertices.size())) return false;
+		VECT localAnchor = {};
+		if (turret.nAttachVertex > 0)
+		{
+			localAnchor = g_xRootVertices[turret.nAttachVertex];
+			localAnchor.x += turret.xAttachOffset.x;
+			localAnchor.y += turret.xAttachOffset.y;
+			localAnchor.z += turret.xAttachOffset.z;
+		}
+		VECT worldAnchor = {};
+		VectTransform(&worldAnchor, &localAnchor, &g_xWorld);
+		ENGINEMATRIX turretRotation, childWorld;
+		EngineMatrixRotationZ(&turretRotation, maxModelRenderData[rootHandle].xHorizTurretData.xCurrentRotations.z);
+		childWorld = turretRotation;
+		EngineMatrixMultiply(&childWorld, &g_xWorld);
+		childWorld._41 = worldAnchor.x;
+		childWorld._42 = worldAnchor.y;
+		childWorld._43 = worldAnchor.z;
+		EngineRendererBasicMaterialDrawContext childDrawContext = *drawContext;
+		ENGINEMATRIX normalTransform = childWorld;
+		normalTransform._41 = normalTransform._42 = normalTransform._43 = 0.0f;
+		childDrawContext.pWorld = &childWorld;
+		childDrawContext.pNormalTransform = &normalTransform;
+		return g_xSceneAdapter.DrawModel(turret.nHandle, &childDrawContext, shadowPass, false);
 	}
 
 	bool DrawAttachedWheel(const AttachedWheelInstance& instance, int rootHandle,
@@ -645,6 +733,7 @@ bool RendererIntegrationDraw()
 		{
 			for (int i = 0; i < g_nWheelInstanceCount; ++i)
 				if (!DrawAttachedWheel(g_axWheelInstances[i], rootHandle, &shadowContext, true)) drew = false;
+			if (drew && !DrawAttachedHorizontalTurret(rootHandle, &shadowContext, true)) drew = false;
 		}
 		shadowPassComplete = drew;
 		const bool restoredSurface = g_pRenderer->SetDefaultRenderTarget() &&
@@ -659,6 +748,7 @@ bool RendererIntegrationDraw()
 		{
 			for (int i = 0; i < g_nWheelInstanceCount; ++i)
 				if (!DrawAttachedWheel(g_axWheelInstances[i], rootHandle, &g_xDrawContext, false)) drew = false;
+			if (drew && !DrawAttachedHorizontalTurret(rootHandle, &g_xDrawContext, false)) drew = false;
 		}
 	}
 	const bool presented = g_pRenderer->EndRenderFrame();

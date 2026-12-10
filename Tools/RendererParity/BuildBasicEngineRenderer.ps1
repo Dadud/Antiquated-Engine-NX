@@ -1,6 +1,7 @@
 param(
 	[string]$PlatformToolset = '',
-	[switch]$VerboseATMLoader
+	[switch]$VerboseATMLoader,
+	[switch]$ForceConfigure
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,9 +51,33 @@ $configureArgs = @(
 	"-DDXC_EXECUTABLE=$dxc",
 	'-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>'
 )
-Write-Host "Configuring the combined Win32 DX12/Vulkan backend with $generator."
-& $cmake @configureArgs
-if ($LASTEXITCODE -ne 0) { throw "CMake configure failed with exit code $LASTEXITCODE." }
+$cachePath = Join-Path $buildPath 'CMakeCache.txt'
+$cacheText = if (Test-Path -LiteralPath $cachePath) { Get-Content -LiteralPath $cachePath -Raw } else { '' }
+function Test-CMakeCacheValue([string]$Name, [string]$Expected)
+{
+	$match = [regex]::Match($cacheText, "(?m)^$([regex]::Escape($Name)):[^=]*=(.*)$")
+	if (-not $match.Success) { return $false }
+	$actualValue = $match.Groups[1].Value.Trim().Replace('/', '\')
+	$expectedValue = $Expected.Trim().Replace('/', '\')
+	return [string]::Equals($actualValue, $expectedValue, [StringComparison]::OrdinalIgnoreCase)
+}
+$cacheMatchesConfiguration =
+	(Test-CMakeCacheValue 'CMAKE_GENERATOR' $generator) -and
+	(Test-CMakeCacheValue 'CMAKE_GENERATOR_PLATFORM' 'Win32') -and
+	(Test-CMakeCacheValue 'CMAKE_TOOLCHAIN_FILE' $vcpkgToolchain) -and
+	(Test-CMakeCacheValue 'VCPKG_TARGET_TRIPLET' 'x86-windows') -and
+	(Test-CMakeCacheValue 'ANTIQUE_ENABLE_DX12' 'ON') -and
+	(Test-CMakeCacheValue 'ANTIQUE_ENABLE_VULKAN' 'ON') -and
+	(Test-CMakeCacheValue 'ANTIQUE_BUILD_RENDERER_SAMPLE' 'OFF') -and
+	(Test-CMakeCacheValue 'DXC_EXECUTABLE' $dxc)
+if ($ForceConfigure -or -not $cacheMatchesConfiguration) {
+	Write-Host "Configuring the combined Win32 DX12/Vulkan backend with $generator."
+	& $cmake @configureArgs
+	if ($LASTEXITCODE -ne 0) { throw "CMake configure failed with exit code $LASTEXITCODE." }
+}
+else {
+	Write-Host 'Reusing the matching Win32 DX12/Vulkan CMake cache. Pass -ForceConfigure to rerun CMake and vcpkg.'
+}
 
 Write-Host 'Building the renderer library and Engine model shader formats.'
 & $cmake --build $buildPath --config Debug --target AntiquatedRendererBackend EngineModelBasicShaders -- /m

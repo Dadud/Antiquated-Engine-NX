@@ -23,6 +23,19 @@ $environmentValues = @{
 	BASICENGINE_RENDERER_CAPTURE_ENGINE_LOG = '1'
 	BASICENGINE_RENDERER_ARCHIVE = $resolvedArchive
 }
+
+function Read-IntegrationLog
+{
+	for ($attempt = 0; $attempt -lt 8; ++$attempt) {
+		try { return Get-Content -LiteralPath $logPath -Raw -ErrorAction Stop }
+		catch [System.IO.IOException] {
+			if ($attempt -eq 7) { throw }
+			Start-Sleep -Milliseconds 40
+		}
+	}
+	return ''
+}
+
 foreach ($name in $environmentValues.Keys) {
 	$originalEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 	[Environment]::SetEnvironmentVariable($name, $environmentValues[$name], 'Process')
@@ -39,14 +52,14 @@ try {
 			$deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
 			$log = ''
 			while ([DateTime]::UtcNow -lt $deadline) {
-				if (Test-Path -LiteralPath $logPath) { $log = Get-Content -LiteralPath $logPath -Raw }
+				if (Test-Path -LiteralPath $logPath) { $log = Read-IntegrationLog }
 				if ($log -match 'First frame: provider/draw=true present=true') { break }
 				$process.Refresh()
 				if ($process.HasExited) { throw "$backend executable exited early (code $($process.ExitCode)).`n$log" }
 				Start-Sleep -Milliseconds 150
 			}
 			if ($log -notmatch 'First frame: provider/draw=true present=true') {
-				$tail = (Get-Content -LiteralPath $logPath | Select-Object -Last 35) -join "`n"
+				$tail = ((Read-IntegrationLog) -split "`r?`n" | Select-Object -Last 35) -join "`n"
 				throw "$backend did not draw and present the first model frame within $TimeoutSeconds seconds.`n$tail"
 			}
 			$requiredEvidence = @(
@@ -58,7 +71,7 @@ try {
 			)
 			foreach ($evidence in $requiredEvidence) {
 				if (-not $log.Contains($evidence)) {
-					$tail = (Get-Content -LiteralPath $logPath | Select-Object -Last 35) -join "`n"
+					$tail = ((Read-IntegrationLog) -split "`r?`n" | Select-Object -Last 35) -join "`n"
 					throw "$backend run reached first frame but lacked required log evidence '$evidence'.`n$tail"
 				}
 			}

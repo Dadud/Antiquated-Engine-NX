@@ -14,6 +14,8 @@ Add-Type -AssemblyName System.Drawing
 if (-not ('RendererParityNative' -as [type])) {
 	Add-Type -TypeDefinition @'
 using System;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 public static class RendererParityNative
 {
@@ -25,6 +27,50 @@ public static class RendererParityNative
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll", SetLastError=true)] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll", SetLastError=true)] public static extern bool SetCursorPos(int x, int y);
+    public static long[] CompareBitmaps(string firstPath, string secondPath)
+    {
+        using (Bitmap firstSource = new Bitmap(firstPath))
+        using (Bitmap secondSource = new Bitmap(secondPath))
+        using (Bitmap first = new Bitmap(firstSource.Width, firstSource.Height, PixelFormat.Format24bppRgb))
+        using (Bitmap second = new Bitmap(secondSource.Width, secondSource.Height, PixelFormat.Format24bppRgb))
+        {
+            if (first.Width != second.Width || first.Height != second.Height)
+                throw new ArgumentException("Capture dimensions differ.");
+            using (Graphics graphics = Graphics.FromImage(first)) graphics.DrawImageUnscaled(firstSource, 0, 0);
+            using (Graphics graphics = Graphics.FromImage(second)) graphics.DrawImageUnscaled(secondSource, 0, 0);
+            Rectangle bounds = new Rectangle(0, 0, first.Width, first.Height);
+            BitmapData firstData = first.LockBits(bounds, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            BitmapData secondData = second.LockBits(bounds, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            try
+            {
+                int rowBytes = first.Width * 3;
+                byte[] firstRow = new byte[rowBytes];
+                byte[] secondRow = new byte[rowBytes];
+                long sum = 0, overOne = 0, overTen = 0;
+                for (int y = 0; y < first.Height; ++y)
+                {
+                    Marshal.Copy(IntPtr.Add(firstData.Scan0, y * firstData.Stride), firstRow, 0, rowBytes);
+                    Marshal.Copy(IntPtr.Add(secondData.Scan0, y * secondData.Stride), secondRow, 0, rowBytes);
+                    for (int x = 0; x < rowBytes; x += 3)
+                    {
+                        int d0 = Math.Abs((int)firstRow[x] - secondRow[x]);
+                        int d1 = Math.Abs((int)firstRow[x + 1] - secondRow[x + 1]);
+                        int d2 = Math.Abs((int)firstRow[x + 2] - secondRow[x + 2]);
+                        sum += d0 + d1 + d2;
+                        int maximum = Math.Max(d0, Math.Max(d1, d2));
+                        if (maximum > 1) ++overOne;
+                        if (maximum > 10) ++overTen;
+                    }
+                }
+                return new long[] { sum, overOne, overTen, (long)first.Width * first.Height };
+            }
+            finally
+            {
+                first.UnlockBits(firstData);
+                second.UnlockBits(secondData);
+            }
+        }
+    }
 }
 '@
 }
@@ -126,23 +172,11 @@ try {
 	if ($dx12.Width -ne $vulkan.Width -or $dx12.Height -ne $vulkan.Height) {
 		throw "Capture dimensions differ: DX12 $($dx12.Width)x$($dx12.Height), Vulkan $($vulkan.Width)x$($vulkan.Height)."
 	}
-	[long]$sum = 0
-	[long]$overOne = 0
-	[long]$overTen = 0
-	$pixelCount = [long]$dx12.Width * $dx12.Height
-	for ($y = 0; $y -lt $dx12.Height; $y++) {
-		for ($x = 0; $x -lt $dx12.Width; $x++) {
-			$a = $dx12.GetPixel($x, $y)
-			$b = $vulkan.GetPixel($x, $y)
-			$dr = [Math]::Abs([int]$a.R - [int]$b.R)
-			$dg = [Math]::Abs([int]$a.G - [int]$b.G)
-			$db = [Math]::Abs([int]$a.B - [int]$b.B)
-			$sum += $dr + $dg + $db
-			$maximum = [Math]::Max($dr, [Math]::Max($dg, $db))
-			if ($maximum -gt 1) { $overOne++ }
-			if ($maximum -gt 10) { $overTen++ }
-		}
-	}
+	$metrics = [RendererParityNative]::CompareBitmaps($dx12Path, $vulkanPath)
+	$sum = $metrics[0]
+	$overOne = $metrics[1]
+	$overTen = $metrics[2]
+	$pixelCount = $metrics[3]
 	[pscustomobject]@{
 		Width = $dx12.Width
 		Height = $dx12.Height
@@ -167,23 +201,11 @@ if ($CompareDX9) {
 		if ($dx12.Width -ne $dx9.Width -or $dx12.Height -ne $dx9.Height) {
 			throw "Capture dimensions differ: DX12 $($dx12.Width)x$($dx12.Height), DX9 $($dx9.Width)x$($dx9.Height)."
 		}
-		[long]$sum = 0
-		[long]$overOne = 0
-		[long]$overTen = 0
-		$pixelCount = [long]$dx12.Width * $dx12.Height
-		for ($y = 0; $y -lt $dx12.Height; $y++) {
-			for ($x = 0; $x -lt $dx12.Width; $x++) {
-				$a = $dx12.GetPixel($x, $y)
-				$b = $dx9.GetPixel($x, $y)
-				$dr = [Math]::Abs([int]$a.R - [int]$b.R)
-				$dg = [Math]::Abs([int]$a.G - [int]$b.G)
-				$db = [Math]::Abs([int]$a.B - [int]$b.B)
-				$sum += $dr + $dg + $db
-				$maximum = [Math]::Max($dr, [Math]::Max($dg, $db))
-				if ($maximum -gt 1) { $overOne++ }
-				if ($maximum -gt 10) { $overTen++ }
-			}
-		}
+		$metrics = [RendererParityNative]::CompareBitmaps($dx12Path, $dx9Path)
+		$sum = $metrics[0]
+		$overOne = $metrics[1]
+		$overTen = $metrics[2]
+		$pixelCount = $metrics[3]
 		[pscustomobject]@{
 			Comparison = 'DX12 versus DX9'
 			Width = $dx12.Width
