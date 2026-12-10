@@ -3,6 +3,7 @@
 
 #include "RendererIntegration.h"
 
+#include "../../Pub/LibCode/Renderer/Renderer2DBatch.h"
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererModel.h"
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererWICImageDecoder.h"
 #include "../../Pub/LibCode/Engine/ModelRendering.h"
@@ -28,6 +29,8 @@ namespace
 	EngineRendererBasicMaterialProvider g_xMaterialProvider;
 	EngineRendererSceneAdapter g_xSceneAdapter;
 	EngineRendererLoadedModel g_xLoadedModel;
+	Renderer2DBatch g_xUIDrawBatch;
+	bool g_bUIDrawBatchInitialized = false;
 	int g_nTextureArchiveHandle = NOTFOUND;
 	RendererTextureHandle g_hShadowMapTarget = {};
 	const uint32_t g_ulShadowMapSize = 1024;
@@ -60,6 +63,7 @@ namespace
 	const char* g_pBackendName = "Renderer";
 	bool g_bFrameStatusReported = false;
 	bool g_bFirstFrameLogged = false;
+	bool g_bUIFrameLogged = false;
 
 	void LogIntegration(const char* message)
 	{
@@ -563,7 +567,7 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 
 	const char* shaderFormat = backendType == RENDERER_BACKEND_VULKAN ? "spirv" : "dxil";
 	char shaderName[128];
-	std::vector<unsigned char> vertexShader, pixelShader, shadowVertexShader, shadowPixelShader;
+	std::vector<unsigned char> vertexShader, pixelShader, shadowVertexShader, shadowPixelShader, uiVertexShader, uiPixelShader;
 	_snprintf_s(shaderName, sizeof(shaderName), _TRUNCATE, "%s_ENGINE_MODEL_BASIC_VS.bin", shaderFormat);
 	const bool loadedVertexShader = LoadShader(shaderName, &vertexShader);
 	_snprintf_s(shaderName, sizeof(shaderName), _TRUNCATE, "%s_ENGINE_MODEL_BASIC_PS.bin", shaderFormat);
@@ -572,13 +576,27 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	const bool loadedShadowVertexShader = LoadShader(shaderName, &shadowVertexShader);
 	_snprintf_s(shaderName, sizeof(shaderName), _TRUNCATE, "%s_ENGINE_MODEL_BASIC_SHADOW_PS.bin", shaderFormat);
 	const bool loadedShadowPixelShader = LoadShader(shaderName, &shadowPixelShader);
-	if (!loadedVertexShader || !loadedPixelShader || !loadedShadowVertexShader || !loadedShadowPixelShader)
+	_snprintf_s(shaderName, sizeof(shaderName), _TRUNCATE, "%s_2D_VS.bin", shaderFormat);
+	const bool loadedUIVertexShader = LoadShader(shaderName, &uiVertexShader);
+	_snprintf_s(shaderName, sizeof(shaderName), _TRUNCATE, "%s_2D_PS.bin", shaderFormat);
+	const bool loadedUIPixelShader = LoadShader(shaderName, &uiPixelShader);
+	if (!loadedVertexShader || !loadedPixelShader || !loadedShadowVertexShader || !loadedShadowPixelShader ||
+		!loadedUIVertexShader || !loadedUIPixelShader)
 	{
 		SetIntegrationStatus("BasicEngine renderer integration - Engine shaders unavailable");
 		RendererIntegrationShutdown();
 		return false;
 	}
 	SetIntegrationStatus("BasicEngine renderer integration - Engine shaders loaded");
+	if (!g_xUIDrawBatch.Initialise(g_pRenderer, uiVertexShader.data(), uiVertexShader.size(),
+		uiPixelShader.data(), uiPixelShader.size(), 16))
+	{
+		SetIntegrationStatus("BasicEngine renderer integration - 2D batch failed");
+		RendererIntegrationShutdown();
+		return false;
+	}
+	g_bUIDrawBatchInitialized = true;
+	LogIntegration("Renderer 2D batch initialized");
 	g_xImageDecoder.SetFileReadCallback(ReadTextureFile, &g_nTextureArchiveHandle);
 	if (!g_xAssetBridge.Initialise(g_pRenderer, &g_xImageDecoder))
 	{
@@ -670,6 +688,8 @@ void RendererIntegrationShutdown()
 	g_xSceneAdapter.Shutdown();
 	g_xMaterialProvider.Shutdown();
 	g_xAssetBridge.Shutdown();
+	if (g_bUIDrawBatchInitialized) g_xUIDrawBatch.Shutdown();
+	g_bUIDrawBatchInitialized = false;
 	if (g_nTextureArchiveHandle > 0) ArchiveRelease(g_nTextureArchiveHandle);
 	g_nTextureArchiveHandle = NOTFOUND;
 	if (g_pRenderer != NULL)
@@ -683,6 +703,7 @@ void RendererIntegrationShutdown()
 	g_hWindow = NULL;
 	g_bFrameStatusReported = false;
 	g_bFirstFrameLogged = false;
+	g_bUIFrameLogged = false;
 }
 
 void RendererIntegrationResize(uint32_t width, uint32_t height)
@@ -749,6 +770,25 @@ bool RendererIntegrationDraw()
 			for (int i = 0; i < g_nWheelInstanceCount; ++i)
 				if (!DrawAttachedWheel(g_axWheelInstances[i], rootHandle, &g_xDrawContext, false)) drew = false;
 			if (drew && !DrawAttachedHorizontalTurret(rootHandle, &g_xDrawContext, false)) drew = false;
+		}
+	}
+	if (drew && g_bUIDrawBatchInitialized)
+	{
+		const uint32_t accent = g_pBackendName[0] == 'V' ? 0xA77BFFFF : 0x34B7F1FF;
+		drew = g_xUIDrawBatch.Begin(static_cast<uint32_t>(clientRect.right),
+			static_cast<uint32_t>(clientRect.bottom), surfaceScissor) &&
+			g_xUIDrawBatch.AddQuad(16.0f, 16.0f, 248.0f, 32.0f, 0x101A2BCC, 0.0f, 0.0f, 1.0f, 1.0f,
+				RendererTextureHandle(), RENDERER_BLEND_ALPHA) &&
+			g_xUIDrawBatch.AddQuad(24.0f, 24.0f, 168.0f, 4.0f, accent, 0.0f, 0.0f, 1.0f, 1.0f,
+				RendererTextureHandle(), RENDERER_BLEND_OPAQUE) &&
+			g_xUIDrawBatch.AddQuad(200.0f, 22.0f, 12.0f, 12.0f, 0x55D889FF, 0.0f, 0.0f, 1.0f, 1.0f,
+				RendererTextureHandle(), RENDERER_BLEND_OPAQUE) &&
+			g_xUIDrawBatch.AddLine(24.0f, 40.0f, 0x6E839FFF, 256.0f, 40.0f, 0x6E839FFF,
+				RENDERER_BLEND_ALPHA) && g_xUIDrawBatch.Flush();
+		if (drew && !g_bUIFrameLogged)
+		{
+			LogIntegration("Renderer 2D overlay pass completed");
+			g_bUIFrameLogged = true;
 		}
 	}
 	const bool presented = g_pRenderer->EndRenderFrame();

@@ -62,7 +62,7 @@ try {
 				$tail = ((Read-IntegrationLog) -split "`r?`n" | Select-Object -Last 35) -join "`n"
 				throw "$backend did not draw and present the first model frame within $TimeoutSeconds seconds.`n$tail"
 			}
-			$requiredEvidence = @('Renderer texture archive ', 'mounted (handle ')
+			$requiredEvidence = @('Renderer texture archive ', 'mounted (handle ', 'Renderer 2D overlay pass completed')
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
 				$requiredEvidence += @(
 					'[ATM] loaded file=Data\Models\Vhcls\atTractor.atm vertices=499 indices=936 materials=3 submodels=2',
