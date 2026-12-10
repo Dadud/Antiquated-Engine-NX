@@ -474,6 +474,11 @@ EngineRendererLegacyModelSubmitResult EngineRendererLegacyModelQueue::Submit(voi
 	entry.xDrawContext.pfLightDirection = entry.afLightDirection;
 	entry.xDrawContext.pfLightColor = entry.afLightColor;
 	entry.xDrawContext.bShadowPass = bShadowPass;
+	if (pModelData->xGlobalProperties.bNoLighting == 1 &&
+		(ulRenderFlags & RENDER_FLAGS_LIGHTING_OVERRIDE) == 0)
+	{
+		entry.xDrawContext.bEnableLighting = false;
+	}
 	if ((ulRenderFlags & RENDER_FLAGS_DONT_RECEIVE_SHADOWS) != 0) entry.xDrawContext.bEnableShadows = false;
 	try
 	{
