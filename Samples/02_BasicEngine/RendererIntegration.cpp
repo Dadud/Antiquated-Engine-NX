@@ -65,9 +65,10 @@ namespace
 	{
 		LogIntegration(message);
 	}
-	float g_afAmbient[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-	float g_afLightDirection[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-	float g_afLightColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	// Match SceneInitialise's EngineActivateSimpleLight(0, 0, 0xFF404040, {-1, 1, -0.1}).
+	float g_afAmbient[4] = { 0.100392f, 0.100392f, 0.100392f, 1.0f };
+	float g_afLightDirection[4] = { -0.705346f, 0.705346f, -0.070535f, 0.0f };
+	float g_afLightColor[4] = { 0.188235f, 0.188235f, 0.188235f, 1.0f };
 
 	bool ReadFile(const char* path, std::vector<unsigned char>* bytes)
 	{

@@ -50,14 +50,15 @@ try {
 				throw "$backend did not draw and present the first model frame within $TimeoutSeconds seconds.`n$tail"
 			}
 			$requiredEvidence = @(
-				'Renderer texture archive .+: mounted',
-				[regex]::Escape('[ATM] loaded file=Data\Models\Vhcls\atTractor.atm vertices=499 indices=936 materials=3 submodels=2'),
-				'Registered 4 attached wheel instances \(mode 6\)'
+				'Renderer texture archive ',
+				'mounted (handle ',
+				'[ATM] loaded file=Data\Models\Vhcls\atTractor.atm vertices=499 indices=936 materials=3 submodels=2',
+				'Registered 4 attached wheel instances (mode 6)'
 			)
-			foreach ($pattern in $requiredEvidence) {
-				if ($log -notmatch $pattern) {
+			foreach ($evidence in $requiredEvidence) {
+				if (-not $log.Contains($evidence)) {
 					$tail = (Get-Content -LiteralPath $logPath | Select-Object -Last 35) -join "`n"
-					throw "$backend run reached first frame but lacked required log evidence '$pattern'.`n$tail"
+					throw "$backend run reached first frame but lacked required log evidence '$evidence'.`n$tail"
 				}
 			}
 			Write-Host "$backend passed: Engine model load, four attached wheels, archive mount, draw and present."
