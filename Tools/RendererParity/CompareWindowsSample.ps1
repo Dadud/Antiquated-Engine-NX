@@ -7,6 +7,7 @@ param(
 	,[string]$ModelPath = ''
 	,[switch]$EngineIntegration
 	,[ValidateRange(0.01, 999.99)][float]$CameraDistanceScale = 1.0
+	,[ValidateRange(0, 3)][int]$LODLevel = 0
 	,[string]$EngineExecutable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe')
 )
 
@@ -25,6 +26,9 @@ else {
 }
 if ($EngineIntegration -and $ModelVariant -ne 'default') {
 	throw '-ModelVariant applies only to the standalone renderer sample. Use -ModelPath with -EngineIntegration.'
+}
+if (($CameraDistanceScale -ne 1.0 -or $LODLevel -gt 0) -and (-not $EngineIntegration -or -not $ModelPath)) {
+	throw '-CameraDistanceScale and -LODLevel require -EngineIntegration and -ModelPath.'
 }
 $drawingAssembly = [System.Drawing.Bitmap].Assembly.Location
 $drawingPrimitivesAssembly = Join-Path (Split-Path $drawingAssembly) 'System.Drawing.Primitives.dll'
@@ -143,6 +147,7 @@ function Save-BackendCapture([string]$Backend) {
 		if ($ModelPath) { $arguments += @('-parity', ('"' + $ModelPath + '"')) }
 		if ($ModelPath) { $arguments += '-parity-3d' }
 		if ($ModelPath -and $CameraDistanceScale -ne 1.0) { $arguments += @('-parity-zoom', $CameraDistanceScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }
+		if ($ModelPath -and $LODLevel -gt 0) { $arguments += @('-parity-lod', $LODLevel) }
 	}
 	else {
 		$arguments = @($Backend)
@@ -195,6 +200,7 @@ function Save-DX9Capture {
 	$dx9Arguments = '-parity'
 	if ($ModelPath) { $dx9Arguments += ' "' + $ModelPath + '" -parity-3d' }
 	if ($ModelPath -and $CameraDistanceScale -ne 1.0) { $dx9Arguments += ' -parity-zoom ' + $CameraDistanceScale.ToString([Globalization.CultureInfo]::InvariantCulture) }
+	if ($ModelPath -and $LODLevel -gt 0) { $dx9Arguments += ' -parity-lod ' + $LODLevel }
 	$process = Start-Process -FilePath $legacyExecutable -ArgumentList $dx9Arguments -PassThru -WorkingDirectory ([IO.Path]::GetDirectoryName($legacyExecutable))
 	$bitmap = $null
 	try {

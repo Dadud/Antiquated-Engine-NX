@@ -64,6 +64,7 @@ VECT	xRot = { 0.0f, 0.0f, 0.0f };
 		ModelSetWheelSpinRotation( m_ModelHandle, 1.1f );
 		mbParityWheelPoseSelected = true;
 	}
+	if ( gbRendererParityMode && gnRendererParityLODLevel > 0 ) ModelRenderLODOverride( m_ModelHandle, gnRendererParityLODLevel );
 
 	if ( bFixedSkeletonParityPose )
 	{

@@ -24,6 +24,7 @@
 
 extern bool gbRendererParityMode;
 extern bool gbRendererParity3DOnly;
+extern int gnRendererParityLODLevel;
 
 #ifndef BASICENGINE_RENDERER_SHADER_DIR
 #define BASICENGINE_RENDERER_SHADER_DIR "..\\build-engine-renderer-both-win32-root\\Pub\\LibCode\\Renderer\\renderer_sample_shaders"
@@ -1673,6 +1674,8 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 			return false;
 		}
 	}
+	if (gbRendererParityMode && gnRendererParityLODLevel > 0)
+		ModelRenderLODOverride(modelHandle, gnRendererParityLODLevel);
 	char wheelMotionFixture[2];
 	if ((GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_WHEEL_MOTION", wheelMotionFixture, sizeof(wheelMotionFixture)) > 0 &&
 		wheelMotionFixture[0] == '1') || (gbRendererParityMode && ModelGetWheelDisplayMode(modelHandle) == 6))
