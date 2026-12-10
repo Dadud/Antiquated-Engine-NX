@@ -1,5 +1,6 @@
 #include "EngineRendererModel.h"
 
+#include <EngineMaths.h>
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -937,6 +938,79 @@ void EngineRendererSceneAdapter::UnregisterModel(MODEL_RENDER_DATA* pModelData)
 	m_xModels.erase(it);
 }
 
+static MODEL_RENDER_DATA* EngineRendererSelectSceneLOD(const EngineRendererSceneModelDraw& draw,
+	uint32_t* pulLODLevel)
+{
+	MODEL_RENDER_DATA* pModelData;
+	MODEL_RENDER_DATA* pSelectedModelData;
+	int nLODToUse;
+	float fDistance;
+	int nSelectedHandle = NOTFOUND;
+
+	if (pulLODLevel != NULL) *pulLODLevel = 0;
+	if (draw.nModelHandle < 0 || draw.nModelHandle >= MAX_MODELS_LOADED) return NULL;
+	pModelData = &maxModelRenderData[draw.nModelHandle];
+	pModelData->xStats.bLODUsed = 0;
+	if (pModelData->pxBaseMesh == NULL || pModelData->xLodData.fHighDist == 0.0f ||
+		draw.pWorldPosition == NULL || draw.pCameraPosition == NULL) return pModelData;
+
+	nLODToUse = pModelData->bLODOverride;
+	if (nLODToUse == 0)
+	{
+		fDistance = VectDist(draw.pWorldPosition, draw.pCameraPosition);
+		if (fDistance > pModelData->xLodData.fHighDist)
+			nLODToUse = fDistance > pModelData->xLodData.fMedDist ? 3 : 2;
+		else
+			nLODToUse = 1;
+	}
+	if (nLODToUse == 1) return pModelData;
+	if (nLODToUse == 3)
+	{
+		if (pModelData->xLowLODAttachData.nModelHandle != NOTFOUND)
+		{
+			nSelectedHandle = pModelData->xLowLODAttachData.nModelHandle;
+			pModelData->xStats.bLODUsed = 2;
+			if (pulLODLevel != NULL) *pulLODLevel = 2;
+			if (nSelectedHandle >= 0 && nSelectedHandle < MAX_MODELS_LOADED)
+				maxModelRenderData[nSelectedHandle].xGlobalProperties.bNoFiltering = 1;
+		}
+		else if (pModelData->xMedLODAttachData.nModelHandle != NOTFOUND)
+		{
+			nSelectedHandle = pModelData->xMedLODAttachData.nModelHandle;
+			pModelData->xStats.bLODUsed = 1;
+			if (pulLODLevel != NULL) *pulLODLevel = 1;
+		}
+	}
+	else if (nLODToUse == 2)
+	{
+		if (pModelData->xMedLODAttachData.nModelHandle != NOTFOUND)
+		{
+			nSelectedHandle = pModelData->xMedLODAttachData.nModelHandle;
+			pModelData->xStats.bLODUsed = 1;
+			if (pulLODLevel != NULL) *pulLODLevel = 1;
+		}
+		else if (pModelData->xLowLODAttachData.nModelHandle != NOTFOUND)
+		{
+			nSelectedHandle = pModelData->xLowLODAttachData.nModelHandle;
+			pModelData->xStats.bLODUsed = 2;
+			if (pulLODLevel != NULL) *pulLODLevel = 2;
+			if (nSelectedHandle >= 0 && nSelectedHandle < MAX_MODELS_LOADED)
+				maxModelRenderData[nSelectedHandle].xGlobalProperties.bNoFiltering = 1;
+		}
+	}
+	if (nSelectedHandle == NOTFOUND || nSelectedHandle < 0 || nSelectedHandle >= MAX_MODELS_LOADED)
+	{
+		pModelData->xStats.bLODUsed = 0;
+		if (pulLODLevel != NULL) *pulLODLevel = 0;
+		return pModelData;
+	}
+	pSelectedModelData = &maxModelRenderData[nSelectedHandle];
+	if (pSelectedModelData->pxBaseMesh != NULL) return pSelectedModelData;
+	pModelData->xStats.bLODUsed = 0;
+	if (pulLODLevel != NULL) *pulLODLevel = 0;
+	return pModelData;
+}
+
 bool EngineRendererSceneAdapter::DrawModel(MODEL_RENDER_DATA* pModelData, void* pDrawContext,
 	bool bShadowPass, bool bRefreshVertices)
 {
@@ -953,6 +1027,7 @@ bool EngineRendererSceneAdapter::DrawModels(const EngineRendererSceneModelDraw* 
 	stats.nLastOpaqueModelHandle = NOTFOUND;
 	stats.nFirstTransparentModelHandle = NOTFOUND;
 	stats.nLastTransparentModelHandle = NOTFOUND;
+	stats.nLastSelectedLODModelHandle = NOTFOUND;
 	struct SceneSubsetDraw
 	{
 		EngineRendererModel* pModel;
@@ -960,6 +1035,7 @@ bool EngineRendererSceneAdapter::DrawModels(const EngineRendererSceneModelDraw* 
 		void* pDrawContext;
 		uint32_t ulSubset;
 		uint32_t ulModelOrder;
+		int nRootModelHandle;
 		bool bTransparent;
 		float fViewDepth;
 	};
@@ -969,7 +1045,13 @@ bool EngineRendererSceneAdapter::DrawModels(const EngineRendererSceneModelDraw* 
 	{
 		const EngineRendererSceneModelDraw& draw = pDraws[modelOrder];
 		if (draw.nModelHandle < 0 || draw.nModelHandle >= MAX_MODELS_LOADED || draw.pDrawContext == NULL) return false;
-		MODEL_RENDER_DATA* modelData = &maxModelRenderData[draw.nModelHandle];
+		uint32_t lodLevel = 0;
+		MODEL_RENDER_DATA* modelData = EngineRendererSelectSceneLOD(draw, &lodLevel);
+		if (modelData == NULL) return false;
+		stats.nLastSelectedLODModelHandle = static_cast<int>(modelData - maxModelRenderData);
+		if (lodLevel == 0) ++stats.ulHighLODModelCount;
+		else if (lodLevel == 1) ++stats.ulMediumLODModelCount;
+		else ++stats.ulLowLODModelCount;
 		std::map<MODEL_RENDER_DATA*, EngineRendererModel*>::iterator found = m_xModels.find(modelData);
 		if (found == m_xModels.end() || !found->second->Prepare(modelData, draw.bRefreshVertices)) return false;
 		for (uint32_t subset = 0; subset < found->second->GetSubsetCount(); ++subset)
@@ -980,6 +1062,7 @@ bool EngineRendererSceneAdapter::DrawModels(const EngineRendererSceneModelDraw* 
 			item.pDrawContext = draw.pDrawContext;
 			item.ulSubset = subset;
 			item.ulModelOrder = modelOrder;
+			item.nRootModelHandle = draw.nModelHandle;
 			if (!found->second->GetSubsetSortInfo(modelData, m_pMaterialProvider, subset, draw.pDrawContext,
 				bShadowPass, &item.bTransparent, &item.fViewDepth)) canSortScene = false;
 			drawOrder.push_back(item);
@@ -1013,12 +1096,12 @@ bool EngineRendererSceneAdapter::DrawModels(const EngineRendererSceneModelDraw* 
 	{
 		if (it->bTransparent)
 		{
-			if (stats.nFirstTransparentModelHandle == NOTFOUND) stats.nFirstTransparentModelHandle = pDraws[it->ulModelOrder].nModelHandle;
-			stats.nLastTransparentModelHandle = pDraws[it->ulModelOrder].nModelHandle;
+			if (stats.nFirstTransparentModelHandle == NOTFOUND) stats.nFirstTransparentModelHandle = it->nRootModelHandle;
+			stats.nLastTransparentModelHandle = it->nRootModelHandle;
 		}
 		else
 		{
-			stats.nLastOpaqueModelHandle = pDraws[it->ulModelOrder].nModelHandle;
+			stats.nLastOpaqueModelHandle = it->nRootModelHandle;
 		}
 		if (!it->pModel->DrawSubset(it->pModelData, m_pMaterialProvider, it->ulSubset,
 			it->pDrawContext, bShadowPass)) return false;

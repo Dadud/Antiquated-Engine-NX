@@ -2,6 +2,7 @@
 
 #include "EngineRendererModel.h"
 
+#include <algorithm>
 #include <limits>
 
 static MODEL_RENDER_DATA* EngineRendererGetLoadedModelData(int nModelHandle)
@@ -10,6 +11,45 @@ static MODEL_RENDER_DATA* EngineRendererGetLoadedModelData(int nModelHandle)
 	if (nModelHandle < 0 || nModelHandle >= MAX_MODELS_LOADED) return NULL;
 	MODEL_RENDER_DATA* pModelData = &maxModelRenderData[nModelHandle];
 	return pModelData->pxBaseMesh != NULL ? pModelData : NULL;
+}
+
+static bool EngineRendererRegisterLODDescendants(int nModelHandle, EngineRendererATMAssetBridge* pAssetBridge,
+	EngineRendererSceneAdapter* pSceneAdapter, std::vector<int>* panRegisteredHandles)
+{
+	MODEL_RENDER_DATA* pModelData = EngineRendererGetLoadedModelData(nModelHandle);
+	if (pModelData == NULL || pAssetBridge == NULL || pSceneAdapter == NULL || panRegisteredHandles == NULL) return false;
+	const int anLODHandles[2] = {
+		pModelData->xMedLODAttachData.nModelHandle,
+		pModelData->xLowLODAttachData.nModelHandle
+	};
+	for (int i = 0; i < 2; ++i)
+	{
+		const int childHandle = anLODHandles[i];
+		if (childHandle == NOTFOUND) continue;
+		if (childHandle == nModelHandle || EngineRendererGetLoadedModelData(childHandle) == NULL) return false;
+		if (std::find(panRegisteredHandles->begin(), panRegisteredHandles->end(), childHandle) != panRegisteredHandles->end()) continue;
+		if (!pAssetBridge->RegisterModel(childHandle)) return false;
+		if (!pSceneAdapter->RegisterModel(childHandle))
+		{
+			pAssetBridge->UnregisterModel(childHandle);
+			return false;
+		}
+		panRegisteredHandles->push_back(childHandle);
+		if (!EngineRendererRegisterLODDescendants(childHandle, pAssetBridge, pSceneAdapter, panRegisteredHandles)) return false;
+	}
+	return true;
+}
+
+static void EngineRendererUnregisterLODModels(EngineRendererATMAssetBridge* pAssetBridge,
+	EngineRendererSceneAdapter* pSceneAdapter, std::vector<int>* panRegisteredHandles)
+{
+	if (panRegisteredHandles == NULL) return;
+	for (std::vector<int>::reverse_iterator it = panRegisteredHandles->rbegin(); it != panRegisteredHandles->rend(); ++it)
+	{
+		pSceneAdapter->UnregisterModel(*it);
+		pAssetBridge->UnregisterModel(*it);
+	}
+	panRegisteredHandles->clear();
 }
 
 bool EngineRendererATMAssetBridge::RegisterModel(int nModelHandle)
@@ -38,8 +78,18 @@ void EngineRendererSceneAdapter::UnregisterModel(int nModelHandle)
 }
 
 bool EngineRendererSceneAdapter::DrawModel(int nModelHandle, void* pDrawContext,
-	bool bShadowPass, bool bRefreshVertices)
+	bool bShadowPass, bool bRefreshVertices, const VECT* pWorldPosition, const VECT* pCameraPosition)
 {
+	if (pWorldPosition != NULL && pCameraPosition != NULL)
+	{
+		EngineRendererSceneModelDraw draw = {};
+		draw.nModelHandle = nModelHandle;
+		draw.pDrawContext = pDrawContext;
+		draw.bRefreshVertices = bRefreshVertices;
+		draw.pWorldPosition = pWorldPosition;
+		draw.pCameraPosition = pCameraPosition;
+		return DrawModels(&draw, 1, bShadowPass);
+	}
 	return DrawModel(EngineRendererGetLoadedModelData(nModelHandle), pDrawContext, bShadowPass, bRefreshVertices);
 }
 
@@ -74,10 +124,20 @@ bool EngineRendererLoadedModel::Load(const char* szFilename, uint32 ulLoadFlags,
 		ModelFree(modelHandle);
 		return false;
 	}
+	std::vector<int> registeredLODHandles;
+	if (!EngineRendererRegisterLODDescendants(modelHandle, pAssetBridge, pSceneAdapter, &registeredLODHandles))
+	{
+		EngineRendererUnregisterLODModels(pAssetBridge, pSceneAdapter, &registeredLODHandles);
+		pSceneAdapter->UnregisterModel(modelHandle);
+		pAssetBridge->UnregisterModel(modelHandle);
+		ModelFree(modelHandle);
+		return false;
+	}
 
 	m_pAssetBridge = pAssetBridge;
 	m_pSceneAdapter = pSceneAdapter;
 	m_nModelHandle = modelHandle;
+	m_anRegisteredLODHandles.swap(registeredLODHandles);
 	return true;
 }
 
@@ -85,6 +145,7 @@ void EngineRendererLoadedModel::Free()
 {
 	if (m_nModelHandle == NOTFOUND) return;
 	// Remove renderer references while the Engine model and all of its materials remain alive.
+	EngineRendererUnregisterLODModels(m_pAssetBridge, m_pSceneAdapter, &m_anRegisteredLODHandles);
 	m_pSceneAdapter->UnregisterModel(m_nModelHandle);
 	m_pAssetBridge->UnregisterModel(m_nModelHandle);
 	ModelFree(m_nModelHandle);
@@ -93,10 +154,12 @@ void EngineRendererLoadedModel::Free()
 	m_nModelHandle = NOTFOUND;
 }
 
-bool EngineRendererLoadedModel::Draw(void* pDrawContext, bool bShadowPass, bool bRefreshVertices)
+bool EngineRendererLoadedModel::Draw(void* pDrawContext, bool bShadowPass, bool bRefreshVertices,
+	const VECT* pWorldPosition, const VECT* pCameraPosition)
 {
 	return m_pSceneAdapter != NULL && m_nModelHandle != NOTFOUND &&
-		m_pSceneAdapter->DrawModel(m_nModelHandle, pDrawContext, bShadowPass, bRefreshVertices);
+		m_pSceneAdapter->DrawModel(m_nModelHandle, pDrawContext, bShadowPass, bRefreshVertices,
+			pWorldPosition, pCameraPosition);
 }
 
 int EngineRendererLoadedModel::GetHandle() const

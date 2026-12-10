@@ -9,6 +9,7 @@ param(
 	[switch]$ExerciseMultipleModels,
 	[switch]$ExerciseArchiveTexture,
 	[switch]$ExerciseCrossModelTransparency,
+	[switch]$ExerciseLOD,
 	[switch]$ExerciseAllFixtures
 )
 
@@ -49,6 +50,7 @@ if ($ExerciseCrossModelTransparency) {
 	$environmentValues.BASICENGINE_RENDERER_TEST_MULTI_INSTANCE = '2'
 }
 if ($ExerciseArchiveTexture) { $environmentValues.BASICENGINE_RENDERER_TEST_ARCHIVE_TEXTURE = '1' }
+if ($ExerciseLOD) { $environmentValues.BASICENGINE_RENDERER_TEST_LOD = '1' }
 
 function Read-IntegrationLog
 {
@@ -102,6 +104,10 @@ try {
 					'Turret attachment draw pass completed'
 				)
 			}
+			if ($ExerciseLOD) {
+				$requiredEvidence += @('LOD fixture configured using ',
+					'Forced LOD child selected in shadow and main scene passes')
+			}
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
 				$wheelEvidence = if ($ExerciseMultipleModels -or $ExerciseCrossModelTransparency) { 'Registered 8 attached wheel instances (mode 6)' } else { 'Registered 4 attached wheel instances (mode 6)' }
 				$requiredEvidence += @(
@@ -124,18 +130,29 @@ try {
 					'Archive texture bound to model material channel', 'Archive-backed material channel submitted in model draw')
 			}
 			$geometryPattern = "\[EngineModel\] loaded file=$([regex]::Escape($ModelPath)) vertices=(\d+) indices=(\d+) materials=(\d+) submodels=(\d+)"
+			$evidenceDeadline = [DateTime]::UtcNow.AddSeconds([Math]::Min(2, $TimeoutSeconds))
+			$geometryValid = $false
+			$missingEvidence = @($requiredEvidence)
+			while ([DateTime]::UtcNow -lt $evidenceDeadline) {
+				$log = Read-IntegrationLog
+				if ($log -match $geometryPattern) {
+					$geometryValid = [int]$Matches[1] -gt 0 -and [int]$Matches[2] -gt 0 -and [int]$Matches[3] -gt 0
+				}
+				$missingEvidence = @($requiredEvidence | Where-Object { -not $log.Contains($_) })
+				if ($geometryValid -and $missingEvidence.Count -eq 0) { break }
+				Start-Sleep -Milliseconds 60
+			}
 			if ($log -notmatch $geometryPattern -or [int]$Matches[1] -le 0 -or [int]$Matches[2] -le 0 -or
 				[int]$Matches[3] -le 0) {
 				$tail = ((Read-IntegrationLog) -split "`r?`n" | Select-Object -Last 35) -join "`n"
 				throw "$backend run reached first frame but lacked valid Engine model geometry statistics for '$ModelPath'.`n$tail"
 			}
-			foreach ($evidence in $requiredEvidence) {
-				if (-not $log.Contains($evidence)) {
-					$tail = ((Read-IntegrationLog) -split "`r?`n" | Select-Object -Last 35) -join "`n"
-					throw "$backend run reached first frame but lacked required log evidence '$evidence'.`n$tail"
-				}
+			if ($missingEvidence.Count -gt 0) {
+				$evidence = $missingEvidence[0]
+				$tail = ((Read-IntegrationLog) -split "`r?`n" | Select-Object -Last 35) -join "`n"
+				throw "$backend run reached first frame but lacked required log evidence '$evidence'.`n$tail"
 			}
-			Start-Sleep -Milliseconds 1000
+			Start-Sleep -Milliseconds 200
 			$process.Refresh()
 			if ($process.HasExited) { throw "$backend exited after its first successful frame (code $($process.ExitCode))." }
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
@@ -145,6 +162,7 @@ try {
 				if ($ExerciseMultipleModels) { $attachmentMode += ', translated second model instance' }
 				if ($ExerciseCrossModelTransparency) { $attachmentMode += ', cross-model transparency ordering' }
 				if ($ExerciseArchiveTexture) { $attachmentMode += ', archive texture decode/upload' }
+				if ($ExerciseLOD) { $attachmentMode += ', medium LOD selection' }
 				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load, $attachmentMode, shadow pass, archive mount, draw and present. Log: $logPath"
 			}
 			else {
@@ -153,7 +171,10 @@ try {
 		}
 		finally {
 			$process.Refresh()
-			if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+			if (-not $process.HasExited) {
+				Stop-Process -Id $process.Id -Force
+				Wait-Process -Id $process.Id -Timeout 5 -ErrorAction SilentlyContinue
+			}
 		}
 	}
 }

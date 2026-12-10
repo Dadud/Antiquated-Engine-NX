@@ -129,6 +129,9 @@ namespace
 	ENGINEMATRIX g_xView;
 	ENGINEMATRIX g_xProjection;
 	ENGINEMATRIX g_xLightViewProjection;
+	VECT g_xRootWorldPosition;
+	VECT g_xSecondWorldPosition;
+	VECT g_xRenderCameraPosition;
 	EngineRendererBasicMaterialDrawContext g_xDrawContext;
 	const char* g_pBackendName = "Renderer";
 	bool g_bFrameStatusReported = false;
@@ -138,6 +141,16 @@ namespace
 	bool g_bMultiInstanceFrameLogged = false;
 	bool g_bCrossModelTransparencyFixtureActive = false;
 	bool g_bCrossModelTransparencyFrameLogged = false;
+	bool g_bLODOverrideFixtureActive = false;
+	bool g_bLODOverrideFixtureSynthetic = false;
+	int g_nLODOverrideRootHandle = NOTFOUND;
+	int g_nExpectedLODModelHandle = NOTFOUND;
+	uint32_t g_ulExpectedLODLevel = 0;
+	int g_nSyntheticOriginalMediumLODHandle = NOTFOUND;
+	int g_nSyntheticOriginalLowLODHandle = NOTFOUND;
+	LOD_DATA g_xSyntheticOriginalLODData = {};
+	BYTE g_bSyntheticOriginalLODOverride = 0;
+	bool g_bLODFrameLogged = false;
 
 	void DestroyInterfaceFontTextures()
 	{
@@ -1088,6 +1101,76 @@ namespace
 		return true;
 	}
 
+	bool ConfigureLODOverrideFixture(int rootHandle)
+	{
+		if (rootHandle < 0 || rootHandle >= MAX_MODELS_LOADED) return false;
+		MODEL_RENDER_DATA& root = maxModelRenderData[rootHandle];
+		g_nSyntheticOriginalMediumLODHandle = root.xMedLODAttachData.nModelHandle;
+		g_nSyntheticOriginalLowLODHandle = root.xLowLODAttachData.nModelHandle;
+		g_xSyntheticOriginalLODData = root.xLodData;
+		g_bSyntheticOriginalLODOverride = root.bLODOverride;
+		int lodHandle = root.xMedLODAttachData.nModelHandle;
+		if (lodHandle != NOTFOUND)
+		{
+			g_ulExpectedLODLevel = 1;
+		}
+		else if (root.xLowLODAttachData.nModelHandle != NOTFOUND)
+		{
+			lodHandle = root.xLowLODAttachData.nModelHandle;
+			g_ulExpectedLODLevel = 2;
+		}
+		else
+		{
+			for (int i = 0; i < g_nWheelInstanceCount; ++i)
+			{
+				if (g_axWheelInstances[i].nRootHandle == rootHandle)
+				{
+					lodHandle = g_axWheelInstances[i].nHandle;
+					break;
+				}
+			}
+			if (lodHandle == NOTFOUND) return false;
+			g_bLODOverrideFixtureSynthetic = true;
+			root.xMedLODAttachData.nModelHandle = lodHandle;
+			g_ulExpectedLODLevel = 1;
+		}
+		g_nLODOverrideRootHandle = rootHandle;
+		g_nExpectedLODModelHandle = lodHandle;
+		if (g_bLODOverrideFixtureSynthetic)
+		{
+			root.xLodData.fHighDist = 1.0f;
+			root.xLodData.fMedDist = 100.0f;
+		}
+	else if (root.xLodData.fHighDist == 0.0f)
+	{
+		root.xLodData.fHighDist = 1.0f;
+	}
+		ModelRenderLODOverride(rootHandle, 2);
+		g_bLODOverrideFixtureActive = true;
+		char message[160];
+		_snprintf_s(message, sizeof(message), _TRUNCATE, "LOD fixture configured using %s child handle %d (level %u)",
+			g_bLODOverrideFixtureSynthetic ? "synthetic registered wheel" : "real ATM LOD", lodHandle, g_ulExpectedLODLevel);
+		LogIntegration(message);
+		return true;
+	}
+
+	void RestoreLODOverrideFixture()
+	{
+		if (!g_bLODOverrideFixtureActive || g_nLODOverrideRootHandle < 0 ||
+			g_nLODOverrideRootHandle >= MAX_MODELS_LOADED) return;
+		MODEL_RENDER_DATA& root = maxModelRenderData[g_nLODOverrideRootHandle];
+		root.xMedLODAttachData.nModelHandle = g_nSyntheticOriginalMediumLODHandle;
+		root.xLowLODAttachData.nModelHandle = g_nSyntheticOriginalLowLODHandle;
+		root.xLodData = g_xSyntheticOriginalLODData;
+		root.bLODOverride = g_bSyntheticOriginalLODOverride;
+		root.xStats.bLODUsed = 0;
+		g_bLODOverrideFixtureActive = false;
+		g_bLODOverrideFixtureSynthetic = false;
+		g_nLODOverrideRootHandle = NOTFOUND;
+		g_nExpectedLODModelHandle = NOTFOUND;
+		g_ulExpectedLODLevel = 0;
+	}
+
 	bool DrawAttachedWheel(const AttachedWheelInstance& instance, int rootHandle,
 		EngineRendererBasicMaterialDrawContext* drawContext, bool shadowPass)
 	{
@@ -1194,6 +1277,9 @@ namespace
 		length = sqrtf(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
 		for (int i = 0; i < 3; ++i) x[i] /= length;
 		const float y[3] = { z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0] };
+		g_xRenderCameraPosition.x = eye[0];
+		g_xRenderCameraPosition.y = eye[1];
+		g_xRenderCameraPosition.z = eye[2];
 		IdentityMatrix(&g_xView);
 		g_xView._11 = x[0]; g_xView._12 = y[0]; g_xView._13 = z[0];
 		g_xView._21 = x[1]; g_xView._22 = y[1]; g_xView._23 = z[1];
@@ -1398,6 +1484,9 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		}
 		IdentityMatrix(&g_xSecondWorld);
 		g_xSecondWorld._41 = 4.5f;
+		g_xSecondWorldPosition.x = g_xSecondWorld._41;
+		g_xSecondWorldPosition.y = g_xSecondWorld._42;
+		g_xSecondWorldPosition.z = g_xSecondWorld._43;
 		g_bSecondModelInstanceActive = true;
 		std::vector<VECT> primaryRootVertices = g_xRootVertices;
 		const AttachedHorizontalTurret primaryHorizontalTurret = g_xHorizontalTurret;
@@ -1432,6 +1521,16 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		SetIntegrationStatus("BasicEngine renderer integration - attached wheel registration failed");
 		RendererIntegrationShutdown();
 		return false;
+	}
+	char lodFixture[2];
+	if (GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_LOD", lodFixture, sizeof(lodFixture)) > 0 && lodFixture[0] == '1')
+	{
+		if (!ConfigureLODOverrideFixture(modelHandle))
+		{
+			SetIntegrationStatus("BasicEngine renderer integration - LOD fixture setup failed");
+			RendererIntegrationShutdown();
+			return false;
+		}
 	}
 	char wheelMotionFixture[2];
 	if (GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_WHEEL_MOTION", wheelMotionFixture, sizeof(wheelMotionFixture)) > 0 &&
@@ -1479,6 +1578,7 @@ void RendererIntegrationShutdown()
 	InterfaceInstance* interfaceInstance = InterfaceInstanceMain();
 	if (interfaceInstance != NULL) interfaceInstance->SetRendererSubmitCallback(NULL, NULL);
 	g_axInterfaceDrawCommands.clear();
+	RestoreLODOverrideFixture();
 	ResetAttachedWheelModels();
 	g_xSecondLoadedModel.Free();
 	g_bSecondModelInstanceActive = false;
@@ -1567,15 +1667,20 @@ bool RendererIntegrationDraw()
 	EngineRendererBasicMaterialDrawContext secondShadowContext = shadowContext;
 	secondShadowContext.pWorld = &g_xSecondWorld;
 	EngineRendererSceneModelDraw shadowDraws[2] = {
-		{ rootHandle, &shadowContext, false },
-		{ g_xSecondLoadedModel.GetHandle(), &secondShadowContext, false }
+		{ rootHandle, &shadowContext, false, &g_xRootWorldPosition, &g_xRenderCameraPosition },
+		{ g_xSecondLoadedModel.GetHandle(), &secondShadowContext, false, &g_xSecondWorldPosition, &g_xRenderCameraPosition }
 	};
 	const uint32_t rootDrawCount = g_bSecondModelInstanceActive ? 2 : 1;
+	EngineRendererSceneDrawStats shadowStats = {};
 	if (drew)
 	{
 		drew = g_pRenderer->SetRenderTarget(g_hShadowMapTarget, 1.0f, 1.0f, 1.0f, 1.0f) &&
 			g_pRenderer->SetViewport(shadowViewport) && g_pRenderer->SetScissorRect(shadowScissor) &&
-			g_xSceneAdapter.DrawModels(shadowDraws, rootDrawCount, true);
+			g_xSceneAdapter.DrawModels(shadowDraws, rootDrawCount, true, &shadowStats);
+		if (drew && g_bLODOverrideFixtureActive &&
+			(shadowStats.ulHighLODModelCount != 0 || shadowStats.nLastSelectedLODModelHandle != g_nExpectedLODModelHandle ||
+			 (g_ulExpectedLODLevel == 1 && shadowStats.ulMediumLODModelCount != 1) ||
+			 (g_ulExpectedLODLevel == 2 && shadowStats.ulLowLODModelCount != 1))) drew = false;
 		if (!drew && !g_bFirstFrameLogged) LogIntegration("Primary model shadow draw failed");
 		if (drew && rootHandle >= 0)
 		{
@@ -1600,18 +1705,49 @@ bool RendererIntegrationDraw()
 		EngineRendererBasicMaterialDrawContext secondDrawContext = g_xDrawContext;
 		secondDrawContext.pWorld = &g_xSecondWorld;
 		EngineRendererSceneModelDraw sceneDraws[2] = {
-			{ rootHandle, &g_xDrawContext, false },
-			{ g_xSecondLoadedModel.GetHandle(), &secondDrawContext, false }
+			{ rootHandle, &g_xDrawContext, false, &g_xRootWorldPosition, &g_xRenderCameraPosition },
+			{ g_xSecondLoadedModel.GetHandle(), &secondDrawContext, false, &g_xSecondWorldPosition, &g_xRenderCameraPosition }
 		};
 		EngineRendererSceneDrawStats sceneStats = {};
 		drew = g_xSceneAdapter.DrawModels(sceneDraws, rootDrawCount, false, &sceneStats);
+		if (!g_bFirstFrameLogged)
+		{
+			char sceneMessage[256];
+			_snprintf_s(sceneMessage, sizeof(sceneMessage), _TRUNCATE,
+				"Scene draw state: result=%d roots=%u multi=%d cross=%d opaque=%u transparent=%u",
+				drew ? 1 : 0, rootDrawCount, g_bSecondModelInstanceActive ? 1 : 0,
+				g_bCrossModelTransparencyFixtureActive ? 1 : 0,
+				sceneStats.ulOpaqueSubsetCount, sceneStats.ulTransparentSubsetCount);
+			LogIntegration(sceneMessage);
+		}
+		if (drew && g_bLODOverrideFixtureActive)
+		{
+			if (sceneStats.ulHighLODModelCount != 0 || sceneStats.nLastSelectedLODModelHandle != g_nExpectedLODModelHandle ||
+				(g_ulExpectedLODLevel == 1 && sceneStats.ulMediumLODModelCount != 1) ||
+				(g_ulExpectedLODLevel == 2 && sceneStats.ulLowLODModelCount != 1)) drew = false;
+			else if (!g_bLODFrameLogged)
+			{
+				LogIntegration("Forced LOD child selected in shadow and main scene passes");
+				g_bLODFrameLogged = true;
+			}
+		}
 		if (drew && g_bCrossModelTransparencyFixtureActive)
 		{
 			const bool verifiedOrder = sceneStats.bGlobalBlendOrderApplied && sceneStats.ulOpaqueSubsetCount > 0 &&
 				sceneStats.ulTransparentSubsetCount >= 2 && sceneStats.nLastOpaqueModelHandle == g_xSecondLoadedModel.GetHandle() &&
 				sceneStats.nFirstTransparentModelHandle == rootHandle &&
 				sceneStats.nLastTransparentModelHandle == g_xSecondLoadedModel.GetHandle();
-			if (!verifiedOrder) drew = false;
+			if (!verifiedOrder)
+			{
+				char orderMessage[256];
+				_snprintf_s(orderMessage, sizeof(orderMessage), _TRUNCATE,
+					"Cross-model sort evidence failed: global=%d opaque=%u transparent=%u lastOpaque=%d firstBlend=%d lastBlend=%d",
+					sceneStats.bGlobalBlendOrderApplied ? 1 : 0, sceneStats.ulOpaqueSubsetCount,
+					sceneStats.ulTransparentSubsetCount, sceneStats.nLastOpaqueModelHandle,
+					sceneStats.nFirstTransparentModelHandle, sceneStats.nLastTransparentModelHandle);
+				LogIntegration(orderMessage);
+				drew = false;
+			}
 			else if (!g_bCrossModelTransparencyFrameLogged)
 			{
 				LogIntegration("Cross-model opaque and back-to-front blend ordering verified");

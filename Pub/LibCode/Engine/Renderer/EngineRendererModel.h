@@ -253,6 +253,8 @@ struct EngineRendererSceneModelDraw
 	int nModelHandle;
 	void* pDrawContext;
 	bool bRefreshVertices;
+	const VECT* pWorldPosition; // Model origin; NULL keeps the high-detail mesh.
+	const VECT* pCameraPosition; // World-space camera position used with the Engine LOD thresholds.
 };
 
 struct EngineRendererSceneDrawStats
@@ -262,11 +264,15 @@ struct EngineRendererSceneDrawStats
 	int nLastOpaqueModelHandle;
 	int nFirstTransparentModelHandle;
 	int nLastTransparentModelHandle;
+	int nLastSelectedLODModelHandle;
+	uint32_t ulHighLODModelCount;
+	uint32_t ulMediumLODModelCount;
+	uint32_t ulLowLODModelCount;
 	bool bGlobalBlendOrderApplied;
 };
 
 // Opt-in registry for Engine-loaded static/keyframe models. DrawModel preserves caller model order;
-// DrawModels sorts opaque subsets before blended subsets, then sorts blended subsets across models back-to-front.
+// DrawModels selects registered LOD children from each draw's world/camera positions, then sorts opaque subsets before blended subsets and blends across models back-to-front.
 // Register/Unregister/Shutdown require a closed frame.
 class EngineRendererSceneAdapter
 {
@@ -281,7 +287,8 @@ public:
 	void UnregisterModel(MODEL_RENDER_DATA* pModelData);
 	void UnregisterModel(int nModelHandle);
 	bool DrawModel(MODEL_RENDER_DATA* pModelData, void* pDrawContext, bool bShadowPass, bool bRefreshVertices);
-	bool DrawModel(int nModelHandle, void* pDrawContext, bool bShadowPass, bool bRefreshVertices);
+	bool DrawModel(int nModelHandle, void* pDrawContext, bool bShadowPass, bool bRefreshVertices,
+		const VECT* pWorldPosition = NULL, const VECT* pCameraPosition = NULL);
 	bool DrawModels(const EngineRendererSceneModelDraw* pDraws, uint32_t ulDrawCount, bool bShadowPass,
 		EngineRendererSceneDrawStats* pStats = NULL);
 
@@ -304,7 +311,8 @@ public:
 	bool Load(const char* szFilename, uint32 ulLoadFlags, float fScale,
 		EngineRendererATMAssetBridge* pAssetBridge, EngineRendererSceneAdapter* pSceneAdapter);
 	void Free();
-	bool Draw(void* pDrawContext, bool bShadowPass, bool bRefreshVertices);
+	bool Draw(void* pDrawContext, bool bShadowPass, bool bRefreshVertices,
+		const VECT* pWorldPosition = NULL, const VECT* pCameraPosition = NULL);
 	int GetHandle() const;
 
 private:
@@ -313,6 +321,7 @@ private:
 	EngineRendererATMAssetBridge* m_pAssetBridge;
 	EngineRendererSceneAdapter* m_pSceneAdapter;
 	int m_nModelHandle;
+	std::vector<int> m_anRegisteredLODHandles;
 };
 
 #endif // ENGINE_RENDERER_MODEL_H
