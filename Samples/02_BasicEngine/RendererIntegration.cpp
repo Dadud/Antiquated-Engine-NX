@@ -142,6 +142,8 @@ namespace
 	bool g_bCrossModelTransparencyFixtureActive = false;
 	bool g_bCrossModelTransparencyFrameLogged = false;
 	bool g_bLODOverrideFixtureActive = false;
+	bool g_bAutomaticLODShadowLogged = false;
+	bool g_bAutomaticLODMainLogged = false;
 	bool g_bLODOverrideFixtureSynthetic = false;
 	int g_nLODOverrideRootHandle = NOTFOUND;
 	int g_nExpectedLODModelHandle = NOTFOUND;
@@ -290,10 +292,16 @@ namespace
 	void LogIntegration(const char* message)
 	{
 		char path[MAX_PATH];
+		FILE* file = NULL;
 		const DWORD length = GetEnvironmentVariableA("BASICENGINE_RENDERER_LOG", path, MAX_PATH);
 		if (length == 0 || length >= MAX_PATH) return;
-		FILE* file = NULL;
-		if (fopen_s(&file, path, "a") != 0 || file == NULL) return;
+		for (int attempt = 0; attempt < 10 && file == NULL; ++attempt)
+		{
+			if (fopen_s(&file, path, "a") == 0 && file != NULL) break;
+			file = NULL;
+			if (attempt < 9) Sleep(10);
+		}
+		if (file == NULL) return;
 		fprintf(file, "%s\n", message);
 		fclose(file);
 	}
@@ -1136,22 +1144,87 @@ namespace
 		}
 		g_nLODOverrideRootHandle = rootHandle;
 		g_nExpectedLODModelHandle = lodHandle;
-		if (g_bLODOverrideFixtureSynthetic)
-		{
-			root.xLodData.fHighDist = 1.0f;
-			root.xLodData.fMedDist = 100.0f;
-		}
-	else if (root.xLodData.fHighDist == 0.0f)
-	{
-		root.xLodData.fHighDist = 1.0f;
-	}
+		root.xLodData.fHighDist = 10.0f;
+		root.xLodData.fMedDist = 20.0f;
 		ModelRenderLODOverride(rootHandle, 2);
 		g_bLODOverrideFixtureActive = true;
+		g_bAutomaticLODShadowLogged = false;
+		g_bAutomaticLODMainLogged = false;
 		char message[160];
 		_snprintf_s(message, sizeof(message), _TRUNCATE, "LOD fixture configured using %s child handle %d (level %u)",
 			g_bLODOverrideFixtureSynthetic ? "synthetic registered wheel" : "real ATM LOD", lodHandle, g_ulExpectedLODLevel);
 		LogIntegration(message);
 		return true;
+	}
+
+	bool VerifyAutomaticLODSelection(int rootHandle, EngineRendererBasicMaterialDrawContext* drawContext,
+		bool shadowPass)
+	{
+		if (rootHandle < 0 || rootHandle >= MAX_MODELS_LOADED || drawContext == NULL) return false;
+		MODEL_RENDER_DATA& root = maxModelRenderData[rootHandle];
+		const BYTE previousOverride = root.bLODOverride;
+		const int anRequestedLevels[3] = { 0, 1, 2 };
+		const float afDistances[3] = { 5.0f, 15.0f, 25.0f };
+		VECT cameraPosition = {};
+		bool success = true;
+		ModelRenderLODOverride(rootHandle, 0);
+		for (int i = 0; i < 3 && success; ++i)
+		{
+			VECT worldPosition = {};
+			worldPosition.x = afDistances[i];
+			int expectedHandle = rootHandle;
+			uint32_t expectedLevel = 0;
+			if (anRequestedLevels[i] == 1)
+			{
+				if (root.xMedLODAttachData.nModelHandle != NOTFOUND)
+				{
+					expectedHandle = root.xMedLODAttachData.nModelHandle;
+					expectedLevel = 1;
+				}
+				else if (root.xLowLODAttachData.nModelHandle != NOTFOUND)
+				{
+					expectedHandle = root.xLowLODAttachData.nModelHandle;
+					expectedLevel = 2;
+				}
+			}
+			else if (anRequestedLevels[i] == 2)
+			{
+				if (root.xLowLODAttachData.nModelHandle != NOTFOUND)
+				{
+					expectedHandle = root.xLowLODAttachData.nModelHandle;
+					expectedLevel = 2;
+				}
+				else if (root.xMedLODAttachData.nModelHandle != NOTFOUND)
+				{
+					expectedHandle = root.xMedLODAttachData.nModelHandle;
+					expectedLevel = 1;
+				}
+			}
+			MODEL_RENDER_DATA* expectedModelData = &maxModelRenderData[expectedHandle];
+			const BYTE previousNoFiltering = expectedModelData->xGlobalProperties.bNoFiltering;
+			const bool expectLowNoFiltering = anRequestedLevels[i] == 2 && expectedLevel == 2;
+			if (expectLowNoFiltering) expectedModelData->xGlobalProperties.bNoFiltering = 0;
+			EngineRendererSceneModelDraw draw = {};
+			draw.nModelHandle = rootHandle;
+			draw.pDrawContext = drawContext;
+			draw.pWorldPosition = &worldPosition;
+			draw.pCameraPosition = &cameraPosition;
+			EngineRendererSceneDrawStats stats = {};
+			success = g_xSceneAdapter.DrawModels(&draw, 1, shadowPass, &stats) &&
+				stats.nLastSelectedLODModelHandle == expectedHandle && root.xStats.bLODUsed == expectedLevel &&
+				stats.ulHighLODModelCount == (expectedLevel == 0 ? 1u : 0u) &&
+				stats.ulMediumLODModelCount == (expectedLevel == 1 ? 1u : 0u) &&
+				stats.ulLowLODModelCount == (expectedLevel == 2 ? 1u : 0u) &&
+				(!expectLowNoFiltering || expectedModelData->xGlobalProperties.bNoFiltering == 1);
+			expectedModelData->xGlobalProperties.bNoFiltering = previousNoFiltering;
+		}
+		ModelRenderLODOverride(rootHandle, previousOverride);
+		if (success)
+		{
+			LogIntegration(shadowPass ? "Automatic high/medium/low LOD distance selection verified in shadow pass" :
+				"Automatic high/medium/low LOD distance selection verified in main pass");
+		}
+		return success;
 	}
 
 	void RestoreLODOverrideFixture()
@@ -1165,6 +1238,8 @@ namespace
 		root.bLODOverride = g_bSyntheticOriginalLODOverride;
 		root.xStats.bLODUsed = 0;
 		g_bLODOverrideFixtureActive = false;
+		g_bAutomaticLODShadowLogged = false;
+		g_bAutomaticLODMainLogged = false;
 		g_bLODOverrideFixtureSynthetic = false;
 		g_nLODOverrideRootHandle = NOTFOUND;
 		g_nExpectedLODModelHandle = NOTFOUND;
@@ -1675,10 +1750,17 @@ bool RendererIntegrationDraw()
 	if (drew)
 	{
 		drew = g_pRenderer->SetRenderTarget(g_hShadowMapTarget, 1.0f, 1.0f, 1.0f, 1.0f) &&
-			g_pRenderer->SetViewport(shadowViewport) && g_pRenderer->SetScissorRect(shadowScissor) &&
-			g_xSceneAdapter.DrawModels(shadowDraws, rootDrawCount, true, &shadowStats);
+			g_pRenderer->SetViewport(shadowViewport) && g_pRenderer->SetScissorRect(shadowScissor);
+		if (drew && g_bLODOverrideFixtureActive && !g_bAutomaticLODShadowLogged)
+		{
+			drew = VerifyAutomaticLODSelection(rootHandle, &shadowContext, true);
+			if (drew) g_bAutomaticLODShadowLogged = true;
+		}
+		if (drew) drew = g_xSceneAdapter.DrawModels(shadowDraws, rootDrawCount, true, &shadowStats);
 		if (drew && g_bLODOverrideFixtureActive &&
-			(shadowStats.ulHighLODModelCount != 0 || shadowStats.nLastSelectedLODModelHandle != g_nExpectedLODModelHandle ||
+			(shadowStats.ulHighLODModelCount != (rootDrawCount - 1) ||
+			 (rootDrawCount == 1 && shadowStats.nLastSelectedLODModelHandle != g_nExpectedLODModelHandle) ||
+			 maxModelRenderData[rootHandle].xStats.bLODUsed != g_ulExpectedLODLevel ||
 			 (g_ulExpectedLODLevel == 1 && shadowStats.ulMediumLODModelCount != 1) ||
 			 (g_ulExpectedLODLevel == 2 && shadowStats.ulLowLODModelCount != 1))) drew = false;
 		if (!drew && !g_bFirstFrameLogged) LogIntegration("Primary model shadow draw failed");
@@ -1709,7 +1791,12 @@ bool RendererIntegrationDraw()
 			{ g_xSecondLoadedModel.GetHandle(), &secondDrawContext, false, &g_xSecondWorldPosition, &g_xRenderCameraPosition }
 		};
 		EngineRendererSceneDrawStats sceneStats = {};
-		drew = g_xSceneAdapter.DrawModels(sceneDraws, rootDrawCount, false, &sceneStats);
+		if (g_bLODOverrideFixtureActive && !g_bAutomaticLODMainLogged)
+		{
+			drew = VerifyAutomaticLODSelection(rootHandle, &g_xDrawContext, false);
+			if (drew) g_bAutomaticLODMainLogged = true;
+		}
+		if (drew) drew = g_xSceneAdapter.DrawModels(sceneDraws, rootDrawCount, false, &sceneStats);
 		if (!g_bFirstFrameLogged)
 		{
 			char sceneMessage[256];
@@ -1722,7 +1809,9 @@ bool RendererIntegrationDraw()
 		}
 		if (drew && g_bLODOverrideFixtureActive)
 		{
-			if (sceneStats.ulHighLODModelCount != 0 || sceneStats.nLastSelectedLODModelHandle != g_nExpectedLODModelHandle ||
+			if (sceneStats.ulHighLODModelCount != (rootDrawCount - 1) ||
+				(rootDrawCount == 1 && sceneStats.nLastSelectedLODModelHandle != g_nExpectedLODModelHandle) ||
+				maxModelRenderData[rootHandle].xStats.bLODUsed != g_ulExpectedLODLevel ||
 				(g_ulExpectedLODLevel == 1 && sceneStats.ulMediumLODModelCount != 1) ||
 				(g_ulExpectedLODLevel == 2 && sceneStats.ulLowLODModelCount != 1)) drew = false;
 			else if (!g_bLODFrameLogged)

@@ -31,7 +31,16 @@ $archivePath = Join-Path $TestDirectory '..\Clients\Data\ContentArchive.tua'
 $resolvedArchive = (Resolve-Path -LiteralPath $archivePath).Path
 $originalEnvironment = @{}
 
-Copy-Item -LiteralPath $BuiltExecutable -Destination $testExe -Force
+for ($copyAttempt = 0; $copyAttempt -lt 20; ++$copyAttempt) {
+	try {
+		Copy-Item -LiteralPath $BuiltExecutable -Destination $testExe -Force -ErrorAction Stop
+		break
+	}
+	catch [System.IO.IOException] {
+		if ($copyAttempt -eq 19) { throw "Could not replace the copied test executable after 2 seconds: $testExe. Make sure no test instance is still running. $_" }
+		Start-Sleep -Milliseconds 100
+	}
+}
 if (-not (Test-Path -LiteralPath $builtShaderDirectory -PathType Container)) {
 	throw "Built renderer shader directory not found: $builtShaderDirectory. Build the combined Win32 renderer first."
 }
@@ -84,6 +93,10 @@ try {
 			while ([DateTime]::UtcNow -lt $deadline) {
 				if (Test-Path -LiteralPath $logPath) { $log = Read-IntegrationLog }
 				if ($log -match 'First frame: provider/draw=true present=true') { break }
+				if ($log -match 'First frame: provider/draw=false') {
+					$tail = (($log -split "`r?`n") | Select-Object -Last 35) -join "`n"
+					throw "$backend reached its first frame but draw/present integration failed.`n$tail"
+				}
 				$process.Refresh()
 				if ($process.HasExited) { throw "$backend executable exited early (code $($process.ExitCode)).`n$log" }
 				Start-Sleep -Milliseconds 150
@@ -106,6 +119,8 @@ try {
 			}
 			if ($ExerciseLOD) {
 				$requiredEvidence += @('LOD fixture configured using ',
+					'Automatic high/medium/low LOD distance selection verified in shadow pass',
+					'Automatic high/medium/low LOD distance selection verified in main pass',
 					'Forced LOD child selected in shadow and main scene passes')
 			}
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
@@ -162,7 +177,7 @@ try {
 				if ($ExerciseMultipleModels) { $attachmentMode += ', translated second model instance' }
 				if ($ExerciseCrossModelTransparency) { $attachmentMode += ', cross-model transparency ordering' }
 				if ($ExerciseArchiveTexture) { $attachmentMode += ', archive texture decode/upload' }
-				if ($ExerciseLOD) { $attachmentMode += ', medium LOD selection' }
+				if ($ExerciseLOD) { $attachmentMode += ', near/medium/far and forced LOD selection' }
 				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load, $attachmentMode, shadow pass, archive mount, draw and present. Log: $logPath"
 			}
 			else {
