@@ -6,7 +6,8 @@ param(
 	[string]$ModelPath = 'Data\Models\Vhcls\atTractor.atm',
 	[switch]$ExerciseTurretAttachments,
 	[switch]$ExerciseWheelMotion,
-	[switch]$ExerciseMultipleModels
+	[switch]$ExerciseMultipleModels,
+	[switch]$ExerciseArchiveTexture
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,6 +36,7 @@ $environmentValues = @{
 if ($ExerciseTurretAttachments) { $environmentValues.BASICENGINE_RENDERER_TEST_TURRETS = '1' }
 if ($ExerciseWheelMotion) { $environmentValues.BASICENGINE_RENDERER_TEST_WHEEL_MOTION = '1' }
 if ($ExerciseMultipleModels) { $environmentValues.BASICENGINE_RENDERER_TEST_MULTI_INSTANCE = '1' }
+if ($ExerciseArchiveTexture) { $environmentValues.BASICENGINE_RENDERER_TEST_ARCHIVE_TEXTURE = '1' }
 
 function Read-IntegrationLog
 {
@@ -98,6 +100,9 @@ try {
 			if ($ExerciseMultipleModels) {
 				$requiredEvidence += @('Registered translated second top-level model instance', 'Multi-instance scene draw pass completed')
 			}
+			if ($ExerciseArchiveTexture) {
+				$requiredEvidence += @('Read texture from archive:', 'Archive texture decoded and uploaded:')
+			}
 			$geometryPattern = "\[EngineModel\] loaded file=$([regex]::Escape($ModelPath)) vertices=(\d+) indices=(\d+) materials=(\d+) submodels=(\d+)"
 			if ($log -notmatch $geometryPattern -or [int]$Matches[1] -le 0 -or [int]$Matches[2] -le 0 -or
 				[int]$Matches[3] -le 0) {
@@ -117,6 +122,7 @@ try {
 				$attachmentMode = if ($ExerciseTurretAttachments) { 'four wheels, synthetic horizontal/vertical turrets' } else { 'four attached wheels' }
 				if ($ExerciseWheelMotion) { $attachmentMode += ', nonzero steering/spin fixture' }
 				if ($ExerciseMultipleModels) { $attachmentMode += ', translated second model instance' }
+				if ($ExerciseArchiveTexture) { $attachmentMode += ', archive texture decode/upload' }
 				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load, $attachmentMode, shadow pass, archive mount, draw and present."
 			}
 			else {

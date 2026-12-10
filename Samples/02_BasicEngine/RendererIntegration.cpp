@@ -579,6 +579,57 @@ namespace
 		return false;
 	}
 
+	bool ReadArchiveTextureFileOnly(void* context, const char* path, std::vector<unsigned char>* bytes)
+	{
+		const int archiveHandle = context != NULL ? *static_cast<int*>(context) : NOTFOUND;
+		if (!ReadArchiveFile(archiveHandle, path, bytes)) return false;
+		char message[MAX_PATH + 64];
+		_snprintf_s(message, sizeof(message), _TRUNCATE, "Read texture from archive: %s", path);
+		LogIntegration(message);
+		return true;
+	}
+
+	bool ExerciseArchiveTextureLookup()
+	{
+		if (g_nTextureArchiveHandle <= 0 || g_pRenderer == NULL) return false;
+		Archive* archive = ArchiveGetFromHandle(g_nTextureArchiveHandle);
+		if (archive == NULL) return false;
+		for (int i = 0; i < archive->GetNumFiles(); ++i)
+		{
+			int fileSize = 0;
+			int fileOffset = 0;
+			const char* filename = archive->GetFileName(i, &fileSize, &fileOffset);
+			if (filename == NULL || fileSize <= 0) continue;
+			const char* extension = strrchr(filename, '.');
+			if (extension == NULL || (_stricmp(extension, ".png") != 0 && _stricmp(extension, ".jpg") != 0 &&
+				_stricmp(extension, ".jpeg") != 0 && _stricmp(extension, ".bmp") != 0 &&
+				_stricmp(extension, ".tif") != 0 && _stricmp(extension, ".tiff") != 0)) continue;
+
+			uint32_t width = 0;
+			uint32_t height = 0;
+			std::vector<unsigned char> pixels;
+			g_xImageDecoder.SetFileReadCallback(ReadArchiveTextureFileOnly, &g_nTextureArchiveHandle);
+			const bool decoded = g_xImageDecoder.DecodeRGBA8(NULL, 0, filename, &width, &height, &pixels);
+			g_xImageDecoder.SetFileReadCallback(ReadTextureFile, &g_nTextureArchiveHandle);
+			if (!decoded || width == 0 || height == 0 || pixels.size() != static_cast<uint64_t>(width) * height * 4) continue;
+			RendererTextureCreateInfo textureInfo = {};
+			textureInfo.ulWidth = width;
+			textureInfo.ulHeight = height;
+			textureInfo.ullInitialDataSizeBytes = pixels.size();
+			textureInfo.pInitialData = pixels.data();
+			RendererTextureHandle texture = {};
+			if (!g_pRenderer->CreateTexture(textureInfo, &texture)) continue;
+			g_pRenderer->DestroyTexture(texture);
+			char message[MAX_PATH + 96];
+			_snprintf_s(message, sizeof(message), _TRUNCATE,
+				"Archive texture decoded and uploaded: %s (%u x %u)", filename, width, height);
+			LogIntegration(message);
+			return true;
+		}
+		g_xImageDecoder.SetFileReadCallback(ReadTextureFile, &g_nTextureArchiveHandle);
+		return false;
+	}
+
 	void MountRendererTextureArchiveFromEnvironment()
 	{
 		char archivePath[MAX_PATH];
@@ -1183,6 +1234,14 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_bUIDrawBatchInitialized = true;
 	LogIntegration("Renderer 2D batch initialized");
 	g_xImageDecoder.SetFileReadCallback(ReadTextureFile, &g_nTextureArchiveHandle);
+	char archiveTextureFixture[2];
+	if (GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_ARCHIVE_TEXTURE", archiveTextureFixture, sizeof(archiveTextureFixture)) > 0 &&
+		archiveTextureFixture[0] == '1' && !ExerciseArchiveTextureLookup())
+	{
+		SetIntegrationStatus("BasicEngine renderer integration - archive texture fixture failed");
+		RendererIntegrationShutdown();
+		return false;
+	}
 	if (!g_xAssetBridge.Initialise(g_pRenderer, &g_xImageDecoder))
 	{
 		SetIntegrationStatus("BasicEngine renderer integration - asset bridge failed");
