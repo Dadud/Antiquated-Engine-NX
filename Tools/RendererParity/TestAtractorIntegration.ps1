@@ -13,6 +13,7 @@ param(
 	[switch]$ExerciseLOD,
 	[switch]$ExerciseShadowReceiver,
 	[switch]$ExerciseLegacyModelRender,
+	[switch]$ExerciseLegacyModelAttachments,
 	[switch]$ExerciseKeyframeAnimation,
 	[switch]$ExerciseSkinnedAnimation,
 	[switch]$ExerciseAllFixtures
@@ -31,6 +32,7 @@ if ($ExerciseAllFixtures) {
 if ($ExerciseKeyframeAnimation -and $ExerciseSkinnedAnimation) {
 	throw 'Choose one animation fixture per run: -ExerciseKeyframeAnimation or -ExerciseSkinnedAnimation.'
 }
+if ($ExerciseLegacyModelAttachments) { $ExerciseLegacyModelRender = $true }
 $TestDirectory = (Resolve-Path -LiteralPath $TestDirectory).Path
 $BuiltExecutable = (Resolve-Path -LiteralPath $BuiltExecutable).Path
 $testExe = Join-Path $TestDirectory 'BasicEngineRendererTest.exe'
@@ -79,6 +81,7 @@ if ($ExerciseCrossModelTransparency) {
 if ($ExerciseArchiveTexture) { $environmentValues.BASICENGINE_RENDERER_TEST_ARCHIVE_TEXTURE = '1' }
 if ($ExerciseExternalTexture) { $environmentValues.BASICENGINE_RENDERER_TEST_EXTERNAL_TEXTURE_FILE = $externalTexturePath }
 if ($ExerciseLegacyModelRender) { $environmentValues.BASICENGINE_RENDERER_TEST_LEGACY_MODEL_RENDER = '1' }
+if ($ExerciseLegacyModelAttachments) { $environmentValues.BASICENGINE_RENDERER_TEST_LEGACY_MODEL_ATTACHMENTS = '1' }
 if ($ExerciseLOD) { $environmentValues.BASICENGINE_RENDERER_TEST_LOD = '1' }
 if ($ExerciseKeyframeAnimation) { $environmentValues.BASICENGINE_RENDERER_TEST_KEYFRAME = '1' }
 if ($ExerciseSkinnedAnimation) { $environmentValues.BASICENGINE_RENDERER_TEST_SKINNED = '1' }
@@ -184,6 +187,9 @@ try {
 					'Legacy Engine ModelRender calls submitted in shadow pass',
 					'Legacy Engine ModelRender calls submitted in main pass')
 			}
+			if ($ExerciseLegacyModelAttachments) {
+				$requiredEvidence += 'Legacy attached ModelRender submissions verified:'
+			}
 			$geometryPattern = "\[EngineModel\] loaded file=$([regex]::Escape($ModelPath)) vertices=(\d+) indices=(\d+) materials=(\d+) submodels=(\d+)"
 			$evidenceDeadline = [DateTime]::UtcNow.AddSeconds([Math]::Min(2, $TimeoutSeconds))
 			$geometryValid = $false
@@ -221,6 +227,7 @@ try {
 				if ($ExerciseLOD) { $attachmentMode += ', near/medium/far and forced LOD selection' }
 				if ($ExerciseShadowReceiver) { $attachmentMode += ', visible shadow receiver setup/draw' }
 				if ($ExerciseLegacyModelRender) { $attachmentMode += ', legacy Engine ModelRender scene submission' }
+				if ($ExerciseLegacyModelAttachments) { $attachmentMode += ', recursive legacy ModelRender wheel submissions' }
 				if ($ExerciseKeyframeAnimation) { $attachmentMode += ', Engine keyframe animation' }
 				if ($ExerciseSkinnedAnimation) { $attachmentMode += ', Engine skeletal skin animation' }
 				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load, $attachmentMode, shadow pass, archive mount, draw and present. Log: $logPath"
@@ -229,6 +236,7 @@ try {
 				$assetMode = if ($ExerciseKeyframeAnimation) { ', Engine keyframe animation' } elseif ($ExerciseSkinnedAnimation) { ', Engine skeletal skin animation' } else { '' }
 				if ($ExerciseExternalTexture) { $assetMode += ', external filesystem texture decode/upload' }
 				if ($ExerciseLegacyModelRender) { $assetMode += ', legacy Engine ModelRender scene submission' }
+				if ($ExerciseLegacyModelAttachments) { $assetMode += ', recursive legacy ModelRender attachments' }
 				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load for '$ModelPath'$assetMode, archive mount, draw and present. Log: $logPath"
 			}
 		}

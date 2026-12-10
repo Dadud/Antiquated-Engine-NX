@@ -285,6 +285,8 @@ typedef EngineRendererLegacyModelSubmitResult (*fnEngineRendererLegacyModelSubmi
 	void* pContext, MODEL_RENDER_DATA* pModelData, const ENGINEMATRIX* pWorldMatrix,
 	uint32_t ulRenderFlags, bool bShadowPass, int* pnPolyCount);
 
+static const uint32_t ENGINE_RENDERER_LEGACY_MODEL_DRAW_COUNT_ANY = 0xFFFFFFFFu;
+
 // Internal DX9 ModelRender bridge. A null callback preserves the original D3D9 draw path.
 void EngineRendererSetLegacyModelSubmitCallback(fnEngineRendererLegacyModelSubmit pCallback, void* pContext);
 EngineRendererLegacyModelSubmitResult EngineRendererSubmitLegacyModelDraw(MODEL_RENDER_DATA* pModelData,
@@ -343,10 +345,10 @@ private:
 	std::map<MODEL_RENDER_DATA*, EngineRendererModel*> m_xModels;
 };
 
-// Captures legacy ModelRender base-mesh submissions using RENDER_FLAGS_NO_SUBMODELS and flushes them through
-// DrawModels so applications can preserve global subset ordering without changing the public Engine API.
-// Unsupported flags retain the DX9 fallback. BeginPass/SetDrawContext/EndPass bracket one Engine render pass;
-// models must already be registered and the backend frame must be open at EndPass.
+// Captures supported legacy ModelRender mesh submissions and flushes them through DrawModels so applications
+// can preserve global subset ordering without changing the public Engine API. Unsupported flags retain the
+// DX9 fallback. Use DRAW_COUNT_ANY when a call may recursively submit attached models; every model must be
+// registered and the backend frame must be open at EndPass.
 class EngineRendererLegacyModelQueue
 {
 public:
@@ -357,7 +359,7 @@ public:
 	bool BeginPass(bool bShadowPass, uint32_t ulExpectedDrawCount);
 	bool SetDrawContext(const EngineRendererBasicMaterialDrawContext* pDrawContext,
 		const VECT* pCameraPosition = NULL);
-	bool EndPass(EngineRendererSceneDrawStats* pStats = NULL);
+	bool EndPass(EngineRendererSceneDrawStats* pStats = NULL, uint32_t* pSubmittedDrawCount = NULL);
 	void CancelPass();
 	bool IsPassActive() const;
 	bool HasFailed() const;

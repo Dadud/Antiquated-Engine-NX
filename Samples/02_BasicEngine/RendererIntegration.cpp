@@ -53,6 +53,8 @@ namespace
 	bool g_bExternalMaterialFixtureActive = false;
 	bool g_bExternalMaterialFrameLogged = false;
 	bool g_bLegacyModelRenderFixtureActive = false;
+	bool g_bLegacyModelAttachmentQueueFixtureActive = false;
+	bool g_bLegacyModelAttachmentQueueLogged = false;
 	char g_szGPUCapturePath[MAX_PATH] = { 0 };
 	bool g_bLegacyShadowQueueLogged = false;
 	bool g_bLegacyMainQueueLogged = false;
@@ -786,7 +788,9 @@ namespace
 		if (!g_bLegacyModelRenderFixtureActive)
 			return g_xSceneAdapter.DrawModels(draws, drawCount, shadowPass, stats);
 		if (draws == NULL || drawCount == 0) return false;
-		if (!g_xLegacyModelQueue.BeginPass(shadowPass, drawCount)) return false;
+		const uint32_t expectedDrawCount = g_bLegacyModelAttachmentQueueFixtureActive ?
+			ENGINE_RENDERER_LEGACY_MODEL_DRAW_COUNT_ANY : drawCount;
+		if (!g_xLegacyModelQueue.BeginPass(shadowPass, expectedDrawCount)) return false;
 		ModelRenderingSetShadowPass(shadowPass ? TRUE : FALSE);
 		for (uint32_t i = 0; i < drawCount; ++i)
 		{
@@ -795,17 +799,31 @@ namespace
 			if (context == NULL || context->pWorld == NULL ||
 				!g_xLegacyModelQueue.SetDrawContext(context, draws[i].pCameraPosition))
 			{
-				break;
+				ModelRenderingSetShadowPass(FALSE);
+				g_xLegacyModelQueue.CancelPass();
+				return false;
 			}
 			EngineSetWorldMatrix(context->pWorld);
-			ModelRender(draws[i].nModelHandle, NULL, NULL, RENDER_FLAGS_NO_SUBMODELS);
+			const uint32_t renderFlags = g_bLegacyModelAttachmentQueueFixtureActive ?
+				RENDER_FLAGS_NO_EFFECTS : RENDER_FLAGS_NO_SUBMODELS;
+			ModelRender(draws[i].nModelHandle, NULL, NULL, renderFlags);
 			if (g_xLegacyModelQueue.HasFailed()) break;
 		}
 		ModelRenderingSetShadowPass(FALSE);
-		if (g_xLegacyModelQueue.HasFailed() || !g_xLegacyModelQueue.EndPass(stats))
+		uint32_t submittedDrawCount = 0;
+		if (g_xLegacyModelQueue.HasFailed() || !g_xLegacyModelQueue.EndPass(stats, &submittedDrawCount) ||
+			(g_bLegacyModelAttachmentQueueFixtureActive && submittedDrawCount <= drawCount))
 		{
 			g_xLegacyModelQueue.CancelPass();
 			return false;
+		}
+		if (g_bLegacyModelAttachmentQueueFixtureActive && !shadowPass && !g_bLegacyModelAttachmentQueueLogged)
+		{
+			char message[128];
+			_snprintf_s(message, sizeof(message), _TRUNCATE,
+				"Legacy attached ModelRender submissions verified: %u", submittedDrawCount);
+			LogIntegration(message);
+			g_bLegacyModelAttachmentQueueLogged = true;
 		}
 		if (shadowPass && !g_bLegacyShadowQueueLogged)
 		{
@@ -1559,6 +1577,8 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_bExternalMaterialFixtureActive = false;
 	g_bExternalMaterialFrameLogged = false;
 	g_bLegacyModelRenderFixtureActive = false;
+	g_bLegacyModelAttachmentQueueFixtureActive = false;
+	g_bLegacyModelAttachmentQueueLogged = false;
 	g_bLegacyShadowQueueLogged = false;
 	g_bLegacyMainQueueLogged = false;
 	g_xLegacyModelQueue.CancelPass();
@@ -1570,6 +1590,12 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_bLegacyModelRenderFixtureActive = GetEnvironmentVariableA(
 		"BASICENGINE_RENDERER_TEST_LEGACY_MODEL_RENDER", legacyModelRenderFixture,
 		sizeof(legacyModelRenderFixture)) > 0 && legacyModelRenderFixture[0] == '1';
+	char legacyModelAttachmentFixture[2];
+	g_bLegacyModelAttachmentQueueFixtureActive = GetEnvironmentVariableA(
+		"BASICENGINE_RENDERER_TEST_LEGACY_MODEL_ATTACHMENTS", legacyModelAttachmentFixture,
+		sizeof(legacyModelAttachmentFixture)) > 0 && legacyModelAttachmentFixture[0] == '1';
+	g_bLegacyModelAttachmentQueueLogged = false;
+	if (g_bLegacyModelAttachmentQueueFixtureActive) g_bLegacyModelRenderFixtureActive = true;
 	const DWORD capturePathLength = GetEnvironmentVariableA("BASICENGINE_RENDERER_GPU_CAPTURE_PATH",
 		g_szGPUCapturePath, MAX_PATH);
 	if (capturePathLength >= MAX_PATH) g_szGPUCapturePath[0] = 0;
@@ -2050,7 +2076,7 @@ bool RendererIntegrationDraw()
 			 (g_ulExpectedLODLevel == 1 && shadowStats.ulMediumLODModelCount != 1) ||
 			 (g_ulExpectedLODLevel == 2 && shadowStats.ulLowLODModelCount != 1))) drew = false;
 		if (!drew && !g_bFirstFrameLogged) LogIntegration("Primary model shadow draw failed");
-		if (drew && rootHandle >= 0)
+		if (drew && rootHandle >= 0 && !g_bLegacyModelAttachmentQueueFixtureActive)
 		{
 			for (int i = 0; i < g_nWheelInstanceCount; ++i)
 			{
@@ -2179,7 +2205,7 @@ bool RendererIntegrationDraw()
 				g_bMultiInstanceFrameLogged = true;
 			}
 		}
-		if (drew && rootHandle >= 0)
+		if (drew && rootHandle >= 0 && !g_bLegacyModelAttachmentQueueFixtureActive)
 		{
 			for (int i = 0; i < g_nWheelInstanceCount; ++i)
 			{

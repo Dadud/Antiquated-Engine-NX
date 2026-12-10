@@ -380,11 +380,13 @@ void EngineRendererLegacyModelQueue::Shutdown()
 
 bool EngineRendererLegacyModelQueue::BeginPass(bool bShadowPass, uint32_t ulExpectedDrawCount)
 {
-	if (m_pSceneAdapter == NULL || m_bPassActive || ulExpectedDrawCount > m_xEntries.max_size()) return false;
+	if (m_pSceneAdapter == NULL || m_bPassActive ||
+		(ulExpectedDrawCount != ENGINE_RENDERER_LEGACY_MODEL_DRAW_COUNT_ANY &&
+		ulExpectedDrawCount > m_xEntries.max_size())) return false;
 	m_xEntries.clear();
 	try
 	{
-		m_xEntries.reserve(ulExpectedDrawCount);
+		m_xEntries.reserve(ulExpectedDrawCount == ENGINE_RENDERER_LEGACY_MODEL_DRAW_COUNT_ANY ? 16 : ulExpectedDrawCount);
 	}
 	catch (...)
 	{
@@ -421,7 +423,11 @@ EngineRendererLegacyModelSubmitResult EngineRendererLegacyModelQueue::Submit(voi
 {
 	EngineRendererLegacyModelQueue* queue = static_cast<EngineRendererLegacyModelQueue*>(pContext);
 	if (queue == NULL || !queue->m_bPassActive) return ENGINE_RENDERER_LEGACY_MODEL_NOT_HANDLED;
-	if (ulRenderFlags != RENDER_FLAGS_NO_SUBMODELS) return ENGINE_RENDERER_LEGACY_MODEL_NOT_HANDLED;
+	const uint32_t supportedRenderFlags = RENDER_FLAGS_NO_EFFECTS | RENDER_FLAGS_NO_FLUSH |
+		RENDER_FLAGS_LIGHTING_OVERRIDE | RENDER_FLAGS_NO_SUBMODELS | RENDER_FLAGS_NO_STATE_CHANGE |
+		RENDER_FLAGS_DONT_RECEIVE_SHADOWS |
+		RENDER_FLAGS_NO_FRONT_WHEELS | RENDER_FLAGS_NO_REAR_WHEELS;
+	if ((ulRenderFlags & ~supportedRenderFlags) != 0) return ENGINE_RENDERER_LEGACY_MODEL_NOT_HANDLED;
 	if (pModelData == NULL || pWorldMatrix == NULL || pnPolyCount == NULL ||
 		queue->m_pCurrentDrawContext == NULL || bShadowPass != queue->m_bShadowPass)
 	{
@@ -465,6 +471,7 @@ EngineRendererLegacyModelSubmitResult EngineRendererLegacyModelQueue::Submit(voi
 	entry.xDrawContext.pfLightDirection = entry.afLightDirection;
 	entry.xDrawContext.pfLightColor = entry.afLightColor;
 	entry.xDrawContext.bShadowPass = bShadowPass;
+	if ((ulRenderFlags & RENDER_FLAGS_DONT_RECEIVE_SHADOWS) != 0) entry.xDrawContext.bEnableShadows = false;
 	try
 	{
 		queue->m_xEntries.push_back(entry);
@@ -478,13 +485,15 @@ EngineRendererLegacyModelSubmitResult EngineRendererLegacyModelQueue::Submit(voi
 	return ENGINE_RENDERER_LEGACY_MODEL_SUBMITTED;
 }
 
-bool EngineRendererLegacyModelQueue::EndPass(EngineRendererSceneDrawStats* pStats)
+bool EngineRendererLegacyModelQueue::EndPass(EngineRendererSceneDrawStats* pStats, uint32_t* pSubmittedDrawCount)
 {
+	if (pSubmittedDrawCount != NULL) *pSubmittedDrawCount = 0;
 	if (!m_bPassActive) return false;
 	m_bPassActive = false;
 	m_pCurrentDrawContext = NULL;
 	m_bHasCurrentCameraPosition = false;
-	if (m_bFailed || m_xEntries.size() != m_ulExpectedDrawCount || m_pSceneAdapter == NULL)
+	if (m_bFailed || (m_ulExpectedDrawCount != ENGINE_RENDERER_LEGACY_MODEL_DRAW_COUNT_ANY &&
+		m_xEntries.size() != m_ulExpectedDrawCount) || m_pSceneAdapter == NULL)
 	{
 		CancelPass();
 		return false;
@@ -519,6 +528,7 @@ bool EngineRendererLegacyModelQueue::EndPass(EngineRendererSceneDrawStats* pStat
 	}
 	const bool success = m_pSceneAdapter->DrawModels(draws.empty() ? NULL : &draws[0],
 		static_cast<uint32_t>(draws.size()), m_bShadowPass, pStats);
+	if (success && pSubmittedDrawCount != NULL) *pSubmittedDrawCount = static_cast<uint32_t>(draws.size());
 	CancelPass();
 	return success;
 }
