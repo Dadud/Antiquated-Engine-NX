@@ -933,45 +933,7 @@ namespace
 
 	void ResetAttachedWheelModels()
 	{
-		const int rootHandle = g_xLoadedModel.GetHandle();
-		const int secondRootHandle = g_xSecondLoadedModel.GetHandle();
-		for (int i = 0; i < g_nWheelInstanceCount; ++i)
-		{
-			const int childHandle = g_axWheelInstances[i].nHandle;
-			bool usedEarlier = false;
-			for (int j = 0; j < i; ++j)
-				if (g_axWheelInstances[j].nHandle == childHandle) usedEarlier = true;
-			if (childHandle > 0 && childHandle != rootHandle && childHandle != secondRootHandle && !usedEarlier)
-			{
-				g_xSceneAdapter.UnregisterModel(childHandle);
-				g_xAssetBridge.UnregisterModel(childHandle);
-			}
-		}
-		if (g_xHorizontalTurret.bRegistered && g_xHorizontalTurret.nHandle > 0 &&
-			g_xHorizontalTurret.nHandle != rootHandle)
-		{
-			bool usedByWheel = false;
-			for (int i = 0; i < g_nWheelInstanceCount; ++i)
-				if (g_axWheelInstances[i].nHandle == g_xHorizontalTurret.nHandle) usedByWheel = true;
-			if (!usedByWheel)
-			{
-				g_xSceneAdapter.UnregisterModel(g_xHorizontalTurret.nHandle);
-				g_xAssetBridge.UnregisterModel(g_xHorizontalTurret.nHandle);
-			}
-		}
-		if (g_xVerticalTurret.bRegistered && g_xVerticalTurret.nHandle > 0 &&
-			g_xVerticalTurret.nHandle != rootHandle)
-		{
-			bool usedByWheel = false;
-			for (int i = 0; i < g_nWheelInstanceCount; ++i)
-				if (g_axWheelInstances[i].nHandle == g_xVerticalTurret.nHandle) usedByWheel = true;
-			if (g_xHorizontalTurret.nHandle == g_xVerticalTurret.nHandle) usedByWheel = true;
-			if (!usedByWheel)
-			{
-				g_xSceneAdapter.UnregisterModel(g_xVerticalTurret.nHandle);
-				g_xAssetBridge.UnregisterModel(g_xVerticalTurret.nHandle);
-			}
-		}
+		// EngineRendererLoadedModel owns renderer registrations for its attached model tree.
 		g_nWheelInstanceCount = 0;
 		std::memset(&g_xHorizontalTurret, 0, sizeof(g_xHorizontalTurret));
 		std::memset(&g_xVerticalTurret, 0, sizeof(g_xVerticalTurret));
@@ -1056,15 +1018,6 @@ namespace
 			}
 			if (maxModelRenderData[instance.nRootHandle].pxBaseMesh == NULL || instance.nAttachVertex < 0 ||
 				instance.nAttachVertex >= maxModelRenderData[instance.nRootHandle].pxBaseMesh->GetNumVertices())
-			{
-				ResetAttachedWheelModels();
-				return false;
-			}
-			bool registeredEarlier = false;
-			for (int j = 0; j < i; ++j)
-				if (g_axWheelInstances[j].nHandle == instance.nHandle) registeredEarlier = true;
-			if (registeredEarlier) continue;
-			if (!g_xAssetBridge.RegisterModel(instance.nHandle) || !g_xSceneAdapter.RegisterModel(instance.nHandle))
 			{
 				ResetAttachedWheelModels();
 				return false;

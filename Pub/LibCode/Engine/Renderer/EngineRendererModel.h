@@ -402,6 +402,9 @@ public:
 	~EngineRendererLoadedModel();
 	bool Load(const char* szFilename, uint32 ulLoadFlags, float fScale,
 		EngineRendererATMAssetBridge* pAssetBridge, EngineRendererSceneAdapter* pSceneAdapter);
+	// Call again after changing wheel/turret handles through the Engine. Child resources are registered
+	// automatically, but ModelFree remains the Engine's responsibility when Free releases the root.
+	bool RegisterAttachedModels();
 	void Free();
 	bool Draw(void* pDrawContext, bool bShadowPass, bool bRefreshVertices,
 		const VECT* pWorldPosition = NULL, const VECT* pCameraPosition = NULL);
@@ -413,7 +416,7 @@ private:
 	EngineRendererATMAssetBridge* m_pAssetBridge;
 	EngineRendererSceneAdapter* m_pSceneAdapter;
 	int m_nModelHandle;
-	std::vector<int> m_anRegisteredLODHandles;
+	std::vector<int> m_anRegisteredChildHandles;
 };
 
 #endif // ENGINE_RENDERER_MODEL_H

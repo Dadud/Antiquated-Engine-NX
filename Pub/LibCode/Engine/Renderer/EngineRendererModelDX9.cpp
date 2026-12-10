@@ -16,34 +16,58 @@ static MODEL_RENDER_DATA* EngineRendererGetLoadedModelData(int nModelHandle)
 	return pModelData->pxBaseMesh != NULL ? pModelData : NULL;
 }
 
-static bool EngineRendererRegisterLODDescendants(int nModelHandle, EngineRendererATMAssetBridge* pAssetBridge,
-	EngineRendererSceneAdapter* pSceneAdapter, std::vector<int>* panRegisteredHandles)
+static bool EngineRendererRegisterAttachedDescendants(int nModelHandle, EngineRendererATMAssetBridge* pAssetBridge,
+	EngineRendererSceneAdapter* pSceneAdapter, std::vector<int>* panRegisteredHandles,
+	std::vector<int>* panVisitedHandles, std::vector<int>* panNewHandles)
 {
 	MODEL_RENDER_DATA* pModelData = EngineRendererGetLoadedModelData(nModelHandle);
-	if (pModelData == NULL || pAssetBridge == NULL || pSceneAdapter == NULL || panRegisteredHandles == NULL) return false;
-	const int anLODHandles[2] = {
+	if (pModelData == NULL || pAssetBridge == NULL || pSceneAdapter == NULL || panRegisteredHandles == NULL ||
+		panVisitedHandles == NULL || panNewHandles == NULL) return false;
+	if (std::find(panVisitedHandles->begin(), panVisitedHandles->end(), nModelHandle) != panVisitedHandles->end()) return true;
+	try { panVisitedHandles->push_back(nModelHandle); }
+	catch (...) { return false; }
+	const int anAttachedHandles[] = {
 		pModelData->xMedLODAttachData.nModelHandle,
-		pModelData->xLowLODAttachData.nModelHandle
+		pModelData->xLowLODAttachData.nModelHandle,
+		pModelData->xWheel1AttachData.nModelHandle,
+		pModelData->xWheel2AttachData.nModelHandle,
+		pModelData->xWheel3AttachData.nModelHandle,
+		pModelData->xWheel4AttachData.nModelHandle,
+		pModelData->xHorizTurretData.nModelHandle,
+		pModelData->xVertTurretData.nModelHandle
 	};
-	for (int i = 0; i < 2; ++i)
+	for (size_t i = 0; i < sizeof(anAttachedHandles) / sizeof(anAttachedHandles[0]); ++i)
 	{
-		const int childHandle = anLODHandles[i];
+		const int childHandle = anAttachedHandles[i];
 		if (childHandle == NOTFOUND) continue;
 		if (childHandle == nModelHandle || EngineRendererGetLoadedModelData(childHandle) == NULL) return false;
-		if (std::find(panRegisteredHandles->begin(), panRegisteredHandles->end(), childHandle) != panRegisteredHandles->end()) continue;
-		if (!pAssetBridge->RegisterModel(childHandle)) return false;
-		if (!pSceneAdapter->RegisterModel(childHandle))
+		if (std::find(panRegisteredHandles->begin(), panRegisteredHandles->end(), childHandle) == panRegisteredHandles->end())
 		{
-			pAssetBridge->UnregisterModel(childHandle);
-			return false;
+			if (!pAssetBridge->RegisterModel(childHandle)) return false;
+			if (!pSceneAdapter->RegisterModel(childHandle))
+			{
+				pAssetBridge->UnregisterModel(childHandle);
+				return false;
+			}
+			try
+			{
+				panRegisteredHandles->push_back(childHandle);
+				panNewHandles->push_back(childHandle);
+			}
+			catch (...)
+			{
+				pSceneAdapter->UnregisterModel(childHandle);
+				pAssetBridge->UnregisterModel(childHandle);
+				return false;
+			}
 		}
-		panRegisteredHandles->push_back(childHandle);
-		if (!EngineRendererRegisterLODDescendants(childHandle, pAssetBridge, pSceneAdapter, panRegisteredHandles)) return false;
+		if (!EngineRendererRegisterAttachedDescendants(childHandle, pAssetBridge, pSceneAdapter,
+			panRegisteredHandles, panVisitedHandles, panNewHandles)) return false;
 	}
 	return true;
 }
 
-static void EngineRendererUnregisterLODModels(EngineRendererATMAssetBridge* pAssetBridge,
+static void EngineRendererUnregisterAttachedModels(EngineRendererATMAssetBridge* pAssetBridge,
 	EngineRendererSceneAdapter* pSceneAdapter, std::vector<int>* panRegisteredHandles)
 {
 	if (panRegisteredHandles == NULL) return;
@@ -127,20 +151,37 @@ bool EngineRendererLoadedModel::Load(const char* szFilename, uint32 ulLoadFlags,
 		ModelFree(modelHandle);
 		return false;
 	}
-	std::vector<int> registeredLODHandles;
-	if (!EngineRendererRegisterLODDescendants(modelHandle, pAssetBridge, pSceneAdapter, &registeredLODHandles))
-	{
-		EngineRendererUnregisterLODModels(pAssetBridge, pSceneAdapter, &registeredLODHandles);
-		pSceneAdapter->UnregisterModel(modelHandle);
-		pAssetBridge->UnregisterModel(modelHandle);
-		ModelFree(modelHandle);
-		return false;
-	}
-
 	m_pAssetBridge = pAssetBridge;
 	m_pSceneAdapter = pSceneAdapter;
 	m_nModelHandle = modelHandle;
-	m_anRegisteredLODHandles.swap(registeredLODHandles);
+	if (!RegisterAttachedModels())
+	{
+		Free();
+		return false;
+	}
+	return true;
+}
+
+bool EngineRendererLoadedModel::RegisterAttachedModels()
+{
+	if (m_nModelHandle == NOTFOUND || m_pAssetBridge == NULL || m_pSceneAdapter == NULL) return false;
+	std::vector<int> registeredHandles = m_anRegisteredChildHandles;
+	std::vector<int> newHandles;
+	std::vector<int> visitedHandles;
+	try
+	{
+		registeredHandles.reserve(registeredHandles.size() + 16);
+		newHandles.reserve(16);
+		visitedHandles.reserve(16);
+	}
+	catch (...) { return false; }
+	if (!EngineRendererRegisterAttachedDescendants(m_nModelHandle, m_pAssetBridge, m_pSceneAdapter,
+		&registeredHandles, &visitedHandles, &newHandles))
+	{
+		EngineRendererUnregisterAttachedModels(m_pAssetBridge, m_pSceneAdapter, &newHandles);
+		return false;
+	}
+	m_anRegisteredChildHandles.swap(registeredHandles);
 	return true;
 }
 
@@ -148,7 +189,7 @@ void EngineRendererLoadedModel::Free()
 {
 	if (m_nModelHandle == NOTFOUND) return;
 	// Remove renderer references while the Engine model and all of its materials remain alive.
-	EngineRendererUnregisterLODModels(m_pAssetBridge, m_pSceneAdapter, &m_anRegisteredLODHandles);
+	EngineRendererUnregisterAttachedModels(m_pAssetBridge, m_pSceneAdapter, &m_anRegisteredChildHandles);
 	m_pSceneAdapter->UnregisterModel(m_nModelHandle);
 	m_pAssetBridge->UnregisterModel(m_nModelHandle);
 	ModelFree(m_nModelHandle);
