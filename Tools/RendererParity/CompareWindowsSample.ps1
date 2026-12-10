@@ -253,11 +253,11 @@ function Save-BackendCapture([string]$Backend) {
 			$overrideValue = if ($LegacyLightingOverride) { '1' } else { '0' }
 			[Environment]::SetEnvironmentVariable($lightingOverrideVariable, $overrideValue, 'Process')
 		}
+		Remove-Item -LiteralPath $gpuCapturePath, $gpuCaptureLogPath -Force -ErrorAction SilentlyContinue
+		Set-Content -LiteralPath $gpuCaptureLogPath -Value '' -Encoding Ascii
+		[Environment]::SetEnvironmentVariable($capturePathVariable, $gpuCapturePath, 'Process')
+		[Environment]::SetEnvironmentVariable($logVariable, $gpuCaptureLogPath, 'Process')
 		if ($EngineIntegration) {
-			Remove-Item -LiteralPath $gpuCapturePath, $gpuCaptureLogPath -Force -ErrorAction SilentlyContinue
-			Set-Content -LiteralPath $gpuCaptureLogPath -Value '' -Encoding Ascii
-			[Environment]::SetEnvironmentVariable($capturePathVariable, $gpuCapturePath, 'Process')
-			[Environment]::SetEnvironmentVariable($logVariable, $gpuCaptureLogPath, 'Process')
 			$shaderPath = Join-Path ([IO.Path]::GetDirectoryName($captureExecutable)) 'Shaders'
 			if (-not (Test-Path -LiteralPath $shaderPath -PathType Container)) {
 				$shaderPath = Join-Path $PSScriptRoot '..\..\build-engine-renderer-both-win32-root\Pub\LibCode\Renderer\renderer_sample_shaders'
@@ -280,61 +280,26 @@ function Save-BackendCapture([string]$Backend) {
 		[Environment]::SetEnvironmentVariable($noLightingFixtureVariable, $previousNoLightingFixture, 'Process')
 		[Environment]::SetEnvironmentVariable($lightingOverrideVariable, $previousLightingOverride, 'Process')
 	}
-	$bitmap = $null
 	try {
-		if ($EngineIntegration) {
-			$deadline = [DateTime]::UtcNow.AddSeconds(30)
-			while ([DateTime]::UtcNow -lt $deadline) {
-				$process.Refresh()
-				if ($process.HasExited) { throw "$Backend renderer exited before GPU frame readback (code $($process.ExitCode))." }
-				$log = Read-GPUCaptureLog $gpuCaptureLogPath
-				if ($log.Contains('Interface renderer command capture failed')) {
-					throw "$Backend Interface command capture failed before GPU readback.`n$log"
-				}
-				if ((Test-Path -LiteralPath $gpuCapturePath) -and $log.Contains('GPU frame readback capture written')) {
-					$coverage = [RendererParityNative]::GetBitmapForegroundPixelCount($gpuCapturePath)
-					if ($coverage[0] -lt ($coverage[1] * 0.001)) { throw "$Backend GPU readback is nearly blank ($($coverage[0]) non-background pixels of $($coverage[1])): $gpuCapturePath" }
-					return $gpuCapturePath
-				}
-				Start-Sleep -Milliseconds 50
-			}
-			$log = Read-GPUCaptureLog $gpuCaptureLogPath
-			throw "$Backend renderer did not produce a GPU readback within 30 seconds.`n$log"
-		}
 		$deadline = [DateTime]::UtcNow.AddSeconds(30)
-		while ($process.MainWindowHandle -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline) {
-			Start-Sleep -Milliseconds 100
+		while ([DateTime]::UtcNow -lt $deadline) {
 			$process.Refresh()
-			if ($process.HasExited) { throw "$Backend sample exited before creating its window (code $($process.ExitCode))." }
+			if ($process.HasExited) { throw "$Backend sample exited before GPU frame readback (code $($process.ExitCode))." }
+			$log = Read-GPUCaptureLog $gpuCaptureLogPath
+			if ($log.Contains('Interface renderer command capture failed')) {
+				throw "$Backend Interface command capture failed before GPU readback.`n$log"
+			}
+			if ((Test-Path -LiteralPath $gpuCapturePath) -and $log.Contains('GPU frame readback capture written')) {
+				$coverage = [RendererParityNative]::GetBitmapForegroundPixelCount($gpuCapturePath)
+				if ($coverage[0] -lt ($coverage[1] * 0.001)) { throw "$Backend GPU readback is nearly blank ($($coverage[0]) non-background pixels of $($coverage[1])): $gpuCapturePath" }
+				return $gpuCapturePath
+			}
+			Start-Sleep -Milliseconds 50
 		}
-		$handle = $process.MainWindowHandle
-		if ($handle -eq [IntPtr]::Zero) { throw "$Backend sample window did not appear within 30 seconds." }
-		[void][RendererParityNative]::SetWindowPos($handle, [IntPtr]::new(-1), 40, 40, 0, 0, 0x0001 -bor 0x0040)
-		if (-not (Set-CaptureForeground $handle $process.Id)) { throw "$Backend sample could not be brought to the foreground for a trusted capture." }
-		[void][RendererParityNative]::SetCursorPos(0, 0)
-		Start-Sleep -Milliseconds $SettleMilliseconds
-		if ([RendererParityNative]::GetForegroundWindow() -ne $handle) { throw "$Backend sample is obscured by another foreground window; capture was not trusted." }
-		$rect = New-Object RendererParityNative+RECT
-		if (-not [RendererParityNative]::GetClientRect($handle, [ref]$rect)) { throw "Could not read $Backend client rectangle." }
-		$width = $rect.Right - $rect.Left
-		$height = $rect.Bottom - $rect.Top
-		if ($width -le 0 -or $height -le 0) { throw "$Backend client area is empty ($width x $height)." }
-		$point = New-Object RendererParityNative+POINT
-		$point.X = $rect.Left
-		$point.Y = $rect.Top
-		if (-not [RendererParityNative]::ClientToScreen($handle, [ref]$point)) { throw "Could not locate $Backend client area on screen." }
-		$bitmap = New-Object System.Drawing.Bitmap($width, $height, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
-		$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-		try { $graphics.CopyFromScreen($point.X, $point.Y, 0, 0, $bitmap.Size) }
-		finally { $graphics.Dispose() }
-		$path = Join-Path ([IO.Path]::GetTempPath()) "renderer-parity-$Backend-$modeName.png"
-		$bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-		$coverage = [RendererParityNative]::GetBitmapForegroundPixelCount($path)
-		if ($coverage[0] -lt ($coverage[1] * 0.001)) { throw "$Backend capture is nearly blank ($($coverage[0]) non-background pixels of $($coverage[1])): $path" }
-		return $path
+		$log = Read-GPUCaptureLog $gpuCaptureLogPath
+		throw "$Backend sample did not produce a GPU readback within 30 seconds.`n$log"
 	}
 	finally {
-		if ($bitmap -ne $null) { $bitmap.Dispose() }
 		if (-not $process.HasExited) { $process.Kill(); [void]$process.WaitForExit(5000) }
 		$process.Dispose()
 	}

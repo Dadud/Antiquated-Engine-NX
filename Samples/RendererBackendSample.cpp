@@ -13,9 +13,64 @@
 #include <cstddef>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <vector>
 
 static bool LoadFile(const char* pPath, std::vector<unsigned char>* pBytes);
+
+static bool RendererSampleWriteCaptureBMP(const char* path, const std::vector<uint8_t>& rgba,
+	uint32_t width, uint32_t height)
+{
+	if (path == NULL || path[0] == 0 || width == 0 || height == 0 ||
+		static_cast<uint64_t>(width) * height > (UINT32_MAX - 54) / 4 ||
+		rgba.size() != static_cast<size_t>(width) * height * 4) return false;
+	std::vector<uint8_t> header(54, 0);
+	header[0] = 'B'; header[1] = 'M';
+	const uint32_t pixelBytes = width * height * 4;
+	const uint32_t fileBytes = pixelBytes + 54;
+	auto write32 = [&header](size_t offset, uint32_t value)
+	{
+		header[offset] = static_cast<uint8_t>(value);
+		header[offset + 1] = static_cast<uint8_t>(value >> 8);
+		header[offset + 2] = static_cast<uint8_t>(value >> 16);
+		header[offset + 3] = static_cast<uint8_t>(value >> 24);
+	};
+	auto write16 = [&header](size_t offset, uint16_t value)
+	{
+		header[offset] = static_cast<uint8_t>(value);
+		header[offset + 1] = static_cast<uint8_t>(value >> 8);
+	};
+	write32(2, fileBytes); write32(10, 54); write32(14, 40);
+	write32(18, width); write32(22, height); write16(26, 1); write16(28, 32);
+	write32(34, pixelBytes);
+	std::ofstream file(path, std::ios::binary | std::ios::trunc);
+	if (!file) return false;
+	file.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
+	for (uint32_t y = 0; y < height; ++y)
+	{
+		const size_t rowStart = static_cast<size_t>(height - 1 - y) * width * 4;
+		for (uint32_t x = 0; x < width; ++x)
+		{
+			const uint8_t bgra[4] = { rgba[rowStart + x * 4 + 2], rgba[rowStart + x * 4 + 1],
+				rgba[rowStart + x * 4], rgba[rowStart + x * 4 + 3] };
+			file.write(reinterpret_cast<const char*>(bgra), sizeof(bgra));
+		}
+	}
+	return file.good();
+}
+
+static void RendererSampleLogCapture(const char* message)
+{
+	char logPath[MAX_PATH];
+	const DWORD length = GetEnvironmentVariableA("BASICENGINE_RENDERER_LOG", logPath, MAX_PATH);
+	if (length == 0 || length >= MAX_PATH) return;
+	FILE* file = NULL;
+	if (fopen_s(&file, logPath, "a") == 0 && file != NULL)
+	{
+		std::fprintf(file, "%s\n", message);
+		std::fclose(file);
+	}
+}
 
 static const char* kRendererSampleWindowClassName = "AntiquatedEngineRendererSampleWindow";
 
@@ -1019,10 +1074,42 @@ int main(int argc, char** argv)
 					20.0f, 210.0f, 0x50CFFFFF, RENDERER_BLEND_ALPHA) ||
 				!uiBatch.AddText(40.0f, 250.0f, "2D", glyphs, 10.0f, 1.0f, 0xE8F8FFFF,
 					fontAtlasTexture, RENDERER_BLEND_ALPHA) ||
-				!uiBatch.Flush())) || !renderer->EndRenderFrame())
+				!uiBatch.Flush())))
 			{
 				std::fprintf(stderr, "Renderer frame submission failed.\n");
 				running = false;
+			}
+			else
+			{
+				char capturePath[MAX_PATH];
+				const DWORD capturePathLength = GetEnvironmentVariableA("BASICENGINE_RENDERER_GPU_CAPTURE_PATH",
+					capturePath, MAX_PATH);
+				const bool captureRequested = capturePathLength > 0 && capturePathLength < MAX_PATH;
+				bool readbackRequested = false;
+				if (captureRequested)
+				{
+					RendererSampleLogCapture("GPU frame readback capture requested");
+					readbackRequested = renderer->RequestFrameReadback();
+					if (!readbackRequested) RendererSampleLogCapture("GPU frame readback request failed");
+				}
+				if (!renderer->EndRenderFrame())
+				{
+					std::fprintf(stderr, "Renderer frame present failed.\n");
+					running = false;
+				}
+				else if (readbackRequested)
+				{
+					std::vector<uint8_t> rgba;
+					uint32_t captureWidth = 0;
+					uint32_t captureHeight = 0;
+					if (renderer->GetFrameReadback(&rgba, &captureWidth, &captureHeight) &&
+						RendererSampleWriteCaptureBMP(capturePath, rgba, captureWidth, captureHeight))
+					{
+						RendererSampleLogCapture("GPU frame readback capture written");
+						SetEnvironmentVariableA("BASICENGINE_RENDERER_GPU_CAPTURE_PATH", "");
+					}
+					else RendererSampleLogCapture("GPU frame readback capture failed");
+				}
 			}
 		}
 		if (running && blendSortSmoke)
