@@ -6,6 +6,7 @@
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererModel.h"
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererWICImageDecoder.h"
 #include "../../Pub/LibCode/Engine/ModelRendering.h"
+#include "../../Pub/LibCode/CodeUtil/Archive.h"
 #include <EngineMaths.h>
 
 #include <cstdio>
@@ -27,6 +28,7 @@ namespace
 	EngineRendererBasicMaterialProvider g_xMaterialProvider;
 	EngineRendererSceneAdapter g_xSceneAdapter;
 	EngineRendererLoadedModel g_xLoadedModel;
+	int g_nTextureArchiveHandle = NOTFOUND;
 	struct AttachedWheelInstance
 	{
 		int nHandle;
@@ -91,14 +93,66 @@ namespace
 		return true;
 	}
 
-	bool ReadTextureFile(void*, const char* path, std::vector<unsigned char>* bytes)
+	bool ReadArchiveFile(int archiveHandle, const char* path, std::vector<unsigned char>* bytes)
+	{
+		if (archiveHandle <= 0 || path == NULL || bytes == NULL) return false;
+		Archive* pArchive = ArchiveGetFromHandle(archiveHandle);
+		if (pArchive == NULL) return false;
+		const int fileHandle = pArchive->OpenFile(path);
+		if (fileHandle <= 0) return false;
+		const int fileSize = pArchive->GetFileSize(fileHandle);
+		if (fileSize <= 0)
+		{
+			pArchive->CloseFile(fileHandle);
+			return false;
+		}
+		std::vector<unsigned char> data(static_cast<size_t>(fileSize));
+		const int bytesRead = pArchive->ReadFile(fileHandle, &data[0], fileSize);
+		pArchive->CloseFile(fileHandle);
+		if (bytesRead != fileSize) return false;
+		bytes->swap(data);
+		return true;
+	}
+
+	bool ReadTextureFile(void* context, const char* path, std::vector<unsigned char>* bytes)
 	{
 		if (ReadFile(path, bytes)) return true;
-		if (g_szModelDirectory[0] == 0 || path == NULL) return false;
+		if (path == NULL) return false;
 		char modelRelativePath[MAX_PATH];
-		const int count = _snprintf_s(modelRelativePath, sizeof(modelRelativePath), _TRUNCATE,
-			"%s\\%s", g_szModelDirectory, path);
-		return count > 0 && ReadFile(modelRelativePath, bytes);
+		if (g_szModelDirectory[0] != 0)
+		{
+			const int count = _snprintf_s(modelRelativePath, sizeof(modelRelativePath), _TRUNCATE,
+				"%s\\%s", g_szModelDirectory, path);
+			if (count > 0 && ReadFile(modelRelativePath, bytes)) return true;
+		}
+		const int archiveHandle = context != NULL ? *static_cast<int*>(context) : NOTFOUND;
+		if (ReadArchiveFile(archiveHandle, path, bytes))
+		{
+			char message[MAX_PATH + 64];
+			_snprintf_s(message, sizeof(message), _TRUNCATE, "Read texture from archive: %s", path);
+			LogIntegration(message);
+			return true;
+		}
+		if (g_szModelDirectory[0] != 0 && ReadArchiveFile(archiveHandle, modelRelativePath, bytes))
+		{
+			char message[MAX_PATH + 64];
+			_snprintf_s(message, sizeof(message), _TRUNCATE, "Read model-relative texture from archive: %s", modelRelativePath);
+			LogIntegration(message);
+			return true;
+		}
+		return false;
+	}
+
+	void MountRendererTextureArchiveFromEnvironment()
+	{
+		char archivePath[MAX_PATH];
+		const DWORD length = GetEnvironmentVariableA("BASICENGINE_RENDERER_ARCHIVE", archivePath, MAX_PATH);
+		if (length == 0 || length >= MAX_PATH) return;
+		g_nTextureArchiveHandle = ArchiveMount(archivePath);
+		char message[MAX_PATH + 64];
+		_snprintf_s(message, sizeof(message), _TRUNCATE, "Renderer texture archive %s: %s (handle %d)",
+			archivePath, g_nTextureArchiveHandle > 0 ? "mounted" : "unavailable", g_nTextureArchiveHandle);
+		LogIntegration(message);
 	}
 
 	void SetModelDirectory(const char* modelPath)
@@ -343,6 +397,7 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_bFrameStatusReported = false;
 	g_bFirstFrameLogged = false;
 	SetModelDirectory(modelPath);
+	MountRendererTextureArchiveFromEnvironment();
 	LogIntegration("RendererIntegrationInitialise entered");
 	SetIntegrationStatus("BasicEngine renderer integration - initializing");
 	g_pRenderer = RendererBackendCreate(backendType);
@@ -391,7 +446,7 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		return false;
 	}
 	SetIntegrationStatus("BasicEngine renderer integration - Engine shaders loaded");
-	g_xImageDecoder.SetFileReadCallback(ReadTextureFile, NULL);
+	g_xImageDecoder.SetFileReadCallback(ReadTextureFile, &g_nTextureArchiveHandle);
 	if (!g_xAssetBridge.Initialise(g_pRenderer, &g_xImageDecoder))
 	{
 		SetIntegrationStatus("BasicEngine renderer integration - asset bridge failed");
@@ -464,6 +519,8 @@ void RendererIntegrationShutdown()
 	g_xSceneAdapter.Shutdown();
 	g_xMaterialProvider.Shutdown();
 	g_xAssetBridge.Shutdown();
+	if (g_nTextureArchiveHandle > 0) ArchiveRelease(g_nTextureArchiveHandle);
+	g_nTextureArchiveHandle = NOTFOUND;
 	if (g_pRenderer != NULL)
 	{
 		g_pRenderer->Shutdown();

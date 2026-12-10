@@ -2912,17 +2912,22 @@ int		nTexFiledataSize;
 						break;
 					}
 
-					if ( ( nTexFilenameSize > 0 ) &&
-						 ( nTexFiledataSize > 0 ) )
+					szFilename = NULL;
+					pbFileData = NULL;
+					if ( nTexFilenameSize > 0 )
 					{
 						szFilename = (char*)pbRunner;
 						pbRunner += nTexFilenameSize;
+					}
+					if ( nTexFiledataSize > 0 )
+					{
 						pbFileData = pbRunner;
 						pbRunner += nTexFiledataSize;
 					}
-					else
+					if ( szFilename != NULL && pbFileData == NULL )
 					{
-						pbFileData = NULL;
+						// Keep external texture names for portable renderer asset providers.
+						pMaterialData->SetFilename( texchanloop, szFilename );
 					}
 #if defined(TOOL) || defined(ENGINE_RENDERER_RETAIN_CPU_ASSETS)
 					if ( pbFileData != NULL )
