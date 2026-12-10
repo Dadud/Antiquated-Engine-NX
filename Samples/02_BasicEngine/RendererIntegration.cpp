@@ -22,6 +22,8 @@
 #include <unordered_map>
 #include <vector>
 
+extern bool gbRendererParityMode;
+
 #ifndef BASICENGINE_RENDERER_SHADER_DIR
 #define BASICENGINE_RENDERER_SHADER_DIR "..\\build-engine-renderer-both-win32-root\\Pub\\LibCode\\Renderer\\renderer_sample_shaders"
 #endif
@@ -147,6 +149,8 @@ namespace
 	bool g_bKeyframeAnimationFixtureActive = false;
 	bool g_bSkinnedAnimationFixtureActive = false;
 	bool g_bAnimatedPoseFrameLogged = false;
+	bool g_bParitySkinnedPoseActive = false;
+	bool g_bParitySkinnedPoseAnchored = false;
 	std::vector<VECT> g_axInitialKeyframePositions;
 	bool g_bLODOverrideFixtureSynthetic = false;
 	int g_nLODOverrideRootHandle = NOTFOUND;
@@ -1611,6 +1615,14 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		LogIntegration(g_bSkinnedAnimationFixtureActive ? "Skinned model fixture selected ANIM_RUN" :
 			"Keyframe animation fixture selected ANIM_RUN");
 	}
+	g_bParitySkinnedPoseActive = gbRendererParityMode && ModelHasSkeleton(modelHandle);
+	g_bParitySkinnedPoseAnchored = false;
+	if (g_bParitySkinnedPoseActive)
+	{
+		ModelSetAnimationImmediate(modelHandle, ANIM_RUN, 1, NULL, 0);
+		ModelAnimationPause(modelHandle, TRUE);
+		LogIntegration("Skeletal parity selected paused ANIM_RUN at 0.500 seconds");
+	}
 	if (!ConfigureSyntheticTurretAttachments(modelHandle))
 	{
 		SetIntegrationStatus("BasicEngine renderer integration - synthetic turret setup failed");
@@ -1876,6 +1888,11 @@ bool RendererIntegrationDraw()
 			if (drew) g_bAutomaticLODMainLogged = true;
 		}
 		if (drew) drew = g_xSceneAdapter.DrawModels(sceneDraws, rootDrawCount, false, &sceneStats);
+		if (drew && g_bParitySkinnedPoseActive && !g_bParitySkinnedPoseAnchored)
+		{
+			ModelSkeletonSetAnimationTime(rootHandle, 0.5f);
+			g_bParitySkinnedPoseAnchored = true;
+		}
 		if (drew && RendererKeyframePoseChanged())
 		{
 			LogIntegration(g_bSkinnedAnimationFixtureActive ? "Renderer submitted changed skeletal skin pose" :

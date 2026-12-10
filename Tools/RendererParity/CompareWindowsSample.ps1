@@ -46,6 +46,35 @@ public static class RendererParityNative
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int processId);
+    [DllImport("user32.dll", SetLastError=true)] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+    [DllImport("user32.dll", SetLastError=true)] private static extern bool AttachThreadInput(uint attach, uint attachTo, bool attachState);
+    [DllImport("user32.dll", SetLastError=true)] private static extern bool BringWindowToTop(IntPtr hwnd);
+    [DllImport("user32.dll", SetLastError=true)] private static extern IntPtr SetActiveWindow(IntPtr hwnd);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    public static bool ActivateForCapture(IntPtr hwnd)
+    {
+        IntPtr foreground = GetForegroundWindow();
+        uint foregroundProcess, targetProcess;
+        uint foregroundThread = GetWindowThreadProcessId(foreground, out foregroundProcess);
+        uint targetThread = GetWindowThreadProcessId(hwnd, out targetProcess);
+        uint currentThread = GetCurrentThreadId();
+        bool attachedForeground = foregroundThread != 0 && foregroundThread != currentThread &&
+            AttachThreadInput(currentThread, foregroundThread, true);
+        bool attachedTarget = targetThread != 0 && targetThread != currentThread &&
+            AttachThreadInput(currentThread, targetThread, true);
+        try
+        {
+            BringWindowToTop(hwnd);
+            SetActiveWindow(hwnd);
+            SetForegroundWindow(hwnd);
+            return GetForegroundWindow() == hwnd;
+        }
+        finally
+        {
+            if (attachedTarget) AttachThreadInput(currentThread, targetThread, false);
+            if (attachedForeground) AttachThreadInput(currentThread, foregroundThread, false);
+        }
+    }
     [DllImport("user32.dll", SetLastError=true)] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll", SetLastError=true)] public static extern bool SetCursorPos(int x, int y);
     public static long[] CompareBitmaps(string firstPath, string secondPath)
@@ -100,8 +129,8 @@ public static class RendererParityNative
 function Set-CaptureForeground([IntPtr]$WindowHandle, [int]$ProcessId) {
 	for ($attempt = 0; $attempt -lt 20; ++$attempt) {
 		[void][RendererParityNative]::AllowSetForegroundWindow($ProcessId)
-		[void][RendererParityNative]::SetForegroundWindow($WindowHandle)
-		if ([RendererParityNative]::GetForegroundWindow() -eq $WindowHandle) { return $true }
+		if ([RendererParityNative]::ActivateForCapture($WindowHandle) -and
+			[RendererParityNative]::GetForegroundWindow() -eq $WindowHandle) { return $true }
 		Start-Sleep -Milliseconds 100
 	}
 	return $false
