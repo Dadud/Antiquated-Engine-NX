@@ -1,6 +1,7 @@
 #include <StdWinInclude.h>
 #include <StandardDef.h>
 #include <Interface.h>
+#include <Rendering.h>
 
 #include "RendererIntegration.h"
 
@@ -1253,6 +1254,21 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		SetIntegrationStatus("BasicEngine renderer integration - attached wheel registration failed");
 		RendererIntegrationShutdown();
 		return false;
+	}
+	char wheelMotionFixture[2];
+	if (GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_WHEEL_MOTION", wheelMotionFixture, sizeof(wheelMotionFixture)) > 0 &&
+		wheelMotionFixture[0] == '1')
+	{
+		if (ModelGetWheelDisplayMode(modelHandle) != 6)
+		{
+			LogIntegration("Wheel motion fixture skipped: model is not wheel display mode 6");
+		}
+		else
+		{
+			ModelSetFrontWheelTurnRotation(modelHandle, 0.35f);
+			ModelSetWheelSpinRotation(modelHandle, 1.1f);
+			LogIntegration("Applied synthetic nonzero front wheel steering and wheel spin rotations");
+		}
 	}
 
 	IdentityMatrix(&g_xWorld);

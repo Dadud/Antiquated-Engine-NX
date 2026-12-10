@@ -4,7 +4,8 @@ param(
 	[string]$BuiltExecutable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe'),
 	[int]$TimeoutSeconds = 30,
 	[string]$ModelPath = 'Data\Models\Vhcls\atTractor.atm',
-	[switch]$ExerciseTurretAttachments
+	[switch]$ExerciseTurretAttachments,
+	[switch]$ExerciseWheelMotion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +32,7 @@ $environmentValues = @{
 	BASICENGINE_RENDERER_ARCHIVE = $resolvedArchive
 }
 if ($ExerciseTurretAttachments) { $environmentValues.BASICENGINE_RENDERER_TEST_TURRETS = '1' }
+if ($ExerciseWheelMotion) { $environmentValues.BASICENGINE_RENDERER_TEST_WHEEL_MOTION = '1' }
 
 function Read-IntegrationLog
 {
@@ -88,6 +90,9 @@ try {
 					'Shadow pass: completed'
 				)
 			}
+			if ($ExerciseWheelMotion) {
+				$requiredEvidence += 'Applied synthetic nonzero front wheel steering and wheel spin rotations'
+			}
 			$geometryPattern = "\[EngineModel\] loaded file=$([regex]::Escape($ModelPath)) vertices=(\d+) indices=(\d+) materials=(\d+) submodels=(\d+)"
 			if ($log -notmatch $geometryPattern -or [int]$Matches[1] -le 0 -or [int]$Matches[2] -le 0 -or
 				[int]$Matches[3] -le 0) {
@@ -105,6 +110,7 @@ try {
 			if ($process.HasExited) { throw "$backend exited after its first successful frame (code $($process.ExitCode))." }
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
 				$attachmentMode = if ($ExerciseTurretAttachments) { 'four wheels, synthetic horizontal/vertical turrets' } else { 'four attached wheels' }
+				if ($ExerciseWheelMotion) { $attachmentMode += ', nonzero steering/spin fixture' }
 				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load, $attachmentMode, shadow pass, archive mount, draw and present."
 			}
 			else {
