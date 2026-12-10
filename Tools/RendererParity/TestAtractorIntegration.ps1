@@ -2,7 +2,8 @@ param(
 	[Parameter(Mandatory = $true)]
 	[string]$TestDirectory,
 	[string]$BuiltExecutable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe'),
-	[int]$TimeoutSeconds = 30
+	[int]$TimeoutSeconds = 30,
+	[string]$ModelPath = 'Data\Models\Vhcls\atTractor.atm'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,7 +13,6 @@ $testExe = Join-Path $TestDirectory 'BasicEngineRendererTest.exe'
 $logPath = Join-Path $TestDirectory 'RendererIntegration.log'
 $shaderDirectory = Join-Path $TestDirectory 'Shaders'
 $archivePath = Join-Path $TestDirectory '..\Clients\Data\ContentArchive.tua'
-$modelPath = 'Data\Models\Vhcls\atTractor.atm'
 $resolvedArchive = (Resolve-Path -LiteralPath $archivePath).Path
 $originalEnvironment = @{}
 
@@ -46,7 +46,7 @@ $env:Path = "$TestDirectory;$originalPath"
 try {
 	foreach ($backend in @('dx12', 'vulkan')) {
 		Set-Content -LiteralPath $logPath -Value '' -Encoding Ascii
-		$arguments = "-renderer-$backend -parity `"$modelPath`""
+		$arguments = "-renderer-$backend -parity `"$ModelPath`""
 		$process = Start-Process -FilePath $testExe -ArgumentList $arguments -WorkingDirectory (Join-Path $TestDirectory '..\Clients') -PassThru
 		try {
 			$deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
@@ -62,13 +62,18 @@ try {
 				$tail = ((Read-IntegrationLog) -split "`r?`n" | Select-Object -Last 35) -join "`n"
 				throw "$backend did not draw and present the first model frame within $TimeoutSeconds seconds.`n$tail"
 			}
-			$requiredEvidence = @(
-				'Renderer texture archive ',
-				'mounted (handle ',
-				'[ATM] loaded file=Data\Models\Vhcls\atTractor.atm vertices=499 indices=936 materials=3 submodels=2',
-				'Registered 4 attached wheel instances (mode 6)',
-				'Shadow pass: completed'
-			)
+			$requiredEvidence = @('Renderer texture archive ', 'mounted (handle ')
+			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
+				$requiredEvidence += @(
+					'[ATM] loaded file=Data\Models\Vhcls\atTractor.atm vertices=499 indices=936 materials=3 submodels=2',
+					'Registered 4 attached wheel instances (mode 6)',
+					'Shadow pass: completed'
+				)
+			}
+			elseif ($log -notmatch "\[ATM\] loaded file=$([regex]::Escape($ModelPath)) vertices=\d+ indices=\d+ materials=\d+ submodels=\d+") {
+				$tail = ((Read-IntegrationLog) -split "`r?`n" | Select-Object -Last 35) -join "`n"
+				throw "$backend run reached first frame but lacked the Engine ATM geometry summary for '$ModelPath'.`n$tail"
+			}
 			foreach ($evidence in $requiredEvidence) {
 				if (-not $log.Contains($evidence)) {
 					$tail = ((Read-IntegrationLog) -split "`r?`n" | Select-Object -Last 35) -join "`n"
@@ -78,7 +83,12 @@ try {
 			Start-Sleep -Milliseconds 1000
 			$process.Refresh()
 			if ($process.HasExited) { throw "$backend exited after its first successful frame (code $($process.ExitCode))." }
-			Write-Host "$backend passed: Engine model load, four attached wheels, shadow pass, archive mount, draw and present."
+			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
+				Write-Host "$backend passed: Engine model load, four attached wheels, shadow pass, archive mount, draw and present."
+			}
+			else {
+				Write-Host "$backend passed: Engine model load for '$ModelPath', archive mount, draw and present."
+			}
 		}
 		finally {
 			$process.Refresh()
