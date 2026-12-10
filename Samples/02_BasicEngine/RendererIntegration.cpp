@@ -63,6 +63,9 @@ namespace
 	bool g_bLegacyForceShadowcastFixtureLogged = false;
 	bool g_bLegacyShadowPassFlagFixtureActive = false;
 	bool g_bLegacyShadowPassFlagFixtureLogged = false;
+	bool g_bLegacyNoLightingFixtureActive = false;
+	bool g_bLegacyLightingOverrideFixtureActive = false;
+	bool g_bLegacyNoLightingFixtureLogged = false;
 	char g_szGPUCapturePath[MAX_PATH] = { 0 };
 	bool g_bLegacyShadowQueueLogged = false;
 	bool g_bLegacyMainQueueLogged = false;
@@ -822,7 +825,13 @@ namespace
 				(selectedRenderFlags | RENDER_FLAGS_FORCE_SHADOWCAST) : selectedRenderFlags;
 			const uint32_t finalRenderFlags = g_bLegacyShadowPassFlagFixtureActive ?
 				(shadowcastRenderFlags | RENDER_FLAGS_SHADOW_PASS) : shadowcastRenderFlags;
-			ModelRender(draws[i].nModelHandle, NULL, NULL, finalRenderFlags);
+			const uint32_t lightingRenderFlags = g_bLegacyLightingOverrideFixtureActive ?
+				(finalRenderFlags | RENDER_FLAGS_LIGHTING_OVERRIDE) : finalRenderFlags;
+			MODEL_RENDER_DATA* modelData = &maxModelRenderData[draws[i].nModelHandle];
+			const BYTE originalNoLighting = modelData->xGlobalProperties.bNoLighting;
+			if (g_bLegacyNoLightingFixtureActive) modelData->xGlobalProperties.bNoLighting = 1;
+			ModelRender(draws[i].nModelHandle, NULL, NULL, lightingRenderFlags);
+			modelData->xGlobalProperties.bNoLighting = originalNoLighting;
 			if (g_xLegacyModelQueue.HasFailed()) break;
 		}
 		ModelRenderingSetShadowPass(FALSE);
@@ -865,6 +874,15 @@ namespace
 		{
 			LogIntegration("Legacy SHADOW_PASS flag accepted by renderer queue");
 			g_bLegacyShadowPassFlagFixtureLogged = true;
+		}
+		if (g_bLegacyNoLightingFixtureActive && !shadowPass && !g_bLegacyNoLightingFixtureLogged)
+		{
+			char message[128];
+			_snprintf_s(message, sizeof(message), _TRUNCATE,
+				"Legacy no-lighting fixture submitted, LIGHTING_OVERRIDE=%d",
+				g_bLegacyLightingOverrideFixtureActive ? 1 : 0);
+			LogIntegration(message);
+			g_bLegacyNoLightingFixtureLogged = true;
 		}
 		if (shadowPass && !g_bLegacyShadowQueueLogged)
 		{
@@ -1628,6 +1646,9 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_bLegacyForceShadowcastFixtureLogged = false;
 	g_bLegacyShadowPassFlagFixtureActive = false;
 	g_bLegacyShadowPassFlagFixtureLogged = false;
+	g_bLegacyNoLightingFixtureActive = false;
+	g_bLegacyLightingOverrideFixtureActive = false;
+	g_bLegacyNoLightingFixtureLogged = false;
 	g_bLegacyShadowQueueLogged = false;
 	g_bLegacyMainQueueLogged = false;
 	g_xLegacyModelQueue.CancelPass();
@@ -1669,6 +1690,16 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		sizeof(legacyShadowPassFlagFixture)) > 0 && legacyShadowPassFlagFixture[0] == '1';
 	g_bLegacyShadowPassFlagFixtureLogged = false;
 	if (g_bLegacyShadowPassFlagFixtureActive) g_bLegacyModelRenderFixtureActive = true;
+	char legacyNoLightingFixture[2];
+	g_bLegacyNoLightingFixtureActive = GetEnvironmentVariableA(
+		"BASICENGINE_RENDERER_TEST_LEGACY_NO_LIGHTING", legacyNoLightingFixture,
+		sizeof(legacyNoLightingFixture)) > 0 && legacyNoLightingFixture[0] == '1';
+	char legacyLightingOverrideFixture[2];
+	g_bLegacyLightingOverrideFixtureActive = GetEnvironmentVariableA(
+		"BASICENGINE_RENDERER_TEST_LEGACY_LIGHTING_OVERRIDE", legacyLightingOverrideFixture,
+		sizeof(legacyLightingOverrideFixture)) > 0 && legacyLightingOverrideFixture[0] == '1';
+	if (g_bLegacyNoLightingFixtureActive) g_bLegacyModelRenderFixtureActive = true;
+	g_bLegacyNoLightingFixtureLogged = false;
 	const DWORD capturePathLength = GetEnvironmentVariableA("BASICENGINE_RENDERER_GPU_CAPTURE_PATH",
 		g_szGPUCapturePath, MAX_PATH);
 	if (capturePathLength >= MAX_PATH) g_szGPUCapturePath[0] = 0;
@@ -2009,6 +2040,7 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_xDrawContext.fShadowFloor = 0.35f;
 	g_xDrawContext.bEnableShadows = true;
 	g_xDrawContext.bEnableLighting = false;
+	if (g_bLegacyNoLightingFixtureActive) g_xDrawContext.bEnableLighting = true;
 	if (gbRendererParityShadowReceiver)
 	{
 		if (!InitialiseParityShadowReceiver())

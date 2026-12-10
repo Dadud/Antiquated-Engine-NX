@@ -10,6 +10,8 @@ param(
 	,[ValidateRange(0, 3)][int]$LODLevel = 0
 	,[switch]$ShadowReceiver
 	,[switch]$LegacyModelRender
+	,[switch]$LegacyNoLightingFixture
+	,[switch]$LegacyLightingOverride
 	,[string]$EngineExecutable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe')
 	,[ValidateRange(-1.0, 255.0)][double]$MaxBackendMeanDifference = -1.0
 	,[ValidateRange(-1.0, 255.0)][double]$MaxDX9MeanDifference = -1.0
@@ -42,6 +44,11 @@ if ($ShadowReceiver -and (-not $EngineIntegration -or -not $ModelPath -or $Compa
 if ($LegacyModelRender -and (-not $EngineIntegration -or -not $ModelPath)) {
 	throw '-LegacyModelRender requires -EngineIntegration and -ModelPath.'
 }
+if ($LegacyLightingOverride) { $LegacyNoLightingFixture = $true }
+if ($LegacyNoLightingFixture -and (-not $EngineIntegration -or -not $ModelPath)) {
+	throw '-LegacyNoLightingFixture and -LegacyLightingOverride require -EngineIntegration and -ModelPath.'
+}
+if ($LegacyNoLightingFixture) { $LegacyModelRender = $true }
 if ($MaxDX9MeanDifference -ge 0 -and -not $CompareDX9) {
 	throw '-MaxDX9MeanDifference requires -CompareDX9.'
 }
@@ -210,8 +217,17 @@ function Save-BackendCapture([string]$Backend) {
 	$previousShaderPath = [Environment]::GetEnvironmentVariable($shaderVariable, 'Process')
 	$archiveVariable = 'BASICENGINE_RENDERER_ARCHIVE'
 	$previousArchivePath = [Environment]::GetEnvironmentVariable($archiveVariable, 'Process')
+	$noLightingFixtureVariable = 'BASICENGINE_RENDERER_TEST_LEGACY_NO_LIGHTING'
+	$previousNoLightingFixture = [Environment]::GetEnvironmentVariable($noLightingFixtureVariable, 'Process')
+	$lightingOverrideVariable = 'BASICENGINE_RENDERER_TEST_LEGACY_LIGHTING_OVERRIDE'
+	$previousLightingOverride = [Environment]::GetEnvironmentVariable($lightingOverrideVariable, 'Process')
 	try {
 		if ($LegacyModelRender) { [Environment]::SetEnvironmentVariable($legacyModelRenderVariable, '1', 'Process') }
+		if ($LegacyNoLightingFixture) {
+			[Environment]::SetEnvironmentVariable($noLightingFixtureVariable, '1', 'Process')
+			$overrideValue = if ($LegacyLightingOverride) { '1' } else { '0' }
+			[Environment]::SetEnvironmentVariable($lightingOverrideVariable, $overrideValue, 'Process')
+		}
 		if ($EngineIntegration) {
 			Remove-Item -LiteralPath $gpuCapturePath, $gpuCaptureLogPath -Force -ErrorAction SilentlyContinue
 			Set-Content -LiteralPath $gpuCaptureLogPath -Value '' -Encoding Ascii
@@ -236,6 +252,8 @@ function Save-BackendCapture([string]$Backend) {
 		[Environment]::SetEnvironmentVariable($logVariable, $previousLogPath, 'Process')
 		[Environment]::SetEnvironmentVariable($shaderVariable, $previousShaderPath, 'Process')
 		[Environment]::SetEnvironmentVariable($archiveVariable, $previousArchivePath, 'Process')
+		[Environment]::SetEnvironmentVariable($noLightingFixtureVariable, $previousNoLightingFixture, 'Process')
+		[Environment]::SetEnvironmentVariable($lightingOverrideVariable, $previousLightingOverride, 'Process')
 	}
 	$bitmap = $null
 	try {
