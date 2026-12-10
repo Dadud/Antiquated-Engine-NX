@@ -3,6 +3,8 @@
 #include "EngineRendererModel.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <cstring>
 #include <limits>
 
 static MODEL_RENDER_DATA* EngineRendererGetLoadedModelData(int nModelHandle)
@@ -234,4 +236,201 @@ bool EngineRendererDX9TextureSource::ReadRGBA8(TEXTURE_HANDLE hEngineTexture, ui
 	(void)pPixels;
 	return false;
 #endif
+}
+
+EngineRendererLegacyModelQueue::EngineRendererLegacyModelQueue()
+	: m_pSceneAdapter(NULL)
+	, m_pCurrentDrawContext(NULL)
+	, m_bHasCurrentCameraPosition(false)
+	, m_bPassActive(false)
+	, m_bShadowPass(false)
+	, m_bFailed(false)
+	, m_ulExpectedDrawCount(0)
+{
+}
+
+EngineRendererLegacyModelQueue::~EngineRendererLegacyModelQueue()
+{
+	Shutdown();
+}
+
+bool EngineRendererLegacyModelQueue::Initialise(EngineRendererSceneAdapter* pSceneAdapter)
+{
+	Shutdown();
+	if (pSceneAdapter == NULL) return false;
+	m_pSceneAdapter = pSceneAdapter;
+	EngineRendererSetLegacyModelSubmitCallback(Submit, this);
+	return true;
+}
+
+void EngineRendererLegacyModelQueue::Shutdown()
+{
+	CancelPass();
+	if (m_pSceneAdapter != NULL) EngineRendererSetLegacyModelSubmitCallback(NULL, NULL);
+	m_pSceneAdapter = NULL;
+}
+
+bool EngineRendererLegacyModelQueue::BeginPass(bool bShadowPass, uint32_t ulExpectedDrawCount)
+{
+	if (m_pSceneAdapter == NULL || m_bPassActive || ulExpectedDrawCount > m_xEntries.max_size()) return false;
+	m_xEntries.clear();
+	try
+	{
+		m_xEntries.reserve(ulExpectedDrawCount);
+	}
+	catch (...)
+	{
+		return false;
+	}
+	m_bShadowPass = bShadowPass;
+	m_bFailed = false;
+	m_ulExpectedDrawCount = ulExpectedDrawCount;
+	m_pCurrentDrawContext = NULL;
+	m_bHasCurrentCameraPosition = false;
+	m_bPassActive = true;
+	return true;
+}
+
+bool EngineRendererLegacyModelQueue::SetDrawContext(const EngineRendererBasicMaterialDrawContext* pDrawContext,
+	const VECT* pCameraPosition)
+{
+	if (!m_bPassActive || pDrawContext == NULL || pDrawContext->pView == NULL ||
+		pDrawContext->pProjection == NULL || pDrawContext->pLightViewProjection == NULL ||
+		pDrawContext->pfAmbient == NULL || pDrawContext->pfLightDirection == NULL || pDrawContext->pfLightColor == NULL)
+	{
+		m_bFailed = true;
+		return false;
+	}
+	m_pCurrentDrawContext = pDrawContext;
+	m_bHasCurrentCameraPosition = pCameraPosition != NULL;
+	if (pCameraPosition != NULL) m_xCurrentCameraPosition = *pCameraPosition;
+	return true;
+}
+
+EngineRendererLegacyModelSubmitResult EngineRendererLegacyModelQueue::Submit(void* pContext,
+	MODEL_RENDER_DATA* pModelData, const ENGINEMATRIX* pWorldMatrix, uint32_t ulRenderFlags,
+	bool bShadowPass, int* pnPolyCount)
+{
+	EngineRendererLegacyModelQueue* queue = static_cast<EngineRendererLegacyModelQueue*>(pContext);
+	if (queue == NULL || !queue->m_bPassActive) return ENGINE_RENDERER_LEGACY_MODEL_NOT_HANDLED;
+	if (ulRenderFlags != RENDER_FLAGS_NO_SUBMODELS) return ENGINE_RENDERER_LEGACY_MODEL_NOT_HANDLED;
+	if (pModelData == NULL || pWorldMatrix == NULL || pnPolyCount == NULL ||
+		queue->m_pCurrentDrawContext == NULL || bShadowPass != queue->m_bShadowPass)
+	{
+		queue->m_bFailed = true;
+		return ENGINE_RENDERER_LEGACY_MODEL_FAILED;
+	}
+	const uintptr_t modelArray = reinterpret_cast<uintptr_t>(maxModelRenderData);
+	const uintptr_t modelAddress = reinterpret_cast<uintptr_t>(pModelData);
+	const uint64_t modelArrayBytes = static_cast<uint64_t>(sizeof(MODEL_RENDER_DATA)) * MAX_MODELS_LOADED;
+	if (modelAddress < modelArray || modelAddress - modelArray >= modelArrayBytes ||
+		(modelAddress - modelArray) % sizeof(MODEL_RENDER_DATA) != 0 || pModelData->pxBaseMesh == NULL ||
+		pModelData->pSkinnedModel != NULL || (pModelData->bModelType != ASSETTYPE_STATIC_MESH &&
+		pModelData->bModelType != ASSETTYPE_KEYFRAME_ANIMATION))
+	{
+		queue->m_bFailed = true;
+		return ENGINE_RENDERER_LEGACY_MODEL_FAILED;
+	}
+	Entry entry = {};
+	entry.nModelHandle = static_cast<int>((modelAddress - modelArray) / sizeof(MODEL_RENDER_DATA));
+	entry.xWorld = *pWorldMatrix;
+	entry.xNormal = entry.xWorld;
+	entry.xNormal._41 = entry.xNormal._42 = entry.xNormal._43 = 0.0f;
+	entry.xView = *queue->m_pCurrentDrawContext->pView;
+	entry.xProjection = *queue->m_pCurrentDrawContext->pProjection;
+	entry.xLightViewProjection = *queue->m_pCurrentDrawContext->pLightViewProjection;
+	std::memcpy(entry.afAmbient, queue->m_pCurrentDrawContext->pfAmbient, sizeof(entry.afAmbient));
+	std::memcpy(entry.afLightDirection, queue->m_pCurrentDrawContext->pfLightDirection, sizeof(entry.afLightDirection));
+	std::memcpy(entry.afLightColor, queue->m_pCurrentDrawContext->pfLightColor, sizeof(entry.afLightColor));
+	entry.xWorldPosition.x = entry.xWorld._41;
+	entry.xWorldPosition.y = entry.xWorld._42;
+	entry.xWorldPosition.z = entry.xWorld._43;
+	entry.bHasCameraPosition = queue->m_bHasCurrentCameraPosition;
+	if (entry.bHasCameraPosition) entry.xCameraPosition = queue->m_xCurrentCameraPosition;
+	entry.xDrawContext = *queue->m_pCurrentDrawContext;
+	entry.xDrawContext.pWorld = &entry.xWorld;
+	entry.xDrawContext.pNormalTransform = &entry.xNormal;
+	entry.xDrawContext.pView = &entry.xView;
+	entry.xDrawContext.pProjection = &entry.xProjection;
+	entry.xDrawContext.pLightViewProjection = &entry.xLightViewProjection;
+	entry.xDrawContext.pfAmbient = entry.afAmbient;
+	entry.xDrawContext.pfLightDirection = entry.afLightDirection;
+	entry.xDrawContext.pfLightColor = entry.afLightColor;
+	entry.xDrawContext.bShadowPass = bShadowPass;
+	try
+	{
+		queue->m_xEntries.push_back(entry);
+	}
+	catch (...)
+	{
+		queue->m_bFailed = true;
+		return ENGINE_RENDERER_LEGACY_MODEL_FAILED;
+	}
+	*pnPolyCount = pModelData->xStats.nNumIndices / 3;
+	return ENGINE_RENDERER_LEGACY_MODEL_SUBMITTED;
+}
+
+bool EngineRendererLegacyModelQueue::EndPass(EngineRendererSceneDrawStats* pStats)
+{
+	if (!m_bPassActive) return false;
+	m_bPassActive = false;
+	m_pCurrentDrawContext = NULL;
+	m_bHasCurrentCameraPosition = false;
+	if (m_bFailed || m_xEntries.size() != m_ulExpectedDrawCount || m_pSceneAdapter == NULL)
+	{
+		CancelPass();
+		return false;
+	}
+	std::vector<EngineRendererSceneModelDraw> draws;
+	try
+	{
+		draws.reserve(m_xEntries.size());
+	}
+	catch (...)
+	{
+		CancelPass();
+		return false;
+	}
+	for (std::vector<Entry>::iterator it = m_xEntries.begin(); it != m_xEntries.end(); ++it)
+	{
+		it->xDrawContext.pWorld = &it->xWorld;
+		it->xDrawContext.pNormalTransform = &it->xNormal;
+		it->xDrawContext.pView = &it->xView;
+		it->xDrawContext.pProjection = &it->xProjection;
+		it->xDrawContext.pLightViewProjection = &it->xLightViewProjection;
+		it->xDrawContext.pfAmbient = it->afAmbient;
+		it->xDrawContext.pfLightDirection = it->afLightDirection;
+		it->xDrawContext.pfLightColor = it->afLightColor;
+		EngineRendererSceneModelDraw draw = {};
+		draw.nModelHandle = it->nModelHandle;
+		draw.pDrawContext = &it->xDrawContext;
+		draw.bRefreshVertices = false;
+		draw.pWorldPosition = &it->xWorldPosition;
+		draw.pCameraPosition = it->bHasCameraPosition ? &it->xCameraPosition : NULL;
+		draws.push_back(draw);
+	}
+	const bool success = m_pSceneAdapter->DrawModels(draws.empty() ? NULL : &draws[0],
+		static_cast<uint32_t>(draws.size()), m_bShadowPass, pStats);
+	CancelPass();
+	return success;
+}
+
+void EngineRendererLegacyModelQueue::CancelPass()
+{
+	m_xEntries.clear();
+	m_pCurrentDrawContext = NULL;
+	m_bHasCurrentCameraPosition = false;
+	m_bPassActive = false;
+	m_bFailed = false;
+	m_ulExpectedDrawCount = 0;
+}
+
+bool EngineRendererLegacyModelQueue::IsPassActive() const
+{
+	return m_bPassActive;
+}
+
+bool EngineRendererLegacyModelQueue::HasFailed() const
+{
+	return m_bFailed;
 }

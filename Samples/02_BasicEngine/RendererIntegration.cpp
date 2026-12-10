@@ -18,7 +18,6 @@
 #include <cstdio>
 #include <cstddef>
 #include <cstring>
-#include <deque>
 #include <fstream>
 #include <math.h>
 #include <utility>
@@ -43,6 +42,7 @@ namespace
 	EngineRendererATMAssetBridge g_xAssetBridge;
 	EngineRendererBasicMaterialProvider g_xMaterialProvider;
 	EngineRendererSceneAdapter g_xSceneAdapter;
+	EngineRendererLegacyModelQueue g_xLegacyModelQueue;
 	EngineRendererLoadedModel g_xLoadedModel;
 	EngineRendererLoadedModel g_xSecondLoadedModel;
 	ENGINEMATRIX g_xSecondWorld;
@@ -54,17 +54,6 @@ namespace
 	bool g_bExternalMaterialFrameLogged = false;
 	bool g_bLegacyModelRenderFixtureActive = false;
 	char g_szGPUCapturePath[MAX_PATH] = { 0 };
-	bool g_bLegacyModelRenderSubmitFailed = false;
-	EngineRendererBasicMaterialDrawContext* g_pLegacyModelRenderContext = NULL;
-	bool g_bLegacyModelRenderShadowPass = false;
-	struct LegacyModelRenderQueueEntry
-	{
-		int nModelHandle;
-		ENGINEMATRIX xWorld;
-		ENGINEMATRIX xNormal;
-		EngineRendererBasicMaterialDrawContext xDrawContext;
-	};
-	std::deque<LegacyModelRenderQueueEntry> g_axLegacyModelRenderQueue;
 	bool g_bLegacyShadowQueueLogged = false;
 	bool g_bLegacyMainQueueLogged = false;
 	Renderer2DBatch g_xUIDrawBatch;
@@ -797,88 +786,33 @@ namespace
 		return false;
 	}
 
-	EngineRendererLegacyModelSubmitResult QueueLegacyModelRenderDraw(void*,
-		MODEL_RENDER_DATA* modelData, const ENGINEMATRIX* worldMatrix, uint32_t renderFlags,
-		bool shadowPass, int* polyCount)
-	{
-		(void)renderFlags;
-		if (!g_bLegacyModelRenderFixtureActive) return ENGINE_RENDERER_LEGACY_MODEL_NOT_HANDLED;
-		if (modelData == NULL || worldMatrix == NULL || polyCount == NULL || g_pLegacyModelRenderContext == NULL ||
-			shadowPass != g_bLegacyModelRenderShadowPass)
-		{
-			g_bLegacyModelRenderSubmitFailed = true;
-			return ENGINE_RENDERER_LEGACY_MODEL_FAILED;
-		}
-		const ptrdiff_t modelIndex = modelData - maxModelRenderData;
-		if (modelIndex < 0 || modelIndex >= MAX_MODELS_LOADED)
-		{
-			g_bLegacyModelRenderSubmitFailed = true;
-			return ENGINE_RENDERER_LEGACY_MODEL_FAILED;
-		}
-		try
-		{
-			g_axLegacyModelRenderQueue.push_back(LegacyModelRenderQueueEntry());
-		}
-		catch (...)
-		{
-			g_bLegacyModelRenderSubmitFailed = true;
-			return ENGINE_RENDERER_LEGACY_MODEL_FAILED;
-		}
-		LegacyModelRenderQueueEntry& entry = g_axLegacyModelRenderQueue.back();
-		entry.nModelHandle = static_cast<int>(modelIndex);
-		entry.xWorld = *worldMatrix;
-		entry.xNormal = entry.xWorld;
-		entry.xNormal._41 = entry.xNormal._42 = entry.xNormal._43 = 0.0f;
-		entry.xDrawContext = *g_pLegacyModelRenderContext;
-		entry.xDrawContext.pWorld = &entry.xWorld;
-		entry.xDrawContext.pNormalTransform = &entry.xNormal;
-		entry.xDrawContext.bShadowPass = shadowPass;
-		*polyCount = modelData->xStats.nNumIndices / 3;
-		return ENGINE_RENDERER_LEGACY_MODEL_SUBMITTED;
-	}
-
 	bool DrawLegacyModelRenderQueue(const EngineRendererSceneModelDraw* draws, uint32_t drawCount,
 		bool shadowPass, EngineRendererSceneDrawStats* stats)
 	{
 		if (!g_bLegacyModelRenderFixtureActive)
 			return g_xSceneAdapter.DrawModels(draws, drawCount, shadowPass, stats);
 		if (draws == NULL || drawCount == 0) return false;
-		g_axLegacyModelRenderQueue.clear();
-		g_bLegacyModelRenderSubmitFailed = false;
+		if (!g_xLegacyModelQueue.BeginPass(shadowPass, drawCount)) return false;
 		ModelRenderingSetShadowPass(shadowPass ? TRUE : FALSE);
 		for (uint32_t i = 0; i < drawCount; ++i)
 		{
 			EngineRendererBasicMaterialDrawContext* context =
 				static_cast<EngineRendererBasicMaterialDrawContext*>(draws[i].pDrawContext);
-			if (context == NULL || context->pWorld == NULL)
+			if (context == NULL || context->pWorld == NULL ||
+				!g_xLegacyModelQueue.SetDrawContext(context, draws[i].pCameraPosition))
 			{
-				g_bLegacyModelRenderSubmitFailed = true;
 				break;
 			}
-			g_pLegacyModelRenderContext = context;
-			g_bLegacyModelRenderShadowPass = shadowPass;
 			EngineSetWorldMatrix(context->pWorld);
 			ModelRender(draws[i].nModelHandle, NULL, NULL, RENDER_FLAGS_NO_SUBMODELS);
-			g_pLegacyModelRenderContext = NULL;
-			if (g_bLegacyModelRenderSubmitFailed) break;
+			if (g_xLegacyModelQueue.HasFailed()) break;
 		}
-		g_pLegacyModelRenderContext = NULL;
 		ModelRenderingSetShadowPass(FALSE);
-		if (g_bLegacyModelRenderSubmitFailed || g_axLegacyModelRenderQueue.size() != drawCount) return false;
-		std::vector<EngineRendererSceneModelDraw> rendererDraws;
-		try { rendererDraws.reserve(g_axLegacyModelRenderQueue.size()); }
-		catch (...) { return false; }
-		for (std::deque<LegacyModelRenderQueueEntry>::iterator it = g_axLegacyModelRenderQueue.begin();
-			it != g_axLegacyModelRenderQueue.end(); ++it)
+		if (g_xLegacyModelQueue.HasFailed() || !g_xLegacyModelQueue.EndPass(stats))
 		{
-			EngineRendererSceneModelDraw draw = {};
-			draw.nModelHandle = it->nModelHandle;
-			draw.pDrawContext = &it->xDrawContext;
-			draw.bRefreshVertices = false;
-			rendererDraws.push_back(draw);
+			g_xLegacyModelQueue.CancelPass();
+			return false;
 		}
-		if (!g_xSceneAdapter.DrawModels(&rendererDraws[0], static_cast<uint32_t>(rendererDraws.size()),
-			shadowPass, stats)) return false;
 		if (shadowPass && !g_bLegacyShadowQueueLogged)
 		{
 			LogIntegration("Legacy Engine ModelRender calls submitted in shadow pass");
@@ -1673,10 +1607,9 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_bExternalMaterialFixtureActive = false;
 	g_bExternalMaterialFrameLogged = false;
 	g_bLegacyModelRenderFixtureActive = false;
-	g_bLegacyModelRenderSubmitFailed = false;
 	g_bLegacyShadowQueueLogged = false;
 	g_bLegacyMainQueueLogged = false;
-	g_axLegacyModelRenderQueue.clear();
+	g_xLegacyModelQueue.CancelPass();
 	g_szGPUCapturePath[0] = 0;
 	g_bCrossModelTransparencyFrameLogged = false;
 	g_szArchiveTextureFixture[0] = 0;
@@ -1786,7 +1719,12 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	SetIntegrationStatus("BasicEngine renderer integration - scene adapter initialized");
 	if (g_bLegacyModelRenderFixtureActive)
 	{
-		EngineRendererSetLegacyModelSubmitCallback(QueueLegacyModelRenderDraw, NULL);
+		if (!g_xLegacyModelQueue.Initialise(&g_xSceneAdapter))
+		{
+			SetIntegrationStatus("BasicEngine renderer integration - ModelRender queue failed");
+			RendererIntegrationShutdown();
+			return false;
+		}
 		LogIntegration("Legacy Engine ModelRender interception enabled");
 	}
 	RendererRenderTargetCreateInfo shadowTargetInfo = {};
@@ -2040,10 +1978,8 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 
 void RendererIntegrationShutdown()
 {
-	EngineRendererSetLegacyModelSubmitCallback(NULL, NULL);
-	g_pLegacyModelRenderContext = NULL;
+	g_xLegacyModelQueue.Shutdown();
 	g_bLegacyModelRenderFixtureActive = false;
-	g_axLegacyModelRenderQueue.clear();
 	g_szGPUCapturePath[0] = 0;
 	InterfaceInstance* interfaceInstance = InterfaceInstanceMain();
 	if (interfaceInstance != NULL) interfaceInstance->SetRendererSubmitCallback(NULL, NULL);

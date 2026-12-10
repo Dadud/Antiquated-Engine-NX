@@ -320,6 +320,55 @@ private:
 	std::map<MODEL_RENDER_DATA*, EngineRendererModel*> m_xModels;
 };
 
+// Captures legacy ModelRender base-mesh submissions using RENDER_FLAGS_NO_SUBMODELS and flushes them through
+// DrawModels so applications can preserve global subset ordering without changing the public Engine API.
+// Unsupported flags retain the DX9 fallback. BeginPass/SetDrawContext/EndPass bracket one Engine render pass;
+// models must already be registered and the backend frame must be open at EndPass.
+class EngineRendererLegacyModelQueue
+{
+public:
+	EngineRendererLegacyModelQueue();
+	~EngineRendererLegacyModelQueue();
+	bool Initialise(EngineRendererSceneAdapter* pSceneAdapter);
+	void Shutdown();
+	bool BeginPass(bool bShadowPass, uint32_t ulExpectedDrawCount);
+	bool SetDrawContext(const EngineRendererBasicMaterialDrawContext* pDrawContext,
+		const VECT* pCameraPosition = NULL);
+	bool EndPass(EngineRendererSceneDrawStats* pStats = NULL);
+	void CancelPass();
+	bool IsPassActive() const;
+	bool HasFailed() const;
+
+private:
+	struct Entry
+	{
+		int nModelHandle;
+		ENGINEMATRIX xWorld;
+		ENGINEMATRIX xNormal;
+		ENGINEMATRIX xView;
+		ENGINEMATRIX xProjection;
+		ENGINEMATRIX xLightViewProjection;
+		float afAmbient[4];
+		float afLightDirection[4];
+		float afLightColor[4];
+		VECT xWorldPosition;
+		VECT xCameraPosition;
+		bool bHasCameraPosition;
+		EngineRendererBasicMaterialDrawContext xDrawContext;
+	};
+	static EngineRendererLegacyModelSubmitResult Submit(void* pContext, MODEL_RENDER_DATA* pModelData,
+		const ENGINEMATRIX* pWorldMatrix, uint32_t ulRenderFlags, bool bShadowPass, int* pnPolyCount);
+	EngineRendererSceneAdapter* m_pSceneAdapter;
+	const EngineRendererBasicMaterialDrawContext* m_pCurrentDrawContext;
+	VECT m_xCurrentCameraPosition;
+	bool m_bHasCurrentCameraPosition;
+	bool m_bPassActive;
+	bool m_bShadowPass;
+	bool m_bFailed;
+	uint32_t m_ulExpectedDrawCount;
+	std::vector<Entry> m_xEntries;
+};
+
 // Opt-in Engine-owned model lifetime. Loads through ModelLoad, registers both renderer adapters,
 // and unregisters GPU/model references before ModelFree. Adapters must outlive this object;
 // Load/Free must run with the backend frame closed.
