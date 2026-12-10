@@ -3,7 +3,8 @@ param(
 	[string]$TestDirectory,
 	[string]$BuiltExecutable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe'),
 	[int]$TimeoutSeconds = 30,
-	[string]$ModelPath = 'Data\Models\Vhcls\atTractor.atm'
+	[string]$ModelPath = 'Data\Models\Vhcls\atTractor.atm',
+	[switch]$ExerciseTurretAttachments
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,6 +24,7 @@ $environmentValues = @{
 	BASICENGINE_RENDERER_CAPTURE_ENGINE_LOG = '1'
 	BASICENGINE_RENDERER_ARCHIVE = $resolvedArchive
 }
+if ($ExerciseTurretAttachments) { $environmentValues.BASICENGINE_RENDERER_TEST_TURRETS = '1' }
 
 function Read-IntegrationLog
 {
@@ -63,6 +65,14 @@ try {
 				throw "$backend did not draw and present the first model frame within $TimeoutSeconds seconds.`n$tail"
 			}
 			$requiredEvidence = @('Renderer texture archive ', 'mounted (handle ', 'Renderer 2D overlay pass completed')
+			if ($ExerciseTurretAttachments) {
+				$requiredEvidence += @(
+					'Configured synthetic horizontal and nested vertical turret attachments',
+					'Registered horizontal turret model handle ',
+					'Registered vertical turret model handle ',
+					'Turret attachment draw pass completed'
+				)
+			}
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
 				$requiredEvidence += @(
 					'[ATM] loaded file=Data\Models\Vhcls\atTractor.atm vertices=499 indices=936 materials=3 submodels=2',
@@ -84,7 +94,8 @@ try {
 			$process.Refresh()
 			if ($process.HasExited) { throw "$backend exited after its first successful frame (code $($process.ExitCode))." }
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
-				Write-Host "$backend passed: Engine model load, four attached wheels, shadow pass, archive mount, draw and present."
+				$attachmentMode = if ($ExerciseTurretAttachments) { 'four wheels, synthetic horizontal/vertical turrets' } else { 'four attached wheels' }
+				Write-Host "$backend passed: Engine model load, $attachmentMode, shadow pass, archive mount, 2D overlay, draw and present."
 			}
 			else {
 				Write-Host "$backend passed: Engine model load for '$ModelPath', archive mount, draw and present."
