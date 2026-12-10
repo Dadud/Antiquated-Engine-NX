@@ -24,6 +24,7 @@
 
 extern bool gbRendererParityMode;
 extern bool gbRendererParity3DOnly;
+extern bool gbRendererParityShadowReceiver;
 extern int gnRendererParityLODLevel;
 
 #ifndef BASICENGINE_RENDERER_SHADER_DIR
@@ -137,6 +138,13 @@ namespace
 	VECT g_xSecondWorldPosition;
 	VECT g_xRenderCameraPosition;
 	EngineRendererBasicMaterialDrawContext g_xDrawContext;
+	EngineMesh g_xParityShadowReceiverMesh;
+	MODEL_RENDER_DATA g_xParityShadowReceiverData = {};
+	ModelMaterialData g_xParityShadowReceiverMaterial;
+	EngineRendererModel g_xParityShadowReceiverModel;
+	bool g_bParityShadowReceiverMeshCreated = false;
+	bool g_bParityShadowReceiverInitialized = false;
+	bool g_bParityShadowReceiverFrameLogged = false;
 	const char* g_pBackendName = "Renderer";
 	bool g_bFrameStatusReported = false;
 	bool g_bFirstFrameLogged = false;
@@ -1381,6 +1389,86 @@ namespace
 		VECT* cameraPosition = EngineCameraGetPos();
 		if (cameraPosition != NULL) g_xRenderCameraPosition = *cameraPosition;
 	}
+
+	bool InitialiseParityShadowReceiver()
+	{
+		g_xParityShadowReceiverMesh.Create(2, 4, 0);
+		g_bParityShadowReceiverMeshCreated = true;
+		unsigned char* data = NULL;
+		if (g_xParityShadowReceiverMesh.GetNumVertices() != 4 ||
+			g_xParityShadowReceiverMesh.LockVertexBuffer(kLock_Normal, &data) != 0 || data == NULL)
+		{
+			g_xParityShadowReceiverMesh.Release();
+			g_bParityShadowReceiverMeshCreated = false;
+			return false;
+		}
+		CUSTOMVERTEX* vertices = reinterpret_cast<CUSTOMVERTEX*>(data);
+		const float positions[4][3] = { { -20.0f, -20.0f, 0.0f }, { 20.0f, -20.0f, 0.0f },
+			{ 20.0f, 20.0f, 0.0f }, { -20.0f, 20.0f, 0.0f } };
+		const float textureCoordinates[4][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
+		for (int i = 0; i < 4; ++i)
+		{
+			vertices[i].position.x = positions[i][0];
+			vertices[i].position.y = positions[i][1];
+			vertices[i].position.z = positions[i][2];
+			vertices[i].normal.x = 0.0f;
+			vertices[i].normal.y = 0.0f;
+			vertices[i].normal.z = 1.0f;
+			vertices[i].color = 0xffffffff;
+			vertices[i].tu = textureCoordinates[i][0];
+			vertices[i].tv = textureCoordinates[i][1];
+			vertices[i].tangent.x = 1.0f;
+			vertices[i].tangent.y = 0.0f;
+			vertices[i].tangent.z = 0.0f;
+		}
+		g_xParityShadowReceiverMesh.UnlockVertexBuffer();
+		data = NULL;
+		if (g_xParityShadowReceiverMesh.LockIndexBuffer(kLock_Normal, &data) != 0 || data == NULL)
+		{
+			g_xParityShadowReceiverMesh.Release();
+			g_bParityShadowReceiverMeshCreated = false;
+			return false;
+		}
+		const uint16_t indices[6] = { 0, 1, 2, 0, 2, 3 };
+		if (g_xParityShadowReceiverMesh.Is32BitIndexBuffer())
+		{
+			const uint32_t indices32[6] = { 0, 1, 2, 0, 2, 3 };
+			std::memcpy(data, indices32, sizeof(indices32));
+		}
+		else std::memcpy(data, indices, sizeof(indices));
+		g_xParityShadowReceiverMesh.UnlockIndexBuffer();
+		data = NULL;
+		if (g_xParityShadowReceiverMesh.LockAttributeBuffer(kLock_Normal, &data) != 0 || data == NULL)
+		{
+			g_xParityShadowReceiverMesh.Release();
+			g_bParityShadowReceiverMeshCreated = false;
+			return false;
+		}
+		uint32_t* attributes = reinterpret_cast<uint32_t*>(data);
+		attributes[0] = attributes[1] = 0;
+		g_xParityShadowReceiverMesh.UnlockAttributeBuffer();
+
+		g_xParityShadowReceiverData = {};
+		g_xParityShadowReceiverData.pxBaseMesh = &g_xParityShadowReceiverMesh;
+		g_xParityShadowReceiverData.bModelType = ASSETTYPE_STATIC_MESH;
+		g_xParityShadowReceiverData.xStats.nNumVertices = 4;
+		g_xParityShadowReceiverData.xStats.nNumIndices = 6;
+		g_xParityShadowReceiverData.xStats.nNumMaterials = 1;
+		g_xParityShadowReceiverData.pMaterialData = &g_xParityShadowReceiverMaterial;
+		g_xParityShadowReceiverMaterial.SetAttrib(0);
+		g_xParityShadowReceiverMaterial.SetBlendType(ModelMaterialData::NONE);
+		g_xParityShadowReceiverMaterial.SetDoubleSided(true);
+		const MATERIAL_COLOUR diffuse = { 0.75f, 0.76f, 0.72f, 1.0f };
+		g_xParityShadowReceiverMaterial.SetColour(ModelMaterialData::DIFFUSE, &diffuse);
+		if (!g_xParityShadowReceiverModel.Initialise(g_pRenderer, &g_xParityShadowReceiverData))
+		{
+			g_xParityShadowReceiverMesh.Release();
+			g_bParityShadowReceiverMeshCreated = false;
+			return false;
+		}
+		g_bParityShadowReceiverInitialized = true;
+		return true;
+	}
 }
 
 bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backendType, const char* modelPath)
@@ -1392,6 +1480,7 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_pBackendName = backendType == RENDERER_BACKEND_VULKAN ? "Vulkan" : "DX12";
 	g_bFrameStatusReported = false;
 	g_bFirstFrameLogged = false;
+	g_bParityShadowReceiverFrameLogged = false;
 	g_bArchiveMaterialFixtureActive = false;
 	g_bArchiveMaterialFrameLogged = false;
 	g_bCrossModelTransparencyFrameLogged = false;
@@ -1715,6 +1804,16 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_xDrawContext.fShadowFloor = 0.35f;
 	g_xDrawContext.bEnableShadows = true;
 	g_xDrawContext.bEnableLighting = false;
+	if (gbRendererParityShadowReceiver)
+	{
+		if (!InitialiseParityShadowReceiver())
+		{
+			LogIntegration("Parity shadow receiver mesh initialization failed");
+			RendererIntegrationShutdown();
+			return false;
+		}
+		LogIntegration("Parity shadow receiver initialized");
+	}
 	return true;
 }
 
@@ -1725,6 +1824,10 @@ void RendererIntegrationShutdown()
 	g_axInterfaceDrawCommands.clear();
 	RestoreLODOverrideFixture();
 	ResetAttachedWheelModels();
+	g_xParityShadowReceiverModel.Shutdown();
+	if (g_bParityShadowReceiverMeshCreated) g_xParityShadowReceiverMesh.Release();
+	g_bParityShadowReceiverMeshCreated = false;
+	g_bParityShadowReceiverInitialized = false;
 	g_xSecondLoadedModel.Free();
 	g_bSecondModelInstanceActive = false;
 	g_xLoadedModel.Free();
@@ -1865,6 +1968,26 @@ bool RendererIntegrationDraw()
 		{
 			drew = VerifyAutomaticLODSelection(rootHandle, &g_xDrawContext, false);
 			if (drew) g_bAutomaticLODMainLogged = true;
+		}
+		if (drew && g_bParityShadowReceiverInitialized)
+		{
+			const float receiverAmbient[4] = { 0.42f, 0.42f, 0.42f, 1.0f };
+			const float receiverLightColor[4] = { 0.9f, 0.9f, 0.9f, 1.0f };
+			EngineRendererBasicMaterialDrawContext receiverContext = g_xDrawContext;
+			receiverContext.pfAmbient = receiverAmbient;
+			receiverContext.pfLightColor = receiverLightColor;
+			receiverContext.fShadowDepthBias = 0.002f;
+			receiverContext.fShadowStrength = 1.0f;
+			receiverContext.fShadowFloor = 0.15f;
+			receiverContext.bEnableLighting = true;
+			drew = g_xParityShadowReceiverModel.Draw(&g_xParityShadowReceiverData, &g_xMaterialProvider,
+				&receiverContext, false, false);
+			if (!drew && !g_bFirstFrameLogged) LogIntegration("Parity shadow receiver draw failed");
+			if (drew && !g_bParityShadowReceiverFrameLogged)
+			{
+				LogIntegration("Parity shadow receiver draw completed");
+				g_bParityShadowReceiverFrameLogged = true;
+			}
 		}
 		if (drew) drew = g_xSceneAdapter.DrawModels(sceneDraws, rootDrawCount, false, &sceneStats);
 		if (drew && g_bParitySkinnedPoseActive && !g_bParitySkinnedPoseAnchored)

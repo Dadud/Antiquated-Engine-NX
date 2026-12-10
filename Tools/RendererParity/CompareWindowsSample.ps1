@@ -8,6 +8,7 @@ param(
 	,[switch]$EngineIntegration
 	,[ValidateRange(0.01, 999.99)][float]$CameraDistanceScale = 1.0
 	,[ValidateRange(0, 3)][int]$LODLevel = 0
+	,[switch]$ShadowReceiver
 	,[string]$EngineExecutable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe')
 )
 
@@ -29,6 +30,9 @@ if ($EngineIntegration -and $ModelVariant -ne 'default') {
 }
 if (($CameraDistanceScale -ne 1.0 -or $LODLevel -gt 0) -and (-not $EngineIntegration -or -not $ModelPath)) {
 	throw '-CameraDistanceScale and -LODLevel require -EngineIntegration and -ModelPath.'
+}
+if ($ShadowReceiver -and (-not $EngineIntegration -or -not $ModelPath -or $CompareDX9)) {
+	throw '-ShadowReceiver requires -EngineIntegration and -ModelPath, and cannot be combined with -CompareDX9 because the ground plane is renderer-only.'
 }
 $drawingAssembly = [System.Drawing.Bitmap].Assembly.Location
 $drawingPrimitivesAssembly = Join-Path (Split-Path $drawingAssembly) 'System.Drawing.Primitives.dll'
@@ -146,6 +150,7 @@ function Save-BackendCapture([string]$Backend) {
 		$arguments = @("-renderer-$Backend")
 		if ($ModelPath) { $arguments += @('-parity', ('"' + $ModelPath + '"')) }
 		if ($ModelPath) { $arguments += '-parity-3d' }
+		if ($ModelPath -and $ShadowReceiver) { $arguments += '-parity-shadow-receiver' }
 		if ($ModelPath -and $CameraDistanceScale -ne 1.0) { $arguments += @('-parity-zoom', $CameraDistanceScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }
 		if ($ModelPath -and $LODLevel -gt 0) { $arguments += @('-parity-lod', $LODLevel) }
 	}

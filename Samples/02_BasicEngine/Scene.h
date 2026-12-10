@@ -7,6 +7,7 @@
 
 extern bool gbRendererParityMode;
 extern bool gbRendererParity3DOnly;
+extern bool gbRendererParityShadowReceiver;
 extern char gszRendererParityModelPath[512];
 extern float gfRendererParityCameraDistanceScale;
 extern int gnRendererParityLODLevel;

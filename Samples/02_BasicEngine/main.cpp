@@ -31,6 +31,7 @@
 
 bool gbRendererParityMode = false;
 bool gbRendererParity3DOnly = false;
+bool gbRendererParityShadowReceiver = false;
 char gszRendererParityModelPath[512] = "Data\\Samples\\caveman1.atm";
 float gfRendererParityCameraDistanceScale = 1.0f;
 int gnRendererParityLODLevel = 0;
@@ -276,6 +277,7 @@ INT WINAPI WinMain( HINSTANCE hInst, HINSTANCE, LPSTR lpCmdLine, INT )
 			if ( fScale > 0.01f && fScale < 1000.0f ) gfRendererParityCameraDistanceScale = fScale;
 		}
 		gbRendererParity3DOnly = strstr( lpCmdLine, "-parity-3d" ) != NULL;
+		gbRendererParityShadowReceiver = strstr( lpCmdLine, "-parity-shadow-receiver" ) != NULL;
 		const char* pLODLevel = strstr( lpCmdLine, "-parity-lod" );
 		if ( pLODLevel != NULL )
 		{

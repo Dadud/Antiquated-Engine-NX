@@ -10,6 +10,7 @@ param(
 	[switch]$ExerciseArchiveTexture,
 	[switch]$ExerciseCrossModelTransparency,
 	[switch]$ExerciseLOD,
+	[switch]$ExerciseShadowReceiver,
 	[switch]$ExerciseKeyframeAnimation,
 	[switch]$ExerciseSkinnedAnimation,
 	[switch]$ExerciseAllFixtures
@@ -93,6 +94,7 @@ try {
 		[Environment]::SetEnvironmentVariable('BASICENGINE_RENDERER_LOG', $logPath, 'Process')
 		Set-Content -LiteralPath $logPath -Value '' -Encoding Ascii
 		$arguments = "-renderer-$backend -parity `"$ModelPath`""
+		if ($ExerciseShadowReceiver) { $arguments += ' -parity-shadow-receiver' }
 		$process = Start-Process -FilePath $testExe -ArgumentList $arguments -WorkingDirectory (Join-Path $TestDirectory '..\Clients') -PassThru
 		try {
 			$deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
@@ -130,6 +132,7 @@ try {
 					'Automatic high/medium/low LOD distance selection verified in main pass',
 					'Forced LOD child selected in shadow and main scene passes')
 			}
+			if ($ExerciseShadowReceiver) { $requiredEvidence += @('Parity shadow receiver initialized', 'Parity shadow receiver draw completed') }
 			if ($ExerciseKeyframeAnimation) {
 				$requiredEvidence += @('Keyframe animation fixture selected ANIM_RUN', 'Renderer submitted changed keyframe pose')
 			}
@@ -191,6 +194,7 @@ try {
 				if ($ExerciseCrossModelTransparency) { $attachmentMode += ', cross-model transparency ordering' }
 				if ($ExerciseArchiveTexture) { $attachmentMode += ', archive texture decode/upload' }
 				if ($ExerciseLOD) { $attachmentMode += ', near/medium/far and forced LOD selection' }
+				if ($ExerciseShadowReceiver) { $attachmentMode += ', visible shadow receiver setup/draw' }
 				if ($ExerciseKeyframeAnimation) { $attachmentMode += ', Engine keyframe animation' }
 				if ($ExerciseSkinnedAnimation) { $attachmentMode += ', Engine skeletal skin animation' }
 				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load, $attachmentMode, shadow pass, archive mount, draw and present. Log: $logPath"
