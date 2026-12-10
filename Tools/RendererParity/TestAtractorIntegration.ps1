@@ -168,10 +168,21 @@ try {
 				)
 			}
 			if ($ExerciseLOD) {
-				$requiredEvidence += @('LOD fixture configured using ',
-					'Automatic high/medium/low LOD distance selection verified in shadow pass',
-					'Automatic high/medium/low LOD distance selection verified in main pass',
-					'Forced LOD child selected in shadow and main scene passes')
+				$lodDistances = [regex]::Match($log, 'LOD fixture configured using .*authored thresholds high=([0-9.]+) med=([0-9.]+)')
+				if ($lodDistances.Success -and [float]$lodDistances.Groups[1].Value -gt 0 -and
+					[float]$lodDistances.Groups[2].Value -gt [float]$lodDistances.Groups[1].Value) {
+					$lodSelectionEvidence = @(
+						'Automatic high/medium/low LOD selection verified at authored ATM distances in shadow pass',
+						'Automatic high/medium/low LOD selection verified at authored ATM distances in main pass')
+				}
+				elseif ($log -match 'Automatic high/medium/low LOD selection verified with synthetic fallback distances') {
+					$lodSelectionEvidence = @(
+						'Automatic high/medium/low LOD distance selection verified with synthetic fallback distances in shadow pass',
+						'Automatic high/medium/low LOD distance selection verified with synthetic fallback distances in main pass')
+				}
+				else { throw "$backend LOD fixture has no valid authored thresholds or explicit synthetic fallback evidence.`n$log" }
+				$requiredEvidence += @('LOD fixture configured using ') + $lodSelectionEvidence +
+					'Forced LOD child selected in shadow and main scene passes'
 			}
 			if ($ExerciseShadowReceiver) { $requiredEvidence += @('Parity shadow receiver initialized', 'Parity shadow receiver draw completed') }
 			if ($ExerciseKeyframeAnimation) {

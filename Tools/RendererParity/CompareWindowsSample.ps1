@@ -8,6 +8,7 @@ param(
 	,[switch]$EngineIntegration
 	,[ValidateRange(0.01, 999.99)][float]$CameraDistanceScale = 1.0
 	,[ValidateRange(0, 3)][int]$LODLevel = 0
+	,[ValidateSet('high', 'medium', 'low')][string]$ExpectedRendererLOD = ''
 	,[switch]$ShadowReceiver
 	,[switch]$LegacyModelRender
 	,[switch]$LegacyNoLightingFixture
@@ -39,6 +40,9 @@ if ($EngineIntegration -and $ModelVariant -ne 'default') {
 }
 if (($CameraDistanceScale -ne 1.0 -or $LODLevel -gt 0) -and (-not $EngineIntegration -or -not $ModelPath)) {
 	throw '-CameraDistanceScale and -LODLevel require -EngineIntegration and -ModelPath.'
+}
+if ($ExpectedRendererLOD -and (-not $EngineIntegration -or -not $ModelPath -or $LODLevel -gt 0)) {
+	throw '-ExpectedRendererLOD requires -EngineIntegration and -ModelPath with automatic LOD selection (-LODLevel 0).'
 }
 if ($ShadowReceiver -and (-not $EngineIntegration -or -not $ModelPath -or $CompareDX9)) {
 	throw '-ShadowReceiver requires -EngineIntegration and -ModelPath, and cannot be combined with -CompareDX9 because the ground plane is renderer-only.'
@@ -293,6 +297,19 @@ function Save-BackendCapture([string]$Backend) {
 			if ((Test-Path -LiteralPath $gpuCapturePath) -and $log.Contains('GPU frame readback capture written')) {
 				$coverage = [RendererParityNative]::GetBitmapForegroundPixelCount($gpuCapturePath)
 				if ($coverage[0] -lt ($coverage[1] * 0.001)) { throw "$Backend GPU readback is nearly blank ($($coverage[0]) non-background pixels of $($coverage[1])): $gpuCapturePath" }
+				if ($ExpectedRendererLOD) {
+					$sceneState = [regex]::Match($log, 'Scene draw state: .*highLOD=(\d+) mediumLOD=(\d+) lowLOD=(\d+)')
+					if (-not $sceneState.Success) { throw "$Backend GPU capture log has no renderer LOD counters.`n$log" }
+					$lodIndex = switch ($ExpectedRendererLOD) { 'high' { 1 } 'medium' { 2 } 'low' { 3 } }
+					$selectedCount = [int]$sceneState.Groups[$lodIndex].Value
+					$otherCount = 0
+					for ($groupIndex = 1; $groupIndex -le 3; ++$groupIndex) {
+						if ($groupIndex -ne $lodIndex) { $otherCount += [int]$sceneState.Groups[$groupIndex].Value }
+					}
+					if ($selectedCount -eq 0 -or $otherCount -ne 0) {
+						throw "$Backend selected a different LOD than expected ($ExpectedRendererLOD).`n$($sceneState.Value)"
+					}
+				}
 				return $gpuCapturePath
 			}
 			Start-Sleep -Milliseconds 50

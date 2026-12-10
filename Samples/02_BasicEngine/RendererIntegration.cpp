@@ -1401,15 +1401,15 @@ namespace
 		}
 		g_nLODOverrideRootHandle = rootHandle;
 		g_nExpectedLODModelHandle = lodHandle;
-		root.xLodData.fHighDist = 10.0f;
-		root.xLodData.fMedDist = 20.0f;
 		ModelRenderLODOverride(rootHandle, 2);
 		g_bLODOverrideFixtureActive = true;
 		g_bAutomaticLODShadowLogged = false;
 		g_bAutomaticLODMainLogged = false;
 		char message[160];
-		_snprintf_s(message, sizeof(message), _TRUNCATE, "LOD fixture configured using %s child handle %d (level %u)",
-			g_bLODOverrideFixtureSynthetic ? "synthetic registered wheel" : "real ATM LOD", lodHandle, g_ulExpectedLODLevel);
+		_snprintf_s(message, sizeof(message), _TRUNCATE,
+			"LOD fixture configured using %s child handle %d (level %u), authored thresholds high=%.3f med=%.3f",
+			g_bLODOverrideFixtureSynthetic ? "synthetic registered wheel" : "real ATM LOD", lodHandle,
+			g_ulExpectedLODLevel, root.xLodData.fHighDist, root.xLodData.fMedDist);
 		LogIntegration(message);
 		return true;
 	}
@@ -1421,7 +1421,12 @@ namespace
 		MODEL_RENDER_DATA& root = maxModelRenderData[rootHandle];
 		const BYTE previousOverride = root.bLODOverride;
 		const int anRequestedLevels[3] = { 0, 1, 2 };
-		const float afDistances[3] = { 5.0f, 15.0f, 25.0f };
+		const bool useAuthoredThresholds = root.xLodData.fHighDist > 0.0f &&
+			root.xLodData.fMedDist > root.xLodData.fHighDist;
+		const float highDistance = useAuthoredThresholds ? root.xLodData.fHighDist : 10.0f;
+		const float mediumDistance = useAuthoredThresholds ? root.xLodData.fMedDist : 20.0f;
+		const float afDistances[3] = { highDistance * 0.5f, (highDistance + mediumDistance) * 0.5f,
+			mediumDistance + (mediumDistance - highDistance) * 0.5f };
 		VECT cameraPosition = {};
 		bool success = true;
 		ModelRenderLODOverride(rootHandle, 0);
@@ -1478,8 +1483,11 @@ namespace
 		ModelRenderLODOverride(rootHandle, previousOverride);
 		if (success)
 		{
-			LogIntegration(shadowPass ? "Automatic high/medium/low LOD distance selection verified in shadow pass" :
-				"Automatic high/medium/low LOD distance selection verified in main pass");
+			LogIntegration(useAuthoredThresholds ?
+				(shadowPass ? "Automatic high/medium/low LOD selection verified at authored ATM distances in shadow pass" :
+					"Automatic high/medium/low LOD selection verified at authored ATM distances in main pass") :
+				(shadowPass ? "Automatic high/medium/low LOD distance selection verified with synthetic fallback distances in shadow pass" :
+					"Automatic high/medium/low LOD distance selection verified with synthetic fallback distances in main pass"));
 		}
 		return success;
 	}
@@ -2326,10 +2334,12 @@ bool RendererIntegrationDraw()
 		{
 			char sceneMessage[256];
 			_snprintf_s(sceneMessage, sizeof(sceneMessage), _TRUNCATE,
-				"Scene draw state: result=%d roots=%u multi=%d cross=%d opaque=%u transparent=%u",
+				"Scene draw state: result=%d roots=%u multi=%d cross=%d opaque=%u transparent=%u highLOD=%u mediumLOD=%u lowLOD=%u",
 				drew ? 1 : 0, rootDrawCount, g_bSecondModelInstanceActive ? 1 : 0,
 				g_bCrossModelTransparencyFixtureActive ? 1 : 0,
-				sceneStats.ulOpaqueSubsetCount, sceneStats.ulTransparentSubsetCount);
+				sceneStats.ulOpaqueSubsetCount, sceneStats.ulTransparentSubsetCount,
+				sceneStats.ulHighLODModelCount, sceneStats.ulMediumLODModelCount,
+				sceneStats.ulLowLODModelCount);
 			LogIntegration(sceneMessage);
 		}
 		if (drew && g_bLODOverrideFixtureActive)
