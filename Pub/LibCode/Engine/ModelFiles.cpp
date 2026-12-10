@@ -4004,11 +4004,17 @@ int		nChunkSize;
 	// if the file could be opened
 	if ( pbMem != NULL )
 	{
+	#ifdef ATM_LOADER_VERBOSE_DEBUG
+		SysDebugPrint("[ATM] begin file=%s bytes=%d", szFilename, pxModelData->xStats.nFileSize );
+	#endif
 		// Get the size of the tex
 		pbFileInMem = pbMem;
 
 		xFileHeader = *( (ATM_FILE_HEADER*)( pbFileInMem ) );
 		pbSrcPtr = pbFileInMem + xFileHeader.bSizeOfFileHeader;
+	#ifdef ATM_LOADER_VERBOSE_DEBUG
+		SysDebugPrint("[ATM] header file=%s version=%d compressed=%d fileHeader=%d chunkHeader=%d", szFilename, xFileHeader.uwFileVersionNum, xFileHeader.bCompressedFlag, xFileHeader.bSizeOfFileHeader, xFileHeader.bSizeOfChunkHeader );
+	#endif
 	
 		// Make sure the info in the file header is valid
 		if ( xFileHeader.uwFileHeader != ATM_CHUNK_FILE_HEADER_CODE )
@@ -4077,6 +4083,9 @@ int		nChunkSize;
 			while ( ( pxChunkHeader->bChunkCode == ATM_CHUNK_HEADER_CODE ) &&
 				    ( pxChunkHeader->uwChunkID != ATM_CHUNKID_MODEL_SEPARATOR ) )
 			{
+			#ifdef ATM_LOADER_VERBOSE_DEBUG
+				SysDebugPrint("[ATM] file=%s submodel=%d pass=1 offset=%d id=%04x elements=%d elementSize=%d", szFilename, nSubModelNum, nProcessedBytes, pxChunkHeader->uwChunkID, pxChunkHeader->nNumElementsInChunk, pxChunkHeader->nSizeOfElement );
+			#endif
 				if ( nProcessedBytes + xFileHeader.bSizeOfChunkHeader > pxModelData->xStats.nFileSize )
 				{
 					sprintf( acString, "*** ERROR in .atm model file %s.\n File data error", szFilename );
@@ -4139,6 +4148,9 @@ int		nChunkSize;
 			// Check that the model isnt a newer format that we cant load
 			if ( pxCurrentSubModelData->bModelType >= MODEL_TYPES_MAX )
 			{
+			#ifdef ATM_LOADER_VERBOSE_DEBUG
+				SysDebugPrint("[ATM] unsupported model type file=%s submodel=%d type=%d", szFilename, nSubModelNum, pxCurrentSubModelData->bModelType );
+			#endif
 				sprintf( acString, "*** .atm model %s uses new formats not yet supported by this program.\n An upgrade may be required", szFilename );
 				PANIC_IF( TRUE, acString );
 				if ( pbDecompressionBuffer )
@@ -4157,6 +4169,9 @@ int		nChunkSize;
 			while ( ( pxChunkHeader->bChunkCode == ATM_CHUNK_HEADER_CODE ) &&
 			        ( pxChunkHeader->uwChunkID != ATM_CHUNKID_MODEL_SEPARATOR ) )
 			{
+			#ifdef ATM_LOADER_VERBOSE_DEBUG
+				SysDebugPrint("[ATM] file=%s submodel=%d pass=2 offset=%d id=%04x elements=%d elementSize=%d", szFilename, nSubModelNum, nProcessedBytes, pxChunkHeader->uwChunkID, pxChunkHeader->nNumElementsInChunk, pxChunkHeader->nSizeOfElement );
+			#endif
 				if ( nProcessedBytes + xFileHeader.bSizeOfChunkHeader > pxModelData->xStats.nFileSize )
 				{
 					sprintf( acString, "*** ERROR in .atm model file %s.\n File seems to be incomplete", szFilename );
@@ -4207,6 +4222,9 @@ int		nChunkSize;
 			while ( ( pxChunkHeader->bChunkCode == ATM_CHUNK_HEADER_CODE ) &&
 			        ( pxChunkHeader->uwChunkID != ATM_CHUNKID_MODEL_SEPARATOR ) )
 			{
+			#ifdef ATM_LOADER_VERBOSE_DEBUG
+				SysDebugPrint("[ATM] file=%s submodel=%d pass=3 offset=%d id=%04x elements=%d elementSize=%d", szFilename, nSubModelNum, nProcessedBytes, pxChunkHeader->uwChunkID, pxChunkHeader->nNumElementsInChunk, pxChunkHeader->nSizeOfElement );
+			#endif
 				if ( nProcessedBytes + xFileHeader.bSizeOfChunkHeader > pxModelData->xStats.nFileSize )
 				{
 					sprintf( acString, "*** ERROR in .atm model file %s.\n File seems to be incomplete", szFilename );
@@ -4263,7 +4281,7 @@ int		nChunkSize;
 			if ( pxChunkHeader->uwChunkID == ATM_CHUNKID_MODEL_SEPARATOR )
 			{
 #ifdef ATM_LOADER_VERBOSE_DEBUG
-				SysDebugPrint("-- SubModel separator found\n" );
+				SysDebugPrint("[ATM] separator file=%s subtype=%d offset=%d", szFilename, pxChunkHeader->bChunkDataNum, nProcessedBytes );
 #endif
 				if ( nProcessedBytes + xFileHeader.bSizeOfChunkHeader > pxModelData->xStats.nFileSize )
 				{
@@ -4340,7 +4358,7 @@ int		nChunkSize;
 		// TODO - Count number of animations?
 
 #ifdef ATM_LOADER_VERBOSE_DEBUG
-		SysDebugPrint("modeload complete\n" );
+		SysDebugPrint("[ATM] loaded file=%s vertices=%d indices=%d materials=%d submodels=%d", szFilename, pxModelData->xStats.nNumVertices, pxModelData->xStats.nNumIndices, pxModelData->xStats.nNumMaterials, pxModelData->xStats.nNumSubmodels );
 #endif
 		return( TRUE );
 	}
@@ -4381,6 +4399,9 @@ int		nHandle;
 BOOL	bLoadSuccess = FALSE;
 
 	nHandle = ModelRenderGetNextHandle();
+	#ifdef ATM_LOADER_VERBOSE_DEBUG
+	SysDebugPrint("[ModelLoad] begin file=%s bytes=%d handle=%d", szFilename, nMemSize, nHandle );
+	#endif
 	
 	if ( nHandle != NOTFOUND )
 	{
@@ -4473,6 +4494,12 @@ BOOL	bLoadSuccess = FALSE;
 			return( nHandle );
 		}
 #endif
+	#ifdef ATM_LOADER_VERBOSE_DEBUG
+		if ( !bLoadSuccess )
+		{
+			SysDebugPrint("[ModelLoad] decoder returned failure file=%s bytes=%d handle=%d", szFilename, nMemSize, nHandle );
+		}
+	#endif
 		if ( ( bLoadSuccess ) &&
 			 ( ( pxModelData->pxBaseMesh != NULL ) || (pxModelData->pModelArchive != NULL) || (pxModelData->pSkinnedModel != NULL) ) )
 		{
@@ -4525,6 +4552,12 @@ BOOL	bLoadSuccess = FALSE;
 			}
 			return( nHandle );
 		}
+	#ifdef ATM_LOADER_VERBOSE_DEBUG
+		else if ( bLoadSuccess )
+		{
+			SysDebugPrint("[ModelLoad] decoder succeeded without renderable data file=%s mesh=%d archive=%d skinned=%d", szFilename, pxModelData->pxBaseMesh != NULL, pxModelData->pModelArchive != NULL, pxModelData->pSkinnedModel != NULL );
+		}
+	#endif
 		// Load failed: give the slot back (it's reset when next handed out)
 		ModelRenderReleaseHandle( nHandle );
 	}
@@ -4592,6 +4625,12 @@ BOOL	bLoadSuccess = FALSE;
 byte*	pbFileInMem;
 
 	pFile = SysFileOpen( szFilename, "rb" );
+	#ifdef ATM_LOADER_VERBOSE_DEBUG
+	if ( pFile == NULL )
+	{
+		SysDebugPrint("[ModelLoad] could not open file=%s", szFilename );
+	}
+	#endif
 	if ( pFile != NULL )
 	{
 		// Get the size of the tex
@@ -4608,6 +4647,9 @@ byte*	pbFileInMem;
 			SystemFree( pbFileInMem );
 			return( nHandle );
 		}
+		#ifdef ATM_LOADER_VERBOSE_DEBUG
+		SysDebugPrint("[ModelLoad] file buffer allocation failed file=%s bytes=%d", szFilename, nFileSize );
+		#endif
 	}
 	return( NOTFOUND );
 }

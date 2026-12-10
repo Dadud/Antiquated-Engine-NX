@@ -241,7 +241,7 @@ INT WINAPI WinMain( HINSTANCE hInst, HINSTANCE, LPSTR lpCmdLine, INT )
 #endif
 	if ( gbRendererParityMode )
 	{
-		const char* pModelPath = strstr( lpCmdLine, "-parity" ) + 6;
+		const char* pModelPath = strstr( lpCmdLine, "-parity" ) + 7;
 		while ( *pModelPath == ' ' || *pModelPath == '\t' ) ++pModelPath;
 		if ( *pModelPath == '"' )
 		{

@@ -1230,6 +1230,11 @@
       <PreprocessorDefinitions>ENGINE_RENDERER_RETAIN_CPU_ASSETS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(EngineRendererLoaderVerbose)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>ATM_LOADER_VERBOSE_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

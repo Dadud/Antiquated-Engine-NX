@@ -1,5 +1,6 @@
 param(
-	[string]$PlatformToolset = ''
+	[string]$PlatformToolset = '',
+	[switch]$VerboseATMLoader
 )
 
 $ErrorActionPreference = 'Stop'
@@ -59,7 +60,9 @@ if ($LASTEXITCODE -ne 0) { throw "Renderer build failed with exit code $LASTEXIT
 
 $engineProject = Join-Path $repositoryRoot 'Pub\Projects\Engine.vcxproj'
 Write-Host "Building the Engine with retained ATM source assets and platform toolset $PlatformToolset."
-& $msbuild $engineProject '/p:Configuration=Debug DX9' '/p:Platform=Win32' "/p:PlatformToolset=$PlatformToolset" '/p:EngineRendererRetainCPUAssets=true' '/m'
+$engineBuildArgs = @('/p:Configuration=Debug DX9', '/p:Platform=Win32', "/p:PlatformToolset=$PlatformToolset", '/p:EngineRendererRetainCPUAssets=true', '/m')
+if ($VerboseATMLoader) { $engineBuildArgs += '/p:EngineRendererLoaderVerbose=true' }
+& $msbuild $engineProject @engineBuildArgs
 if ($LASTEXITCODE -ne 0) { throw "Engine build failed with exit code $LASTEXITCODE." }
 
 $basicEngineProject = Join-Path $repositoryRoot 'Samples\02_BasicEngine.vcxproj'

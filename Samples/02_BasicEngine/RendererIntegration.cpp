@@ -45,6 +45,11 @@ namespace
 		fprintf(file, "%s\n", message);
 		fclose(file);
 	}
+
+	void LogEngineDebug(const char* message)
+	{
+		LogIntegration(message);
+	}
 	float g_afAmbient[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	float g_afLightDirection[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	float g_afLightColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
@@ -235,7 +240,11 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		return false;
 	}
 	SetIntegrationStatus("BasicEngine renderer integration - scene adapter initialized");
+	char captureEngineLog[2];
+	const bool captureDebug = GetEnvironmentVariableA("BASICENGINE_RENDERER_CAPTURE_ENGINE_LOG", captureEngineLog, sizeof(captureEngineLog)) > 0;
+	if (captureDebug) SysRegisterDebugPrintHandler(LogEngineDebug);
 	const bool modelLoaded = g_xLoadedModel.Load(modelPath, 0, 1.0f, &g_xAssetBridge, &g_xSceneAdapter);
+	if (captureDebug) SysRegisterDebugPrintHandler(NULL);
 	const int modelHandle = g_xLoadedModel.GetHandle();
 	char modelLoadResult[256];
 	_snprintf_s(modelLoadResult, sizeof(modelLoadResult), _TRUNCATE, "EngineRendererLoadedModel returned %s (handle %d)",
