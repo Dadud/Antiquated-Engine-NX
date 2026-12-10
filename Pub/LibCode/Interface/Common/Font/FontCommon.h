@@ -2,6 +2,7 @@
 #define FONT_COMMON_H
 
 #include "../../DirectX/InterfaceTypesDX.h"
+#include <stdlib.h>
 
 #define		MAX_FONTS_IN_GAME		16		// Fonts 0-7 as before; 8-15 free for an app (The Universal: its newspaper's own fonts)
 #define		SIZE_OF_FONT_VERTEX_BUFFER		1020
@@ -14,6 +15,8 @@ typedef struct
 	float	y2;	
 
 } FLOATRECT;
+
+uint32 FontRendererNextCoverageGeneration( void );
 
 // One glyph of a TrueType font (InterfaceFontLoadTrueType)
 typedef struct
@@ -47,6 +50,8 @@ public:
 		mnTrueTypeCellHeight = 0;
 		mfTrueTypeBaseline = 0.0f;
 		mpbFallbackCoverage = NULL;
+		mpbRendererCoverage = NULL;
+		mulRendererCoverageGeneration = 0;
 		mnFallbackWidth = 0;
 		mnFallbackHeight = 0;
 		m_TextureSizeX = 0;
@@ -69,6 +74,7 @@ public:
 	{
 		FreeTexture( NULL );
 		FreeTrueType();
+		free( mpbRendererCoverage );
 	}
 	void 	Initialise( const char* szDefName, int nGlobalVerticalOffset );
 
@@ -76,6 +82,8 @@ public:
 	{
 		strcpy( m_szTextureFilename, szTextureFilename );
 	}
+	const byte*	GetRendererCoverage() const { return( mpbRendererCoverage ); }
+	uint32		GetRendererCoverageGeneration() const { return( mulRendererCoverageGeneration ); }
 	void 	LoadTexture( InterfaceInstance* pInterfaceInstance );
 
 
@@ -131,6 +139,8 @@ private:
 	int				mnTrueTypeCellHeight;
 	float			mfTrueTypeBaseline;
 	FONT_TTGLYPH	maTrueTypeGlyphs[256];
+	byte*			mpbRendererCoverage;
+	uint32			mulRendererCoverageGeneration;
 	byte*			mpbFallbackCoverage;		// The fallback bitmap font's image as coverage, kept for re-baking
 	int				mnFallbackWidth;
 	int				mnFallbackHeight;
@@ -251,6 +261,7 @@ public:
 	void	SetFontFlags( int flags );
 
 	void	RenderStrings( int nLayer );
+	void	SubmitRendererVertices( const FLATVERTEX* pVertices, uint32 ulVertexCount );
 	void	ClearStrings( void );
 	void	FreeResources( BOOL bFreeEverything );
 
@@ -302,6 +313,7 @@ private:
 	void	UpdateTrueTypeFonts( void );
 
 	int							mnCurrentRenderFont = 0;
+	int							mnCurrentRenderLayer = 0;
 
 	IGRAPHICSVERTEXBUFFER*		mpxFontVertexBuffer1 = NULL;
 	IGRAPHICSVERTEXBUFFER*		mpxFontVertexBuffer2 = NULL;

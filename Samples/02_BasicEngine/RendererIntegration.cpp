@@ -46,9 +46,21 @@ namespace
 		int nLayer;
 		int nPrimitiveType;
 		int nBlendType;
+		RendererTextureHandle hTexture;
+		bool bTextured;
+		bool bLinearFiltering;
 		std::vector<InterfaceDrawVertex> vertices;
 	};
 	std::vector<InterfaceDrawCommand> g_axInterfaceDrawCommands;
+	struct InterfaceFontTextureCache
+	{
+		RendererTextureHandle hTexture;
+		uint32_t ulGeneration;
+		int nWidth;
+		int nHeight;
+	};
+	InterfaceFontTextureCache g_axInterfaceFontTextures[16] = {};
+	uint32_t g_ulCapturedFontVertices = 0;
 	bool g_bInterfaceSinkFrameLogged = false;
 	int g_nTextureArchiveHandle = NOTFOUND;
 	RendererTextureHandle g_hShadowMapTarget = {};
@@ -97,6 +109,17 @@ namespace
 	bool g_bUIFrameLogged = false;
 	bool g_bTurretFrameLogged = false;
 
+	void DestroyInterfaceFontTextures()
+	{
+		if (g_pRenderer == NULL) return;
+		for (int i = 0; i < 16; ++i)
+		{
+			if (g_axInterfaceFontTextures[i].hTexture.eBackend == g_pRenderer->GetBackendType())
+				g_pRenderer->DestroyTexture(g_axInterfaceFontTextures[i].hTexture);
+			g_axInterfaceFontTextures[i] = {};
+		}
+	}
+
 	void LogIntegration(const char* message)
 	{
 		char path[MAX_PATH];
@@ -109,16 +132,61 @@ namespace
 	}
 
 	BOOL CaptureInterfaceRendererCommand(void* context, int layer, int primitiveType,
-		const void* vertices, uint32 vertexCount, int textureType, int, void*, int blendType, BOOL)
+		const void* vertices, uint32 vertexCount, int textureType, int textureHandle, void* nativeTexture,
+		int blendType, BOOL linearFiltering)
 	{
-		if (context == NULL || vertices == NULL || vertexCount == 0 || textureType != INTERFACE_RENDERER_NO_TEXTURE ||
+		if (context == NULL || vertices == NULL || vertexCount == 0 ||
 			(primitiveType != INTERFACE_RENDERER_TRIANGLE_LIST && primitiveType != INTERFACE_RENDERER_LINE_LIST)) return FALSE;
 		if ((primitiveType == INTERFACE_RENDERER_TRIANGLE_LIST && vertexCount % 3 != 0) ||
 			(primitiveType == INTERFACE_RENDERER_LINE_LIST && vertexCount % 2 != 0)) return FALSE;
+		RendererTextureHandle texture = {};
+		if (textureType == INTERFACE_RENDERER_FONT_TEXTURE)
+		{
+			if (primitiveType != INTERFACE_RENDERER_TRIANGLE_LIST || textureHandle < 0 || textureHandle >= 16 || nativeTexture == NULL ||
+				g_pRenderer == NULL || vertexCount % 6 != 0) return FALSE;
+			const InterfaceRendererFontAtlas* atlas = static_cast<const InterfaceRendererFontAtlas*>(nativeTexture);
+			if (atlas->pCoverage == NULL || atlas->nWidth <= 0 || atlas->nHeight <= 0 || atlas->ulGeneration == 0) return FALSE;
+			InterfaceFontTextureCache& cache = g_axInterfaceFontTextures[textureHandle];
+			if (cache.hTexture.eBackend == g_pRenderer->GetBackendType() &&
+				(cache.ulGeneration != atlas->ulGeneration || cache.nWidth != atlas->nWidth || cache.nHeight != atlas->nHeight))
+			{
+				g_pRenderer->DestroyTexture(cache.hTexture);
+				cache = {};
+			}
+			if (cache.hTexture.eBackend != g_pRenderer->GetBackendType())
+			{
+				const uint64_t pixelCount = static_cast<uint64_t>(atlas->nWidth) * static_cast<uint64_t>(atlas->nHeight);
+				if (pixelCount == 0 || pixelCount > (UINT64_MAX / 4) ||
+					pixelCount > static_cast<uint64_t>(static_cast<size_t>(-1)) / 4) return FALSE;
+				std::vector<uint8_t> rgba(static_cast<size_t>(pixelCount * 4));
+				for (uint64_t i = 0; i < pixelCount; ++i)
+				{
+				rgba[static_cast<size_t>(i * 4)] = 255;
+				rgba[static_cast<size_t>(i * 4 + 1)] = 255;
+				rgba[static_cast<size_t>(i * 4 + 2)] = 255;
+				rgba[static_cast<size_t>(i * 4 + 3)] = atlas->pCoverage[i];
+				}
+				RendererTextureCreateInfo createInfo = {};
+				createInfo.ulWidth = static_cast<uint32_t>(atlas->nWidth);
+				createInfo.ulHeight = static_cast<uint32_t>(atlas->nHeight);
+				createInfo.ullInitialDataSizeBytes = pixelCount * 4;
+				createInfo.pInitialData = rgba.data();
+				if (!g_pRenderer->CreateTexture(createInfo, &cache.hTexture)) return FALSE;
+				cache.ulGeneration = atlas->ulGeneration;
+				cache.nWidth = atlas->nWidth;
+				cache.nHeight = atlas->nHeight;
+			}
+			texture = cache.hTexture;
+			g_ulCapturedFontVertices += vertexCount;
+		}
+		else if (textureType != INTERFACE_RENDERER_NO_TEXTURE) return FALSE;
 		InterfaceDrawCommand command = {};
 		command.nLayer = layer;
 		command.nPrimitiveType = primitiveType;
 		command.nBlendType = blendType;
+		command.hTexture = texture;
+		command.bTextured = textureType == INTERFACE_RENDERER_FONT_TEXTURE;
+		command.bLinearFiltering = linearFiltering != FALSE;
 		command.vertices.resize(vertexCount);
 		std::memcpy(command.vertices.data(), vertices, static_cast<size_t>(vertexCount) * sizeof(InterfaceDrawVertex));
 		static_cast<std::vector<InterfaceDrawCommand>*>(context)->push_back(std::move(command));
@@ -130,13 +198,16 @@ namespace
 		InterfaceInstance* interfaceInstance = InterfaceInstanceMain();
 		if (interfaceInstance == NULL) return false;
 		g_axInterfaceDrawCommands.clear();
+		g_ulCapturedFontVertices = 0;
 		interfaceInstance->SetRendererSubmitCallback(CaptureInterfaceRendererCommand, &g_axInterfaceDrawCommands);
 		if (InterfaceNewFrame(0x00000000) < 0) return false;
+		if (!InterfaceFontIsLoaded(0)) return false;
 		InterfaceBeginRender();
 		InterfaceShadedRect(0, 16, 16, 248, 32, 0xCC101A2B, 0xCC101A2B, 0xCC18263A, 0xCC18263A);
 		InterfaceRect(0, 24, 24, 168, 4, 0xFF34B7F1);
 		InterfaceRect(0, 200, 22, 12, 12, 0xFF55D889);
 		InterfaceLine(1, 24, 40, 256, 40, 0xFF6E839F, 0xFF6E839F);
+		InterfaceTxt(0, 24, 48, 0xFFFFFFFF, 0, "DX12/Vulkan Interface text");
 		InterfaceDraw();
 		InterfaceEndRender();
 		return !interfaceInstance->DidRendererSubmitFail() && !g_axInterfaceDrawCommands.empty();
@@ -153,6 +224,21 @@ namespace
 		for (size_t commandIndex = 0; commandIndex < g_axInterfaceDrawCommands.size(); ++commandIndex)
 		{
 			const InterfaceDrawCommand& command = g_axInterfaceDrawCommands[commandIndex];
+			if (command.bTextured)
+			{
+				const RendererTextureFilter filter = command.bLinearFiltering ? RENDERER_TEXTURE_FILTER_LINEAR : RENDERER_TEXTURE_FILTER_POINT;
+				for (size_t i = 0; i + 2 < command.vertices.size(); i += 3)
+				{
+					const InterfaceDrawVertex& a = command.vertices[i];
+					const InterfaceDrawVertex& b = command.vertices[i + 1];
+					const InterfaceDrawVertex& c = command.vertices[i + 2];
+					if (!g_xUIDrawBatch.AddTexturedTriangle(a.x, a.y, ConvertInterfaceColor(a.color), a.u, a.v,
+						b.x, b.y, ConvertInterfaceColor(b.color), b.u, b.v,
+						c.x, c.y, ConvertInterfaceColor(c.color), c.u, c.v, command.hTexture,
+						RENDERER_BLEND_ALPHA, filter)) return false;
+				}
+				continue;
+			}
 			const RendererBlendMode blend = command.nBlendType == INTERFACE_RENDERER_BLEND_OPAQUE ? RENDERER_BLEND_OPAQUE :
 				(command.nBlendType == INTERFACE_RENDERER_BLEND_ADDITIVE ? RENDERER_BLEND_ADDITIVE : RENDERER_BLEND_ALPHA);
 			if (command.nPrimitiveType == INTERFACE_RENDERER_LINE_LIST)
@@ -859,7 +945,7 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	}
 	SetIntegrationStatus("BasicEngine renderer integration - Engine shaders loaded");
 	if (!g_xUIDrawBatch.Initialise(g_pRenderer, uiVertexShader.data(), uiVertexShader.size(),
-		uiPixelShader.data(), uiPixelShader.size(), 16))
+		uiPixelShader.data(), uiPixelShader.size(), 1024))
 	{
 		SetIntegrationStatus("BasicEngine renderer integration - 2D batch failed");
 		RendererIntegrationShutdown();
@@ -986,6 +1072,7 @@ void RendererIntegrationShutdown()
 	g_nTextureArchiveHandle = NOTFOUND;
 	if (g_pRenderer != NULL)
 	{
+		DestroyInterfaceFontTextures();
 		if (g_hShadowMapTarget.ulGeneration != 0) g_pRenderer->DestroyTexture(g_hShadowMapTarget);
 		std::memset(&g_hShadowMapTarget, 0, sizeof(g_hShadowMapTarget));
 		g_pRenderer->Shutdown();
@@ -1088,6 +1175,7 @@ bool RendererIntegrationDraw()
 		{
 			LogIntegration("Renderer 2D overlay pass completed");
 			LogIntegration("Interface command sink pass completed");
+			if (g_ulCapturedFontVertices > 0) LogIntegration("Interface font sink pass completed");
 			g_bUIFrameLogged = true;
 			g_bInterfaceSinkFrameLogged = true;
 		}

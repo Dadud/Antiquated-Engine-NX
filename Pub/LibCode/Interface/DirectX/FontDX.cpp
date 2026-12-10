@@ -69,6 +69,8 @@ int			nFormat;
 		BakeTrueType( pInterfaceInstance, mfTrueTypeBakedScaleX, mfTrueTypeBakedScaleY );
 		return;
 	}
+	free( mpbRendererCoverage );
+	mpbRendererCoverage = NULL;
 
 	if ( 0 )	// dont use alpha textures
 	{
@@ -131,6 +133,11 @@ int			nFormat;
 		if ( ( xLockedRectDest.pBits != NULL ) &&
 			 ( xLockedRectSrc.pBits != NULL ) )
 		{	
+			mpbRendererCoverage = (byte*)malloc( static_cast<size_t>( nWidth ) * nHeight );
+			if ( mpbRendererCoverage != NULL )
+			{
+				mulRendererCoverageGeneration = FontRendererNextCoverageGeneration();
+			}
 			pbSrc = (byte*)( xLockedRectSrc.pBits );
 			pbDestination = (byte*)( xLockedRectDest.pBits );
 
@@ -151,6 +158,7 @@ int			nFormat;
 					bB <<= 3;
 
 					nAlpha = (bR + bG + bB) / 3;
+					if ( mpbRendererCoverage != NULL ) mpbRendererCoverage[ ( nY * nWidth ) + nX ] = (byte)nAlpha;
 					bR = 0xFF;
 					bG = 0xFF;
 					bB = 0xFF;
@@ -307,6 +315,14 @@ int					nY;
 	mpTexture = pxFinalTexture;
 	m_TextureSizeX = nWidth;
 	m_TextureSizeY = nHeight;
+	byte* pCoverageCopy = (byte*)malloc( static_cast<size_t>( nWidth ) * nHeight );
+	free( mpbRendererCoverage );
+	mpbRendererCoverage = pCoverageCopy;
+	if ( mpbRendererCoverage != NULL )
+	{
+		memcpy( mpbRendererCoverage, pbAlpha, static_cast<size_t>( nWidth ) * nHeight );
+		mulRendererCoverageGeneration = FontRendererNextCoverageGeneration();
+	}
 	return( TRUE );
 }
 
@@ -325,7 +341,12 @@ int				nDrawHowMany;
 
 	if ( nDrawHowMany > 0 )
 	{
+		const BOOL submitToRenderer = mpInterfaceInstance->HasRendererSubmitCallback();
+		if ( submitToRenderer )
+			mpInterfaceInstance->mpFontSystem->SubmitRendererVertices( mpFontVertices, static_cast<uint32>( mnFontVertexIndex ) );
 		mpxCurrentFontVertexBuffer->Unlock();
+		if ( !submitToRenderer )
+		{
 	
 		if ( FontSetAsCurrentTexture( mnCurrentRenderFont ) == TRUE )
 		{
@@ -385,6 +406,7 @@ int				nDrawHowMany;
 
 		mpInterfaceInstance->mpInterfaceInternals->SetStreamSource( 0, mpxCurrentFontVertexBuffer, 0, sizeof(FLATVERTEX) );
 		mpInterfaceD3DDevice->DrawPrimitive( D3DPT_TRIANGLELIST, 0, nDrawHowMany );
+		}
 
 /*		if ( mpxCurrentFontVertexBuffer == mpxFontVertexBuffer1 )
 		{
@@ -471,6 +493,7 @@ bool	bHasBegunStringRender = false;
 bool	bHasStringsInThisLayer = false;
 
 	if ( !mpxCurrentFontVertexBuffer ) return;
+	mnCurrentRenderLayer = nLayer;
 
 	UpdateTrueTypeFonts();
 

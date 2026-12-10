@@ -177,6 +177,32 @@ bool Renderer2DBatch::AddTriangle(float x1, float y1, uint32_t rgba1, float x2, 
 	return AppendPrimitive(vertices, 3, RendererTextureHandle(), blendMode, RENDERER_TOPOLOGY_TRIANGLE_LIST, false);
 }
 
+bool Renderer2DBatch::AddTexturedTriangle(float x1, float y1, uint32_t rgba1, float u1, float v1,
+	float x2, float y2, uint32_t rgba2, float u2, float v2,
+	float x3, float y3, uint32_t rgba3, float u3, float v3, RendererTextureHandle texture,
+	RendererBlendMode blendMode, RendererTextureFilter filter, RendererTextureAddressMode addressMode)
+{
+	if (!std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(x2) || !std::isfinite(y2) ||
+		!std::isfinite(x3) || !std::isfinite(y3) || !std::isfinite(u1) || !std::isfinite(v1) ||
+		!std::isfinite(u2) || !std::isfinite(v2) || !std::isfinite(u3) || !std::isfinite(v3)) return false;
+	Vertex vertices[3] = {};
+	const float positions[3][2] = { { x1, y1 }, { x2, y2 }, { x3, y3 } };
+	const float texCoords[3][2] = { { u1, v1 }, { u2, v2 }, { u3, v3 } };
+	const uint32_t colors[3] = { rgba1, rgba2, rgba3 };
+	for (uint32_t i = 0; i < 3; ++i)
+	{
+		vertices[i].x = positions[i][0];
+		vertices[i].y = positions[i][1];
+		vertices[i].color[0] = static_cast<uint8_t>((colors[i] >> 24) & 0xff);
+		vertices[i].color[1] = static_cast<uint8_t>((colors[i] >> 16) & 0xff);
+		vertices[i].color[2] = static_cast<uint8_t>((colors[i] >> 8) & 0xff);
+		vertices[i].color[3] = static_cast<uint8_t>(colors[i] & 0xff);
+		vertices[i].u = texCoords[i][0];
+		vertices[i].v = texCoords[i][1];
+	}
+	return AppendPrimitive(vertices, 3, texture, blendMode, RENDERER_TOPOLOGY_TRIANGLE_LIST, false, filter, addressMode);
+}
+
 bool Renderer2DBatch::AddLine(float x1, float y1, uint32_t rgba1, float x2, float y2, uint32_t rgba2,
 	RendererBlendMode blendMode)
 {

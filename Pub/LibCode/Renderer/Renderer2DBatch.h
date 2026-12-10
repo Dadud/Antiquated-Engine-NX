@@ -38,6 +38,11 @@ public:
 		RendererTextureAddressMode addressMode = RENDERER_TEXTURE_ADDRESS_CLAMP);
 	bool AddTriangle(float x1, float y1, uint32_t rgba1, float x2, float y2, uint32_t rgba2,
 		float x3, float y3, uint32_t rgba3, RendererBlendMode blendMode);
+	bool AddTexturedTriangle(float x1, float y1, uint32_t rgba1, float u1, float v1,
+		float x2, float y2, uint32_t rgba2, float u2, float v2,
+		float x3, float y3, uint32_t rgba3, float u3, float v3, RendererTextureHandle texture,
+		RendererBlendMode blendMode, RendererTextureFilter filter = RENDERER_TEXTURE_FILTER_LINEAR,
+		RendererTextureAddressMode addressMode = RENDERER_TEXTURE_ADDRESS_CLAMP);
 	// Lines use the backend's one-pixel line-list rasterization.
 	bool AddLine(float x1, float y1, uint32_t rgba1, float x2, float y2, uint32_t rgba2,
 		RendererBlendMode blendMode);

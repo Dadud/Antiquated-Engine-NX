@@ -430,6 +430,30 @@ BOOL	FontSystem::FontSetAsCurrentTexture( int nFontNum )
 	return( FALSE );
 }
 
+uint32 FontRendererNextCoverageGeneration( void )
+{
+	static uint32 ulGeneration = 0;
+	ulGeneration++;
+	if ( ulGeneration == 0 ) ulGeneration++;
+	return( ulGeneration );
+}
+
+void FontSystem::SubmitRendererVertices( const FLATVERTEX* pVertices, uint32 ulVertexCount )
+{
+	if ( mnCurrentRenderFont < 0 || mnCurrentRenderFont >= MAX_FONTS_IN_GAME || mpFontDefs[mnCurrentRenderFont] == NULL )
+	{
+		mpInterfaceInstance->SubmitRendererVertices( mnCurrentRenderLayer, INTERFACE_RENDERER_TRIANGLE_LIST,
+			pVertices, ulVertexCount, INTERFACE_RENDERER_FONT_TEXTURE, mnCurrentRenderFont, NULL,
+			INTERFACE_RENDERER_BLEND_ALPHA, TRUE );
+		return;
+	}
+	CFontDef* pFont = mpFontDefs[mnCurrentRenderFont];
+	InterfaceRendererFontAtlas atlas = { pFont->GetTextureSizeX(), pFont->GetTextureSizeY(),
+		pFont->GetRendererCoverage(), pFont->GetRendererCoverageGeneration() };
+	mpInterfaceInstance->SubmitRendererVertices( mnCurrentRenderLayer, INTERFACE_RENDERER_TRIANGLE_LIST,
+		pVertices, ulVertexCount, INTERFACE_RENDERER_FONT_TEXTURE, mnCurrentRenderFont, &atlas,
+		INTERFACE_RENDERER_BLEND_ALPHA, pFont->IsFilteringOn() );
+}
 BOOL	InterfaceFontLookupChar( int nFontNum, char cChar, FONT_UVCHAR* pOut )
 {
 	return( InterfaceInstanceMain()->mpFontSystem->FontLookupChar( nFontNum, cChar, pOut ) );

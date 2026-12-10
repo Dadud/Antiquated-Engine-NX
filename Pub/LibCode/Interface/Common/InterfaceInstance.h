@@ -29,6 +29,15 @@ enum InterfaceRendererTextureType
 	INTERFACE_RENDERER_INTERFACE_TEXTURE = 1,
 	INTERFACE_RENDERER_ENGINE_TEXTURE = 2,
 	INTERFACE_RENDERER_DIRECT_TEXTURE = 3,
+	INTERFACE_RENDERER_FONT_TEXTURE = 4,
+};
+
+struct InterfaceRendererFontAtlas
+{
+	int nWidth;
+	int nHeight;
+	const unsigned char* pCoverage;
+	uint32 ulGeneration;
 };
 
 enum InterfaceRendererBlendType
@@ -39,8 +48,8 @@ enum InterfaceRendererBlendType
 	INTERFACE_RENDERER_BLEND_OPAQUE = 3,
 };
 
-// The vertex pointer is valid only for the duration of this callback. A consumer that queues
-// commands must copy the vertices. nativeTexture is a borrowed DirectX 9 resource pointer.
+// The vertex pointer and texture payload are valid only for the duration of this callback.
+// A consumer that queues commands must copy the vertices and any texture data it needs.
 typedef BOOL(*fnInterfaceRendererSubmit)( void* pContext, int nLayer, int nPrimitiveType,
 	const void* pVertices, uint32 ulVertexCount, int nTextureType, int nTextureHandle,
 	void* pNativeTexture, int nBlendType, BOOL bLinearFiltering );
