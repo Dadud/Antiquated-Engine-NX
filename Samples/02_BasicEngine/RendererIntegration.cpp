@@ -140,12 +140,11 @@ namespace
 	std::vector<VECT> g_xHorizontalTurretVertices;
 	ENGINEMATRIX g_xWorld;
 	ENGINEMATRIX g_xNormalTransform;
-	ENGINEMATRIX g_xView;
-	ENGINEMATRIX g_xProjection;
 	ENGINEMATRIX g_xLightViewProjection;
 	VECT g_xRootWorldPosition;
 	VECT g_xSecondWorldPosition;
 	VECT g_xRenderCameraPosition;
+	EngineRendererEngineSceneState g_xEngineSceneState;
 	EngineRendererBasicMaterialDrawContext g_xDrawContext;
 	EngineMesh g_xParityShadowReceiverMesh;
 	MODEL_RENDER_DATA g_xParityShadowReceiverData = {};
@@ -596,11 +595,6 @@ namespace
 	{
 		LogIntegration(message);
 	}
-	// Match SceneInitialise's EngineActivateSimpleLight(0, 0, 0xFF404040, {-1, 1, -0.1}).
-	float g_afAmbient[4] = { 0.100392f, 0.100392f, 0.100392f, 1.0f };
-	float g_afLightDirection[4] = { -0.705346f, 0.705346f, -0.070535f, 0.0f };
-	float g_afLightColor[4] = { 0.188235f, 0.188235f, 0.188235f, 1.0f };
-
 	bool ReadFile(const char* path, std::vector<unsigned char>* bytes)
 	{
 		if (path == NULL || bytes == NULL) return false;
@@ -896,12 +890,14 @@ namespace
 
 	void BuildLightViewProjection(ENGINEMATRIX* lightViewProjection)
 	{
-		const float directionLength = sqrtf(g_afLightDirection[0] * g_afLightDirection[0] +
-			g_afLightDirection[1] * g_afLightDirection[1] + g_afLightDirection[2] * g_afLightDirection[2]);
+		const float* lightDirection = g_xEngineSceneState.GetLightDirection();
+		if (lightDirection == NULL) return;
+		const float directionLength = sqrtf(lightDirection[0] * lightDirection[0] +
+			lightDirection[1] * lightDirection[1] + lightDirection[2] * lightDirection[2]);
 		const float direction[3] = {
-			g_afLightDirection[0] / directionLength,
-			g_afLightDirection[1] / directionLength,
-			g_afLightDirection[2] / directionLength
+			lightDirection[0] / directionLength,
+			lightDirection[1] / directionLength,
+			lightDirection[2] / directionLength
 		};
 		const float eye[3] = { -direction[0] * 40.0f, -direction[1] * 40.0f, -direction[2] * 40.0f };
 		const float up[3] = { 0.0f, 0.0f, 1.0f };
@@ -1503,12 +1499,15 @@ namespace
 		if (g_hWindow != NULL) SetWindowTextA(g_hWindow, status);
 	}
 
-	void BuildCamera()
+	bool BuildCamera()
 	{
-		EngineGetViewMatrix(&g_xView);
-		EngineGetProjectionMatrix(&g_xProjection);
-		VECT* cameraPosition = EngineCameraGetPos();
-		if (cameraPosition != NULL) g_xRenderCameraPosition = *cameraPosition;
+		if (!g_xEngineSceneState.Capture()) return false;
+		const VECT* cameraPosition = g_xEngineSceneState.GetCameraPosition();
+		if (cameraPosition == NULL) return false;
+		g_xRenderCameraPosition = *cameraPosition;
+		BuildLightViewProjection(&g_xLightViewProjection);
+		return g_xEngineSceneState.Apply(&g_xDrawContext, &g_xWorld, &g_xNormalTransform,
+			&g_xLightViewProjection);
 	}
 
 	bool InitialiseParityShadowReceiver()
@@ -1942,14 +1941,9 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 
 	IdentityMatrix(&g_xWorld);
 	IdentityMatrix(&g_xNormalTransform);
-	BuildLightViewProjection(&g_xLightViewProjection);
 	ZeroMemory(&g_xDrawContext, sizeof(g_xDrawContext));
 	g_xDrawContext.pWorld = &g_xWorld;
 	g_xDrawContext.pNormalTransform = &g_xNormalTransform;
-	g_xDrawContext.pLightViewProjection = &g_xLightViewProjection;
-	g_xDrawContext.pfAmbient = g_afAmbient;
-	g_xDrawContext.pfLightDirection = g_afLightDirection;
-	g_xDrawContext.pfLightColor = g_afLightColor;
 	g_xDrawContext.fAlphaCutoff = 0.5f;
 	g_xDrawContext.bEnableRelief = false;
 	g_xDrawContext.fReliefDepthScale = 1.0f;
@@ -2049,15 +2043,18 @@ bool RendererIntegrationDraw()
 	}
 	RECT clientRect = {};
 	if (g_hWindow == NULL || !GetClientRect(g_hWindow, &clientRect) || clientRect.right <= 0 || clientRect.bottom <= 0) return false;
-	BuildCamera();
+	if (!BuildCamera())
+	{
+		if (!g_bFirstFrameLogged) LogIntegration("Engine camera or primary directional light capture failed");
+		g_bFirstFrameLogged = true;
+		return false;
+	}
 	if (!gbRendererParity3DOnly && !CaptureInterfaceFrame())
 	{
 		if (!g_bInterfaceSinkFrameLogged) LogIntegration("Interface renderer command capture failed");
 		SetWindowTextA(g_hWindow, "BasicEngine renderer integration - Interface capture failed");
 		return false;
 	}
-	g_xDrawContext.pView = &g_xView;
-	g_xDrawContext.pProjection = &g_xProjection;
 	if (!g_pRenderer->BeginRenderFrame(0.035f, 0.055f, 0.086f, 1.0f))
 	{
 		if (!g_bFirstFrameLogged) LogIntegration("BeginRenderFrame failed");

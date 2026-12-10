@@ -3,6 +3,7 @@
 #include "EngineRendererModel.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -236,6 +237,72 @@ bool EngineRendererDX9TextureSource::ReadRGBA8(TEXTURE_HANDLE hEngineTexture, ui
 	(void)pPixels;
 	return false;
 #endif
+}
+
+EngineRendererEngineSceneState::EngineRendererEngineSceneState()
+	: m_bCaptured(false)
+{
+	std::memset(&m_xView, 0, sizeof(m_xView));
+	std::memset(&m_xProjection, 0, sizeof(m_xProjection));
+	std::memset(&m_xCameraPosition, 0, sizeof(m_xCameraPosition));
+	std::memset(m_afAmbient, 0, sizeof(m_afAmbient));
+	std::memset(m_afLightDirection, 0, sizeof(m_afLightDirection));
+	std::memset(m_afLightColor, 0, sizeof(m_afLightColor));
+}
+
+bool EngineRendererEngineSceneState::Capture()
+{
+	VECT* pCameraPosition = EngineCameraGetPos();
+	if (pCameraPosition == NULL) return m_bCaptured = false;
+	ENGINE_LIGHT light = {};
+	EngineGetPrimaryLight(&light);
+	if (light.Type != DIRECTIONAL_LIGHT) return m_bCaptured = false;
+	const float directionLength = std::sqrt(light.Direction.x * light.Direction.x +
+		light.Direction.y * light.Direction.y + light.Direction.z * light.Direction.z);
+	if (directionLength <= 0.000001f) return m_bCaptured = false;
+	EngineGetViewMatrix(&m_xView);
+	EngineGetProjectionMatrix(&m_xProjection);
+	m_xCameraPosition = *pCameraPosition;
+	m_afAmbient[0] = light.Ambient.r;
+	m_afAmbient[1] = light.Ambient.g;
+	m_afAmbient[2] = light.Ambient.b;
+	m_afAmbient[3] = light.Ambient.a;
+	m_afLightDirection[0] = light.Direction.x / directionLength;
+	m_afLightDirection[1] = light.Direction.y / directionLength;
+	m_afLightDirection[2] = light.Direction.z / directionLength;
+	m_afLightDirection[3] = 0.0f;
+	m_afLightColor[0] = light.Diffuse.r;
+	m_afLightColor[1] = light.Diffuse.g;
+	m_afLightColor[2] = light.Diffuse.b;
+	m_afLightColor[3] = light.Diffuse.a;
+	return m_bCaptured = true;
+}
+
+bool EngineRendererEngineSceneState::Apply(EngineRendererBasicMaterialDrawContext* pDrawContext,
+	const ENGINEMATRIX* pWorld, const ENGINEMATRIX* pNormalTransform,
+	const ENGINEMATRIX* pLightViewProjection) const
+{
+	if (!m_bCaptured || pDrawContext == NULL || pWorld == NULL || pNormalTransform == NULL ||
+		pLightViewProjection == NULL) return false;
+	pDrawContext->pWorld = pWorld;
+	pDrawContext->pNormalTransform = pNormalTransform;
+	pDrawContext->pView = &m_xView;
+	pDrawContext->pProjection = &m_xProjection;
+	pDrawContext->pLightViewProjection = pLightViewProjection;
+	pDrawContext->pfAmbient = m_afAmbient;
+	pDrawContext->pfLightDirection = m_afLightDirection;
+	pDrawContext->pfLightColor = m_afLightColor;
+	return true;
+}
+
+const VECT* EngineRendererEngineSceneState::GetCameraPosition() const
+{
+	return m_bCaptured ? &m_xCameraPosition : NULL;
+}
+
+const float* EngineRendererEngineSceneState::GetLightDirection() const
+{
+	return m_bCaptured ? m_afLightDirection : NULL;
 }
 
 EngineRendererLegacyModelQueue::EngineRendererLegacyModelQueue()

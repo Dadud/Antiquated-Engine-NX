@@ -175,6 +175,29 @@ struct EngineRendererBasicMaterialDrawContext
 	bool bEnableLighting; // False matches the Engine's default unlit ModelRender path.
 };
 
+// Captures the active Engine camera and primary directional light for renderer-owned scene passes.
+// The application still supplies world/normal and light-view-projection matrices, since the Engine
+// does not expose an API-neutral shadow-camera contract.
+class EngineRendererEngineSceneState
+{
+public:
+	EngineRendererEngineSceneState();
+	bool Capture();
+	bool Apply(EngineRendererBasicMaterialDrawContext* pDrawContext, const ENGINEMATRIX* pWorld,
+		const ENGINEMATRIX* pNormalTransform, const ENGINEMATRIX* pLightViewProjection) const;
+	const VECT* GetCameraPosition() const;
+	const float* GetLightDirection() const;
+
+private:
+	ENGINEMATRIX m_xView;
+	ENGINEMATRIX m_xProjection;
+	VECT m_xCameraPosition;
+	float m_afAmbient[4];
+	float m_afLightDirection[4];
+	float m_afLightColor[4];
+	bool m_bCaptured;
+};
+
 class EngineRendererMaterialProvider
 {
 public:
