@@ -8,10 +8,18 @@ param(
 	[switch]$ExerciseWheelMotion,
 	[switch]$ExerciseMultipleModels,
 	[switch]$ExerciseArchiveTexture,
-	[switch]$ExerciseCrossModelTransparency
+	[switch]$ExerciseCrossModelTransparency,
+	[switch]$ExerciseAllFixtures
 )
 
 $ErrorActionPreference = 'Stop'
+if ($ExerciseAllFixtures) {
+	$ExerciseTurretAttachments = $true
+	$ExerciseWheelMotion = $true
+	$ExerciseMultipleModels = $true
+	$ExerciseArchiveTexture = $true
+	$ExerciseCrossModelTransparency = $true
+}
 $TestDirectory = (Resolve-Path -LiteralPath $TestDirectory).Path
 $BuiltExecutable = (Resolve-Path -LiteralPath $BuiltExecutable).Path
 $testExe = Join-Path $TestDirectory 'BasicEngineRendererTest.exe'
