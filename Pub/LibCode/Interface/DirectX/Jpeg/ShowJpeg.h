@@ -16,5 +16,7 @@ extern void DrawPrimaryJpeg( void );
 }
 #endif
 
+// Internal renderer integration helper; queues a surface at the requested Interface layer.
+void DrawJpegDirect( int nLayer, IGRAPHICSSURFACE* pxTexture, int nX, int nY, int nWidth, int nHeight, int nFlags );
 
 #endif

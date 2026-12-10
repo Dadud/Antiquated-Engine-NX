@@ -7,6 +7,7 @@
 
 #include <StandardDef.h>
 #include <Interface.h>
+#include "../../Common/InterfaceInstance.h"
 
 #include "../LibCode/CodeUtil/Archive.h"
 
@@ -396,7 +397,48 @@ float	fUIScale = InterfaceGetUIScale();
 
 }
 
-void DrawBufferedJpegNew( IGRAPHICSSURFACE* pxTexture, int nX, int nY, int nWidth, int nHeight, int nFlags )
+BOOL SubmitJpegSurfaceToRenderer( int nLayer, IGRAPHICSSURFACE* pxSurface, int nX, int nY,
+	int nWidth, int nHeight, int nFlags )
+{
+	InterfaceInstance* interfaceInstance = InterfaceInstanceMain();
+	if ( interfaceInstance == NULL || !interfaceInstance->HasRendererSubmitCallback() ) return FALSE;
+	if ( pxSurface == NULL )
+	{
+		interfaceInstance->SubmitRendererVertices( nLayer, INTERFACE_RENDERER_TRIANGLE_LIST, NULL, 0,
+			INTERFACE_RENDERER_DEPTH_SURFACE, NOTFOUND, pxSurface, INTERFACE_RENDERER_BLEND_OPAQUE, FALSE );
+		return FALSE;
+	}
+	D3DSURFACE_DESC sourceDesc = {};
+	if ( FAILED( pxSurface->GetDesc( &sourceDesc ) ) )
+	{
+		interfaceInstance->SubmitRendererVertices( nLayer, INTERFACE_RENDERER_TRIANGLE_LIST, NULL, 0,
+			INTERFACE_RENDERER_DEPTH_SURFACE, NOTFOUND, pxSurface, INTERFACE_RENDERER_BLEND_OPAQUE, FALSE );
+		return FALSE;
+	}
+	if ( nWidth == 0 ) nWidth = static_cast<int>( sourceDesc.Width );
+	if ( nHeight == 0 ) nHeight = static_cast<int>( sourceDesc.Height );
+	if ( nWidth <= 0 || nHeight <= 0 )
+	{
+		interfaceInstance->SubmitRendererVertices( nLayer, INTERFACE_RENDERER_TRIANGLE_LIST, NULL, 0,
+			INTERFACE_RENDERER_DEPTH_SURFACE, NOTFOUND, pxSurface, INTERFACE_RENDERER_BLEND_OPAQUE, FALSE );
+		return FALSE;
+	}
+	const uint32 blendType = nFlags == RENDER_TYPE_ADDITIVE ?
+		INTERFACE_RENDERER_BLEND_ADDITIVE : INTERFACE_RENDERER_BLEND_OPAQUE;
+	struct InterfaceSurfaceVertex { float x, y, z; uint32 color; float u, v; } vertices[6] = {
+		{ (float)nX, (float)nY, 0.0f, 0xFFFFFFFF, 0.0f, 0.0f },
+		{ (float)(nX + nWidth), (float)nY, 0.0f, 0xFFFFFFFF, 1.0f, 0.0f },
+		{ (float)(nX + nWidth), (float)(nY + nHeight), 0.0f, 0xFFFFFFFF, 1.0f, 1.0f },
+		{ (float)nX, (float)nY, 0.0f, 0xFFFFFFFF, 0.0f, 0.0f },
+		{ (float)(nX + nWidth), (float)(nY + nHeight), 0.0f, 0xFFFFFFFF, 1.0f, 1.0f },
+		{ (float)nX, (float)(nY + nHeight), 0.0f, 0xFFFFFFFF, 0.0f, 1.0f },
+	};
+	return interfaceInstance->SubmitRendererVertices( nLayer, INTERFACE_RENDERER_TRIANGLE_LIST, vertices, 6,
+		INTERFACE_RENDERER_SURFACE_TEXTURE, NOTFOUND, pxSurface, blendType,
+		interfaceInstance->IsTextureFilteringEnabled(), FALSE );
+}
+
+void DrawBufferedJpegNew( int nLayer, IGRAPHICSSURFACE* pxTexture, int nX, int nY, int nWidth, int nHeight, int nFlags )
 {
 IGRAPHICSSURFACE*		pxBackBuffer = NULL;
 IGRAPHICSSURFACE*		pxDepthBuffer = NULL;
@@ -412,6 +454,15 @@ IGRAPHICSSURFACE*		pxSurface = NULL;
 	pxSurface = pxTexture;
 	if ( pxSurface != NULL ) 
 	{
+		InterfaceInstance* interfaceInstance = InterfaceInstanceMain();
+		if ( interfaceInstance != NULL && interfaceInstance->HasRendererSubmitCallback() )
+		{
+			if ( nFlags == RENDER_TYPE_ALPHATEST ||
+				!SubmitJpegSurfaceToRenderer( nLayer, pxSurface, nX, nY, nWidth, nHeight, nFlags ) )
+				interfaceInstance->SubmitRendererVertices( nLayer, INTERFACE_RENDERER_TRIANGLE_LIST, NULL, 0,
+					INTERFACE_RENDERER_DEPTH_SURFACE, NOTFOUND, pxSurface, INTERFACE_RENDERER_BLEND_OPAQUE, FALSE );
+			return;
+		}
 #ifdef TUD9
 		mpLegacyInterfaceD3DDeviceSingleton->GetBackBuffer( 0, 0, D3DBACKBUFFER_TYPE_MONO, &pxBackBuffer );
 #else
@@ -654,7 +705,7 @@ int		nLoop;
 	{
 		if ( maxBufferedJpegs[nLoop].nLayer == layer )
 		{
-			DrawBufferedJpegNew( maxBufferedJpegs[nLoop].pxTexture, maxBufferedJpegs[nLoop].nX, maxBufferedJpegs[nLoop].nY, maxBufferedJpegs[nLoop].nWidth, maxBufferedJpegs[nLoop].nHeight, maxBufferedJpegs[nLoop].nFlags );	
+			DrawBufferedJpegNew( layer, maxBufferedJpegs[nLoop].pxTexture, maxBufferedJpegs[nLoop].nX, maxBufferedJpegs[nLoop].nY, maxBufferedJpegs[nLoop].nWidth, maxBufferedJpegs[nLoop].nHeight, maxBufferedJpegs[nLoop].nFlags );
 		}
 	}
 
@@ -677,6 +728,17 @@ void DrawPrimaryJpeg ( void )
 	if ( ( mpxJpegSurface != NULL ) &&
 		 ( mxJpegDraw.boDisplayThisFrame == TRUE ) )
 	{
+		InterfaceInstance* interfaceInstance = InterfaceInstanceMain();
+		if ( interfaceInstance != NULL && interfaceInstance->HasRendererSubmitCallback() )
+		{
+			const BOOL submitted = SubmitJpegSurfaceToRenderer( 0, mpxJpegSurface, mxJpegDraw.xPoint.x,
+				mxJpegDraw.xPoint.y, mxJpegRect.right, mxJpegRect.bottom, mxJpegDraw.nFlags );
+			mxJpegDraw.boDisplayThisFrame = FALSE;
+			if ( !submitted )
+				interfaceInstance->SubmitRendererVertices( 0, INTERFACE_RENDERER_TRIANGLE_LIST, NULL, 0,
+					INTERFACE_RENDERER_DEPTH_SURFACE, NOTFOUND, mpxJpegSurface, INTERFACE_RENDERER_BLEND_OPAQUE, FALSE );
+			return;
+		}
 	IGRAPHICSSURFACE*		pxBackBuffer = NULL;
 	D3DDISPLAYMODE	xDisplayMode;
 	RECT	xRect;

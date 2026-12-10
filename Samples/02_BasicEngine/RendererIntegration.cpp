@@ -7,6 +7,7 @@
 #include "../../Pub/LibCode/Renderer/Renderer2DBatch.h"
 #include "../../Pub/LibCode/Interface/Common/InterfaceInstance.h"
 #include "../../Pub/LibCode/Interface/DirectX/InterfaceInternalsDX.h"
+#include "../../Pub/LibCode/Interface/DirectX/Jpeg/ShowJpeg.h"
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererModel.h"
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererWICImageDecoder.h"
 #include "../../Pub/LibCode/Engine/ModelRendering.h"
@@ -73,8 +74,10 @@ namespace
 	std::unordered_map<void*, InterfaceTextureCacheEntry> g_axInterfaceTextures;
 	uint32_t g_ulInterfaceCaptureFrame = 0;
 	int g_nInterfaceSmokeTexture = NOTFOUND;
+	IGRAPHICSSURFACE* g_pInterfaceSmokeSurface = NULL;
 	uint32_t g_ulCapturedFontVertices = 0;
 	uint32_t g_ulCapturedOverlayVertices = 0;
+	uint32_t g_ulCapturedJpegVertices = 0;
 	bool g_bInterfaceSinkFrameLogged = false;
 	int g_nTextureArchiveHandle = NOTFOUND;
 	RendererTextureHandle g_hShadowMapTarget = {};
@@ -148,22 +151,18 @@ namespace
 		g_axInterfaceTextures.clear();
 	}
 
-	bool ResolveInterfaceTexture(void* nativeTexture, RendererTextureHandle* texture)
+	bool ResolveInterfaceSurface(IGRAPHICSSURFACE* sourceSurface, void* cacheKey, RendererTextureHandle* texture)
 	{
-		if (nativeTexture == NULL || texture == NULL || g_pRenderer == NULL || mpLegacyInterfaceD3DDeviceSingleton == NULL)
+		if (sourceSurface == NULL || cacheKey == NULL || texture == NULL || g_pRenderer == NULL || mpLegacyInterfaceD3DDeviceSingleton == NULL)
 			return false;
-		LPGRAPHICSTEXTURE sourceTexture = static_cast<LPGRAPHICSTEXTURE>(nativeTexture);
 		D3DSURFACE_DESC sourceDescription = {};
-		if (FAILED(sourceTexture->GetLevelDesc(0, &sourceDescription)) || sourceDescription.Width == 0 || sourceDescription.Height == 0)
+		if (FAILED(sourceSurface->GetDesc(&sourceDescription)) || sourceDescription.Width == 0 || sourceDescription.Height == 0)
 			return false;
-		IGRAPHICSSURFACE* sourceSurface = NULL;
 		IGRAPHICSSURFACE* readbackSurface = NULL;
-		if (FAILED(sourceTexture->GetSurfaceLevel(0, &sourceSurface))) return false;
 		HRESULT result = mpLegacyInterfaceD3DDeviceSingleton->CreateOffscreenPlainSurface(sourceDescription.Width,
 			sourceDescription.Height, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &readbackSurface, NULL);
 		if (SUCCEEDED(result)) result = D3DXLoadSurfaceFromSurface(readbackSurface, NULL, NULL, sourceSurface, NULL, NULL,
 			D3DX_FILTER_NONE, 0);
-		sourceSurface->Release();
 		if (FAILED(result) || readbackSurface == NULL)
 		{
 			if (readbackSurface != NULL) readbackSurface->Release();
@@ -199,7 +198,7 @@ namespace
 		readbackSurface->UnlockRect();
 		readbackSurface->Release();
 
-		InterfaceTextureCacheEntry& cache = g_axInterfaceTextures[nativeTexture];
+		InterfaceTextureCacheEntry& cache = g_axInterfaceTextures[cacheKey];
 		if (cache.hTexture.eBackend == g_pRenderer->GetBackendType() &&
 			(cache.ulWidth != sourceDescription.Width || cache.ulHeight != sourceDescription.Height))
 		{
@@ -222,6 +221,17 @@ namespace
 		cache.ulLastSeenFrame = g_ulInterfaceCaptureFrame;
 		*texture = cache.hTexture;
 		return true;
+	}
+
+	bool ResolveInterfaceTexture(void* nativeTexture, RendererTextureHandle* texture)
+	{
+		if (nativeTexture == NULL || mpLegacyInterfaceD3DDeviceSingleton == NULL) return false;
+		LPGRAPHICSTEXTURE sourceTexture = static_cast<LPGRAPHICSTEXTURE>(nativeTexture);
+		IGRAPHICSSURFACE* sourceSurface = NULL;
+		if (FAILED(sourceTexture->GetSurfaceLevel(0, &sourceSurface))) return false;
+		const bool resolved = ResolveInterfaceSurface(sourceSurface, nativeTexture, texture);
+		sourceSurface->Release();
+		return resolved;
 	}
 
 	void LogIntegration(const char* message)
@@ -288,13 +298,20 @@ namespace
 			if (primitiveType != INTERFACE_RENDERER_TRIANGLE_LIST || !ResolveInterfaceTexture(nativeTexture, &texture)) return FALSE;
 			g_ulCapturedOverlayVertices += vertexCount;
 		}
+		else if (textureType == INTERFACE_RENDERER_SURFACE_TEXTURE)
+		{
+			if (primitiveType != INTERFACE_RENDERER_TRIANGLE_LIST ||
+				!ResolveInterfaceSurface(static_cast<IGRAPHICSSURFACE*>(nativeTexture), nativeTexture, &texture)) return FALSE;
+			g_ulCapturedJpegVertices += vertexCount;
+		}
 		else if (textureType != INTERFACE_RENDERER_NO_TEXTURE) return FALSE;
 		InterfaceDrawCommand command = {};
 		command.nLayer = layer;
 		command.nPrimitiveType = primitiveType;
 		command.nBlendType = blendType;
 		command.hTexture = texture;
-		command.bTextured = textureType == INTERFACE_RENDERER_FONT_TEXTURE || textureType == INTERFACE_RENDERER_INTERFACE_TEXTURE;
+		command.bTextured = textureType == INTERFACE_RENDERER_FONT_TEXTURE ||
+			textureType == INTERFACE_RENDERER_INTERFACE_TEXTURE || textureType == INTERFACE_RENDERER_SURFACE_TEXTURE;
 		command.bLinearFiltering = linearFiltering != FALSE;
 		command.bWrapAddress = wrapAddress != FALSE;
 		command.vertices.resize(vertexCount);
@@ -310,6 +327,7 @@ namespace
 		g_axInterfaceDrawCommands.clear();
 		g_ulCapturedFontVertices = 0;
 		g_ulCapturedOverlayVertices = 0;
+		g_ulCapturedJpegVertices = 0;
 		++g_ulInterfaceCaptureFrame;
 		if (g_ulInterfaceCaptureFrame == 0) ++g_ulInterfaceCaptureFrame;
 		interfaceInstance->SetRendererSubmitCallback(CaptureInterfaceRendererCommand, &g_axInterfaceDrawCommands);
@@ -339,6 +357,20 @@ namespace
 		if (textureOverlay == NOTFOUND) return false;
 		InterfaceOverlayRenderType(textureOverlay, RENDER_TYPE_NORMAL_NOCLAMP);
 		InterfaceTexturedRect(textureOverlay, 176, 20, 40, 40, 0xFFFFFFFF, 0.0f, 0.0f, 1.0f, 1.0f);
+		if (g_pInterfaceSmokeSurface == NULL)
+		{
+			if (mpLegacyInterfaceD3DDeviceSingleton == NULL || FAILED(mpLegacyInterfaceD3DDeviceSingleton->CreateOffscreenPlainSurface(
+				4, 4, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &g_pInterfaceSmokeSurface, NULL))) return false;
+			D3DLOCKED_RECT locked = {};
+			if (FAILED(g_pInterfaceSmokeSurface->LockRect(&locked, NULL, 0)) || locked.pBits == NULL) return false;
+			for (int y = 0; y < 4; ++y)
+			{
+				uint32_t* row = reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(locked.pBits) + y * locked.Pitch);
+				for (int x = 0; x < 4; ++x) row[x] = ((x ^ y) & 1) ? 0xFF62DB91 : 0xFFE75B79;
+			}
+			g_pInterfaceSmokeSurface->UnlockRect();
+		}
+		DrawJpegDirect(1, g_pInterfaceSmokeSurface, 220, 20, 32, 32, RENDER_TYPE_NORMAL);
 		InterfaceBeginRender();
 		InterfaceShadedRect(0, 16, 16, 248, 32, 0xCC101A2B, 0xCC101A2B, 0xCC18263A, 0xCC18263A);
 		InterfaceRect(0, 24, 24, 168, 4, 0xFF34B7F1);
@@ -1246,6 +1278,11 @@ void RendererIntegrationShutdown()
 		InterfaceReleaseTexture(g_nInterfaceSmokeTexture);
 		g_nInterfaceSmokeTexture = NOTFOUND;
 	}
+	if (g_pInterfaceSmokeSurface != NULL)
+	{
+		g_pInterfaceSmokeSurface->Release();
+		g_pInterfaceSmokeSurface = NULL;
+	}
 	g_hWindow = NULL;
 	g_bFrameStatusReported = false;
 	g_bFirstFrameLogged = false;
@@ -1344,6 +1381,7 @@ bool RendererIntegrationDraw()
 			LogIntegration("Interface command sink pass completed");
 			if (g_ulCapturedFontVertices > 0) LogIntegration("Interface font sink pass completed");
 			if (g_ulCapturedOverlayVertices > 0) LogIntegration("Interface textured overlay sink pass completed");
+			if (g_ulCapturedJpegVertices > 0) LogIntegration("Interface buffered JPEG sink pass completed");
 			g_bUIFrameLogged = true;
 			g_bInterfaceSinkFrameLogged = true;
 		}

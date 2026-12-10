@@ -72,7 +72,7 @@ try {
 			}
 			$requiredEvidence = @('Renderer texture archive ', 'mounted (handle ', 'Renderer 2D overlay pass completed',
 				'Interface command sink pass completed', 'Interface font sink pass completed',
-				'Interface textured overlay sink pass completed')
+				'Interface textured overlay sink pass completed', 'Interface buffered JPEG sink pass completed')
 			if ($ExerciseTurretAttachments) {
 				$requiredEvidence += @(
 					'Configured synthetic horizontal and nested vertical turret attachments',
@@ -104,10 +104,10 @@ try {
 			if ($process.HasExited) { throw "$backend exited after its first successful frame (code $($process.ExitCode))." }
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
 				$attachmentMode = if ($ExerciseTurretAttachments) { 'four wheels, synthetic horizontal/vertical turrets' } else { 'four attached wheels' }
-				Write-Host "$backend passed: Interface geometry, font, and textured overlay sinks, Engine model load, $attachmentMode, shadow pass, archive mount, draw and present."
+				Write-Host "$backend passed: Interface geometry, font, textured overlay, and buffered JPEG sinks, Engine model load, $attachmentMode, shadow pass, archive mount, draw and present."
 			}
 			else {
-				Write-Host "$backend passed: Interface geometry, font, and textured overlay sinks, Engine model load for '$ModelPath', archive mount, draw and present."
+				Write-Host "$backend passed: Interface geometry, font, textured overlay, and buffered JPEG sinks, Engine model load for '$ModelPath', archive mount, draw and present."
 			}
 		}
 		finally {
