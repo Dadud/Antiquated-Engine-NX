@@ -10,6 +10,8 @@ param(
 	,[ValidateRange(0, 3)][int]$LODLevel = 0
 	,[switch]$ShadowReceiver
 	,[string]$EngineExecutable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe')
+	,[ValidateRange(-1.0, 255.0)][double]$MaxBackendMeanDifference = -1.0
+	,[ValidateRange(-1.0, 255.0)][double]$MaxDX9MeanDifference = -1.0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,6 +35,9 @@ if (($CameraDistanceScale -ne 1.0 -or $LODLevel -gt 0) -and (-not $EngineIntegra
 }
 if ($ShadowReceiver -and (-not $EngineIntegration -or -not $ModelPath -or $CompareDX9)) {
 	throw '-ShadowReceiver requires -EngineIntegration and -ModelPath, and cannot be combined with -CompareDX9 because the ground plane is renderer-only.'
+}
+if ($MaxDX9MeanDifference -ge 0 -and -not $CompareDX9) {
+	throw '-MaxDX9MeanDifference requires -CompareDX9.'
 }
 $drawingAssembly = [System.Drawing.Bitmap].Assembly.Location
 $drawingPrimitivesAssembly = Join-Path (Split-Path $drawingAssembly) 'System.Drawing.Primitives.dll'
@@ -259,6 +264,7 @@ try {
 	$overOne = $metrics[1]
 	$overTen = $metrics[2]
 	$pixelCount = $metrics[3]
+	$meanDifference = $sum / (3.0 * $pixelCount)
 	[pscustomobject]@{
 		Width = $dx12.Width
 		Height = $dx12.Height
@@ -268,6 +274,9 @@ try {
 		PixelsOver10ChannelDifferencePercent = [Math]::Round(100.0 * $overTen / $pixelCount, 4)
 		DX12Capture = $dx12Path
 		VulkanCapture = $vulkanPath
+	}
+	if ($MaxBackendMeanDifference -ge 0 -and $meanDifference -gt $MaxBackendMeanDifference) {
+		throw "DX12/Vulkan mean RGB difference $([Math]::Round($meanDifference, 4)) exceeds limit $MaxBackendMeanDifference."
 	}
 }
 finally {
@@ -288,6 +297,7 @@ if ($CompareDX9) {
 		$overOne = $metrics[1]
 		$overTen = $metrics[2]
 		$pixelCount = $metrics[3]
+		$meanDifference = $sum / (3.0 * $pixelCount)
 		[pscustomobject]@{
 			Comparison = 'DX12 versus DX9'
 			Width = $dx12.Width
@@ -298,6 +308,9 @@ if ($CompareDX9) {
 			PixelsOver10ChannelDifferencePercent = [Math]::Round(100.0 * $overTen / $pixelCount, 4)
 			DX12Capture = $dx12Path
 			DX9Capture = $dx9Path
+		}
+		if ($MaxDX9MeanDifference -ge 0 -and $meanDifference -gt $MaxDX9MeanDifference) {
+			throw "DX12/DX9 mean RGB difference $([Math]::Round($meanDifference, 4)) exceeds limit $MaxDX9MeanDifference."
 		}
 	}
 	finally {
