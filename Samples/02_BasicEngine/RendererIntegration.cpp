@@ -234,6 +234,33 @@ namespace
 		return resolved;
 	}
 
+	bool TransformInterfaceVerticesToScreen(InterfaceDrawVertex* vertices, uint32_t vertexCount)
+	{
+		if (vertices == NULL || vertexCount == 0 || mpLegacyInterfaceD3DDeviceSingleton == NULL) return false;
+		D3DXMATRIX world = {};
+		D3DXMATRIX view = {};
+		D3DXMATRIX projection = {};
+		D3DXMATRIX worldView = {};
+		D3DXMATRIX worldViewProjection = {};
+		D3DVIEWPORT9 viewport = {};
+		if (FAILED(mpLegacyInterfaceD3DDeviceSingleton->GetTransform(D3DTS_WORLD, &world)) ||
+			FAILED(mpLegacyInterfaceD3DDeviceSingleton->GetTransform(D3DTS_VIEW, &view)) ||
+			FAILED(mpLegacyInterfaceD3DDeviceSingleton->GetTransform(D3DTS_PROJECTION, &projection)) ||
+			FAILED(mpLegacyInterfaceD3DDeviceSingleton->GetViewport(&viewport)) || viewport.Width == 0 || viewport.Height == 0)
+			return false;
+		D3DXMatrixMultiply(&worldView, &world, &view);
+		D3DXMatrixMultiply(&worldViewProjection, &worldView, &projection);
+		for (uint32_t i = 0; i < vertexCount; ++i)
+		{
+			D3DXVECTOR3 position(vertices[i].x, vertices[i].y, vertices[i].z);
+			D3DXVec3TransformCoord(&position, &position, &worldViewProjection);
+			vertices[i].x = static_cast<float>(viewport.X) + (position.x + 1.0f) * static_cast<float>(viewport.Width) * 0.5f;
+			vertices[i].y = static_cast<float>(viewport.Y) + (1.0f - position.y) * static_cast<float>(viewport.Height) * 0.5f;
+			vertices[i].z = position.z;
+		}
+		return true;
+	}
+
 	void LogIntegration(const char* message)
 	{
 		char path[MAX_PATH];
@@ -316,6 +343,8 @@ namespace
 		command.bWrapAddress = wrapAddress != FALSE;
 		command.vertices.resize(vertexCount);
 		std::memcpy(command.vertices.data(), vertices, static_cast<size_t>(vertexCount) * sizeof(InterfaceDrawVertex));
+		if (textureType != INTERFACE_RENDERER_SURFACE_TEXTURE &&
+			!TransformInterfaceVerticesToScreen(command.vertices.data(), vertexCount)) return FALSE;
 		static_cast<std::vector<InterfaceDrawCommand>*>(context)->push_back(std::move(command));
 		return TRUE;
 	}
