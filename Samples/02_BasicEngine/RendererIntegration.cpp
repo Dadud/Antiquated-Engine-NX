@@ -11,6 +11,7 @@
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererModel.h"
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererWICImageDecoder.h"
 #include "../../Pub/LibCode/Engine/ModelRendering.h"
+#include "../../Pub/LibCode/Engine/ModelMaterialData.h"
 #include "../../Pub/LibCode/CodeUtil/Archive.h"
 #include <EngineMaths.h>
 
@@ -38,6 +39,9 @@ namespace
 	EngineRendererLoadedModel g_xSecondLoadedModel;
 	ENGINEMATRIX g_xSecondWorld;
 	bool g_bSecondModelInstanceActive = false;
+	bool g_bArchiveMaterialFixtureActive = false;
+	bool g_bArchiveMaterialFrameLogged = false;
+	char g_szArchiveTextureFixture[MAX_PATH] = { 0 };
 	Renderer2DBatch g_xUIDrawBatch;
 	bool g_bUIDrawBatchInitialized = false;
 	struct InterfaceDrawVertex
@@ -624,9 +628,37 @@ namespace
 			_snprintf_s(message, sizeof(message), _TRUNCATE,
 				"Archive texture decoded and uploaded: %s (%u x %u)", filename, width, height);
 			LogIntegration(message);
+			strncpy_s(g_szArchiveTextureFixture, filename, _TRUNCATE);
 			return true;
 		}
 		g_xImageDecoder.SetFileReadCallback(ReadTextureFile, &g_nTextureArchiveHandle);
+		return false;
+	}
+
+	bool BindArchiveTextureToModelMaterial(int modelHandle)
+	{
+		if (modelHandle < 0 || modelHandle >= MAX_MODELS_LOADED || g_szArchiveTextureFixture[0] == 0) return false;
+		MODEL_RENDER_DATA* model = &maxModelRenderData[modelHandle];
+		for (ModelMaterialData* material = model->pMaterialData; material != NULL; material = material->GetNext())
+		{
+			for (int channel = 0; channel < MAX_NUM_TEX_CHANNELS; ++channel)
+			{
+				int sourceSize = 0;
+				byte* sourceData = material->GetSourceData(channel, &sourceSize);
+				const char* filename = material->GetFilename(channel);
+				if (material->GetTexture(channel) != NOTFOUND || (sourceData != NULL && sourceSize > 0) ||
+					(filename != NULL && filename[0] != 0)) continue;
+				material->SetFilename(channel, g_szArchiveTextureFixture);
+				RendererTextureHandle rendererTexture = {};
+				EngineRendererTextureResolver* resolver = g_xAssetBridge.GetTextureResolver();
+				if (resolver == NULL || !resolver->ResolveMaterialTexture(material, channel, false, &rendererTexture)) return false;
+				char message[MAX_PATH + 128];
+				_snprintf_s(message, sizeof(message), _TRUNCATE,
+					"Archive texture bound to model material channel %d (renderer texture %u)", channel, rendererTexture.ulIndex);
+				LogIntegration(message);
+				return true;
+			}
+		}
 		return false;
 	}
 
@@ -1169,6 +1201,9 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_pBackendName = backendType == RENDERER_BACKEND_VULKAN ? "Vulkan" : "DX12";
 	g_bFrameStatusReported = false;
 	g_bFirstFrameLogged = false;
+	g_bArchiveMaterialFixtureActive = false;
+	g_bArchiveMaterialFrameLogged = false;
+	g_szArchiveTextureFixture[0] = 0;
 	SetModelDirectory(modelPath);
 	MountRendererTextureArchiveFromEnvironment();
 	LogIntegration("RendererIntegrationInitialise entered");
@@ -1291,6 +1326,16 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		SetIntegrationStatus("BasicEngine renderer integration - ModelLoad failed");
 		RendererIntegrationShutdown();
 		return false;
+	}
+	if (g_szArchiveTextureFixture[0] != 0)
+	{
+		if (!BindArchiveTextureToModelMaterial(modelHandle))
+		{
+			SetIntegrationStatus("BasicEngine renderer integration - archive material binding failed");
+			RendererIntegrationShutdown();
+			return false;
+		}
+		g_bArchiveMaterialFixtureActive = true;
 	}
 	MODEL_STATS* modelStats = ModelGetStats(modelHandle);
 	if (modelStats == NULL)
@@ -1470,6 +1515,7 @@ bool RendererIntegrationDraw()
 		drew = g_pRenderer->SetRenderTarget(g_hShadowMapTarget, 1.0f, 1.0f, 1.0f, 1.0f) &&
 			g_pRenderer->SetViewport(shadowViewport) && g_pRenderer->SetScissorRect(shadowScissor) &&
 			g_xLoadedModel.Draw(&shadowContext, true, false);
+		if (!drew && !g_bFirstFrameLogged) LogIntegration("Primary model shadow draw failed");
 		if (drew && g_bSecondModelInstanceActive)
 		{
 			EngineRendererBasicMaterialDrawContext secondShadowContext = shadowContext;
@@ -1492,6 +1538,12 @@ bool RendererIntegrationDraw()
 	{
 		g_xDrawContext.bShadowPass = false;
 		drew = g_xLoadedModel.Draw(&g_xDrawContext, false, false);
+		if (!drew && !g_bFirstFrameLogged) LogIntegration("Primary model main draw failed");
+		if (drew && g_bArchiveMaterialFixtureActive && !g_bArchiveMaterialFrameLogged)
+		{
+			LogIntegration("Archive-backed material channel submitted in model draw");
+			g_bArchiveMaterialFrameLogged = true;
+		}
 		if (drew && g_bSecondModelInstanceActive)
 		{
 			EngineRendererBasicMaterialDrawContext secondDrawContext = g_xDrawContext;

@@ -101,7 +101,8 @@ try {
 				$requiredEvidence += @('Registered translated second top-level model instance', 'Multi-instance scene draw pass completed')
 			}
 			if ($ExerciseArchiveTexture) {
-				$requiredEvidence += @('Read texture from archive:', 'Archive texture decoded and uploaded:')
+				$requiredEvidence += @('Read texture from archive:', 'Archive texture decoded and uploaded:',
+					'Archive texture bound to model material channel', 'Archive-backed material channel submitted in model draw')
 			}
 			$geometryPattern = "\[EngineModel\] loaded file=$([regex]::Escape($ModelPath)) vertices=(\d+) indices=(\d+) materials=(\d+) submodels=(\d+)"
 			if ($log -notmatch $geometryPattern -or [int]$Matches[1] -le 0 -or [int]$Matches[2] -le 0 -or
