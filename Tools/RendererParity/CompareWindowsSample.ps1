@@ -6,6 +6,7 @@ param(
 	,[string]$DX9Executable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe')
 	,[string]$ModelPath = ''
 	,[switch]$EngineIntegration
+	,[ValidateRange(0.01, 999.99)][float]$CameraDistanceScale = 1.0
 	,[string]$EngineExecutable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe')
 )
 
@@ -140,6 +141,8 @@ function Save-BackendCapture([string]$Backend) {
 	if ($EngineIntegration) {
 		$arguments = @("-renderer-$Backend")
 		if ($ModelPath) { $arguments += @('-parity', ('"' + $ModelPath + '"')) }
+		if ($ModelPath) { $arguments += '-parity-3d' }
+		if ($ModelPath -and $CameraDistanceScale -ne 1.0) { $arguments += @('-parity-zoom', $CameraDistanceScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }
 	}
 	else {
 		$arguments = @($Backend)
@@ -190,7 +193,8 @@ function Save-BackendCapture([string]$Backend) {
 function Save-DX9Capture {
 	$legacyExecutable = if ($EngineIntegration) { $captureExecutable } else { (Resolve-Path -LiteralPath $DX9Executable).Path }
 	$dx9Arguments = '-parity'
-	if ($ModelPath) { $dx9Arguments += ' "' + $ModelPath + '"' }
+	if ($ModelPath) { $dx9Arguments += ' "' + $ModelPath + '" -parity-3d' }
+	if ($ModelPath -and $CameraDistanceScale -ne 1.0) { $dx9Arguments += ' -parity-zoom ' + $CameraDistanceScale.ToString([Globalization.CultureInfo]::InvariantCulture) }
 	$process = Start-Process -FilePath $legacyExecutable -ArgumentList $dx9Arguments -PassThru -WorkingDirectory ([IO.Path]::GetDirectoryName($legacyExecutable))
 	$bitmap = $null
 	try {

@@ -6,7 +6,9 @@
 #endif
 
 extern bool gbRendererParityMode;
+extern bool gbRendererParity3DOnly;
 extern char gszRendererParityModelPath[512];
+extern float gfRendererParityCameraDistanceScale;
 #ifdef BASICENGINE_RENDERER_INTEGRATION
 extern bool gbRendererBackendMode;
 extern RendererBackendType geRendererBackendType;

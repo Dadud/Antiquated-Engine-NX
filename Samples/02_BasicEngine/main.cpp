@@ -27,9 +27,12 @@
 #include "Scene.h"
 
 #include <string.h>
+#include <stdlib.h>
 
 bool gbRendererParityMode = false;
+bool gbRendererParity3DOnly = false;
 char gszRendererParityModelPath[512] = "Data\\Samples\\caveman1.atm";
+float gfRendererParityCameraDistanceScale = 1.0f;
 #ifdef BASICENGINE_RENDERER_INTEGRATION
 bool gbRendererBackendMode = false;
 RendererBackendType geRendererBackendType = RENDERER_BACKEND_NONE;
@@ -265,6 +268,13 @@ INT WINAPI WinMain( HINSTANCE hInst, HINSTANCE, LPSTR lpCmdLine, INT )
 				gszRendererParityModelPath[uLength] = 0;
 			}
 		}
+		const char* pZoomScale = strstr( lpCmdLine, "-parity-zoom" );
+		if ( pZoomScale != NULL )
+		{
+			float fScale = (float)atof( pZoomScale + 12 );
+			if ( fScale > 0.01f && fScale < 1000.0f ) gfRendererParityCameraDistanceScale = fScale;
+		}
+		gbRendererParity3DOnly = strstr( lpCmdLine, "-parity-3d" ) != NULL;
 	}
 
 	MainInitialise();

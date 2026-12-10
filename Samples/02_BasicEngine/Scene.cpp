@@ -22,7 +22,8 @@ Model*		m_pTestModel;
 //-------------------------------------------------------------------------
 void		SceneUpdateCamera( void )
 {
-	EngineCameraSetPos( 5.0f, -2.0f, 1.5f );
+	const float fCameraScale = gbRendererParityMode ? gfRendererParityCameraDistanceScale : 1.0f;
+	EngineCameraSetPos( 5.0f * fCameraScale, -2.0f * fCameraScale, 1.0f + ( 0.5f * fCameraScale ) );
 	EngineCameraSetDirection( -5.0f, 2.0f, -0.5f );
 	//-------------------------------------------- TEMP for testing
 	// for tiny.x

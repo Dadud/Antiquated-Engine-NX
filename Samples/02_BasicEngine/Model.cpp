@@ -11,6 +11,7 @@
 #include "Scene.h"
 
 static bool mbParitySkeletonAnimationSelected = false;
+static bool mbParityWheelPoseSelected = false;
 
 
 Model::Model()
@@ -33,6 +34,7 @@ int		Model::Load( const char* szFilename )
 {
 	m_ModelHandle = ModelLoad( szFilename, 0, 1.0f );
 	mbParitySkeletonAnimationSelected = false;
+	mbParityWheelPoseSelected = false;
 	if ( m_ModelHandle != NOTFOUND )
 	{
 	ModelMaterialData*	pMaterial = maxModelRenderData[m_ModelHandle].pMaterialData;
@@ -56,6 +58,12 @@ void	Model::Render( void )
 VECT	xPos = { 0.0f, 0.0f, 0.0f };
 VECT	xRot = { 0.0f, 0.0f, 0.0f };
 	const bool bFixedSkeletonParityPose = gbRendererParityMode && ModelHasSkeleton( m_ModelHandle );
+	if ( gbRendererParityMode && !mbParityWheelPoseSelected && ModelGetWheelDisplayMode( m_ModelHandle ) == 6 )
+	{
+		ModelSetFrontWheelTurnRotation( m_ModelHandle, 0.35f );
+		ModelSetWheelSpinRotation( m_ModelHandle, 1.1f );
+		mbParityWheelPoseSelected = true;
+	}
 
 	if ( bFixedSkeletonParityPose )
 	{

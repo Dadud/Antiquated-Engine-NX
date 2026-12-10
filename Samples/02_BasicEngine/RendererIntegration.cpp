@@ -23,6 +23,7 @@
 #include <vector>
 
 extern bool gbRendererParityMode;
+extern bool gbRendererParity3DOnly;
 
 #ifndef BASICENGINE_RENDERER_SHADER_DIR
 #define BASICENGINE_RENDERER_SHADER_DIR "..\\build-engine-renderer-both-win32-root\\Pub\\LibCode\\Renderer\\renderer_sample_shaders"
@@ -1673,8 +1674,8 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		}
 	}
 	char wheelMotionFixture[2];
-	if (GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_WHEEL_MOTION", wheelMotionFixture, sizeof(wheelMotionFixture)) > 0 &&
-		wheelMotionFixture[0] == '1')
+	if ((GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_WHEEL_MOTION", wheelMotionFixture, sizeof(wheelMotionFixture)) > 0 &&
+		wheelMotionFixture[0] == '1') || (gbRendererParityMode && ModelGetWheelDisplayMode(modelHandle) == 6))
 	{
 		if (ModelGetWheelDisplayMode(modelHandle) != 6)
 		{
@@ -1780,7 +1781,7 @@ bool RendererIntegrationDraw()
 	RECT clientRect = {};
 	if (g_hWindow == NULL || !GetClientRect(g_hWindow, &clientRect) || clientRect.right <= 0 || clientRect.bottom <= 0) return false;
 	BuildCamera();
-	if (!CaptureInterfaceFrame())
+	if (!gbRendererParity3DOnly && !CaptureInterfaceFrame())
 	{
 		if (!g_bInterfaceSinkFrameLogged) LogIntegration("Interface renderer command capture failed");
 		SetWindowTextA(g_hWindow, "BasicEngine renderer integration - Interface capture failed");
@@ -1952,7 +1953,7 @@ bool RendererIntegrationDraw()
 			}
 		}
 	}
-	if (drew && g_bUIDrawBatchInitialized)
+	if (drew && g_bUIDrawBatchInitialized && !gbRendererParity3DOnly)
 	{
 		drew = g_xUIDrawBatch.Begin(static_cast<uint32_t>(clientRect.right),
 			static_cast<uint32_t>(clientRect.bottom), surfaceScissor) &&
