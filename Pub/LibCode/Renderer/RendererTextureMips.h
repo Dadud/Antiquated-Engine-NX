@@ -24,7 +24,7 @@ inline bool RendererBuildRgba8MipChain(const void* pBaseLevel, uint32_t ulWidth,
 {
 	if (pBaseLevel == NULL || pMipData == NULL || ulWidth == 0 || ulHeight == 0 || ulMipLevels == 0 ||
 		ulMipLevels > RendererGetMaximumMipLevelCount(ulWidth, ulHeight) ||
-		static_cast<uint64_t>(ulWidth) * ulHeight > std::numeric_limits<size_t>::max() / 4) return false;
+		static_cast<uint64_t>(ulWidth) * ulHeight > (std::numeric_limits<size_t>::max)() / 4) return false;
 
 	pMipData->clear();
 	pMipData->resize(ulMipLevels);
@@ -39,7 +39,7 @@ inline bool RendererBuildRgba8MipChain(const void* pBaseLevel, uint32_t ulWidth,
 	{
 		const uint32_t ulTargetWidth = ulSourceWidth > 1 ? ulSourceWidth / 2 : 1;
 		const uint32_t ulTargetHeight = ulSourceHeight > 1 ? ulSourceHeight / 2 : 1;
-		if (static_cast<uint64_t>(ulTargetWidth) * ulTargetHeight > std::numeric_limits<size_t>::max() / 4) return false;
+		if (static_cast<uint64_t>(ulTargetWidth) * ulTargetHeight > (std::numeric_limits<size_t>::max)() / 4) return false;
 		std::vector<unsigned char>& target = (*pMipData)[mip];
 		target.resize(static_cast<size_t>(ulTargetWidth) * ulTargetHeight * 4);
 		const std::vector<unsigned char>& source = (*pMipData)[mip - 1];

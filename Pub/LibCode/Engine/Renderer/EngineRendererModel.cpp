@@ -1,6 +1,7 @@
 #include "EngineRendererModel.h"
 
 #include <EngineMaths.h>
+#include "../../Renderer/RendererTextureMips.h"
 #include "../ModelRendering.h"
 #ifndef ANTIQUE_RENDERER_SAMPLE
 #include "../Skeleton/ModelSkeleton.h"
@@ -321,6 +322,8 @@ bool EngineRendererTextureCache::ResolveTexture(TEXTURE_HANDLE hEngineTexture,
 	createInfo.ulHeight = height;
 	createInfo.ullInitialDataSizeBytes = byteCount;
 	createInfo.pInitialData = pixels.data();
+	// DX9's default texture loader builds mipmaps; preserve them for the renderer copy.
+	createInfo.ulMipLevels = RendererGetMaximumMipLevelCount(width, height);
 	RendererTextureHandle rendererTexture = {};
 	if (!m_pRenderer->CreateTexture(createInfo, &rendererTexture)) return false;
 	m_xTextures.insert(std::make_pair(hEngineTexture, rendererTexture));
@@ -356,6 +359,8 @@ bool EngineRendererTextureCache::ResolveMaterialTexture(ModelMaterialData* pMate
 	createInfo.ulHeight = height;
 	createInfo.ullInitialDataSizeBytes = byteCount;
 	createInfo.pInitialData = pixels.data();
+	// ATM material textures use DX9's default mipmapped load and linear mip filtering.
+	createInfo.ulMipLevels = RendererGetMaximumMipLevelCount(width, height);
 	RendererTextureHandle rendererTexture = {};
 	if ( !m_pRenderer->CreateTexture(createInfo, &rendererTexture) ) return false;
 	m_xMaterialTextures.insert(std::make_pair(key, rendererTexture));
@@ -776,8 +781,10 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 	{
 		if ( !m_pTextureResolver->ResolveMaterialTexture(pMaterial, 0, true, &textures[6]) ) return false;
 	}
+	const RendererTextureFilter textureFilter = pModelData->xGlobalProperties.bNoFiltering == 1 ?
+		RENDERER_TEXTURE_FILTER_POINT : RENDERER_TEXTURE_FILTER_LINEAR;
 	for (uint32_t slot = 0; slot < RENDERER_TEXTURE_SLOT_COUNT; ++slot)
-		if (!m_pRenderer->SetTexture(textures[slot], slot, RENDERER_TEXTURE_FILTER_LINEAR, RENDERER_TEXTURE_ADDRESS_WRAP)) return false;
+		if (!m_pRenderer->SetTexture(textures[slot], slot, textureFilter, RENDERER_TEXTURE_ADDRESS_WRAP)) return false;
 	if (!pContext->bShadowPass && pContext->bEnableShadows && pContext->hShadowMapTarget.ulGeneration != 0 &&
 		!m_pRenderer->SetRenderTargetDepthTexture(pContext->hShadowMapTarget, 5,
 			RENDERER_TEXTURE_FILTER_POINT, RENDERER_TEXTURE_ADDRESS_CLAMP)) return false;
