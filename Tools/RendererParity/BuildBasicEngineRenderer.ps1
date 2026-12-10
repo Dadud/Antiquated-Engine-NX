@@ -1,0 +1,71 @@
+param(
+	[string]$PlatformToolset = ''
+)
+
+$ErrorActionPreference = 'Stop'
+$repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$buildPath = Join-Path $repositoryRoot 'build-engine-renderer-both-win32-root'
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vcpkgToolchain = Join-Path $env:LOCALAPPDATA 'vcpkg\scripts\buildsystems\vcpkg.cmake'
+
+if (-not (Test-Path -LiteralPath $vswhere)) { throw "Visual Studio locator not found: $vswhere" }
+if (-not (Test-Path -LiteralPath $vcpkgToolchain)) { throw "vcpkg CMake toolchain not found: $vcpkgToolchain" }
+
+$vsInstall = (& $vswhere -latest -products '*' -property installationPath | Select-Object -First 1).Trim()
+$msbuild = (& $vswhere -latest -products '*' -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1)
+$latestMSVC = Get-ChildItem -Path (Join-Path $vsInstall 'VC\Tools\MSVC') -Directory -ErrorAction SilentlyContinue |
+	Sort-Object Name -Descending | Select-Object -First 1
+$vsCmake = Join-Path $vsInstall 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
+$cmakeCommand = Get-Command cmake.exe -ErrorAction SilentlyContinue
+$cmake = if (Test-Path -LiteralPath $vsCmake) { $vsCmake } elseif ($cmakeCommand) { $cmakeCommand.Source } else { $null }
+
+if (-not $msbuild) { throw 'MSBuild was not found in the selected Visual Studio installation.' }
+if (-not $cmake) { throw 'CMake was not found in Visual Studio or PATH.' }
+if (-not $PlatformToolset) {
+	if (-not $latestMSVC -or $latestMSVC.Name -notmatch '^14\.(\d+)') { throw 'Could not determine the installed MSVC platform toolset.' }
+	$PlatformToolset = 'v14' + [string][math]::Floor([int]$Matches[1] / 10)
+}
+
+$dxc = Get-ChildItem -Path (Join-Path $repositoryRoot 'build-*\vcpkg_installed\x64-windows\tools\directx-dxc\dxc.exe') -File -ErrorAction SilentlyContinue |
+	Select-Object -First 1 -ExpandProperty FullName
+if (-not $dxc) { throw 'DXC was not found in an existing x64 vcpkg build. Configure the standalone renderer once first.' }
+
+$cmakeHelp = & $cmake --help | Out-String
+$vsMajor = [int]((& $vswhere -latest -products '*' -property installationVersion | Select-Object -First 1).Split('.')[0])
+$generatorMatch = [regex]::Match($cmakeHelp, "Visual Studio $vsMajor \d{4}")
+if (-not $generatorMatch.Success) { throw "CMake does not list a generator for Visual Studio $vsMajor." }
+$generator = $generatorMatch.Value
+
+$configureArgs = @(
+	'-S', $repositoryRoot,
+	'-B', $buildPath,
+	'-G', $generator,
+	'-A', 'Win32',
+	'-DANTIQUE_ENABLE_DX12=ON',
+	'-DANTIQUE_ENABLE_VULKAN=ON',
+	'-DANTIQUE_BUILD_RENDERER_SAMPLE=OFF',
+	"-DCMAKE_TOOLCHAIN_FILE=$vcpkgToolchain",
+	'-DVCPKG_TARGET_TRIPLET=x86-windows',
+	"-DDXC_EXECUTABLE=$dxc",
+	'-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>'
+)
+Write-Host "Configuring the combined Win32 DX12/Vulkan backend with $generator."
+& $cmake @configureArgs
+if ($LASTEXITCODE -ne 0) { throw "CMake configure failed with exit code $LASTEXITCODE." }
+
+Write-Host 'Building the renderer library and Engine model shader formats.'
+& $cmake --build $buildPath --config Debug --target AntiquatedRendererBackend EngineModelBasicShaders -- /m
+if ($LASTEXITCODE -ne 0) { throw "Renderer build failed with exit code $LASTEXITCODE." }
+
+$engineProject = Join-Path $repositoryRoot 'Pub\Projects\Engine.vcxproj'
+Write-Host "Building the Engine with retained ATM source assets and platform toolset $PlatformToolset."
+& $msbuild $engineProject '/p:Configuration=Debug DX9' '/p:Platform=Win32' "/p:PlatformToolset=$PlatformToolset" '/p:EngineRendererRetainCPUAssets=true' '/m'
+if ($LASTEXITCODE -ne 0) { throw "Engine build failed with exit code $LASTEXITCODE." }
+
+$basicEngineProject = Join-Path $repositoryRoot 'Samples\02_BasicEngine.vcxproj'
+Write-Host "Building BasicEngine with platform toolset $PlatformToolset."
+& $msbuild $basicEngineProject '/p:Configuration=Debug DX9' '/p:Platform=Win32' "/p:PlatformToolset=$PlatformToolset" '/p:EnableEngineRenderer=true' '/p:EnableEngineRendererVulkan=true' '/m'
+if ($LASTEXITCODE -ne 0) { throw "BasicEngine build failed with exit code $LASTEXITCODE." }
+
+Write-Host "Built $repositoryRoot\Exe\02_BasicEngine-debug.exe"
+Write-Host "DXIL and SPIR-V shaders are in $buildPath\Pub\LibCode\Renderer\renderer_sample_shaders"

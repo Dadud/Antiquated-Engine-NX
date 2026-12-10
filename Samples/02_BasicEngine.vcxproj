@@ -55,6 +55,9 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup>
+    <EngineRendererBuildDir Condition="'$(EngineRendererBuildDir)'==''">..\build-engine-renderer-both-win32-root</EngineRendererBuildDir>
+  </PropertyGroup>
+  <PropertyGroup>
     <_ProjectFileVersion>11.0.61030.0</_ProjectFileVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug DX9|Win32'">
@@ -87,7 +90,9 @@
     <ClCompile>
       <Optimization>Disabled</Optimization>
       <AdditionalIncludeDirectories>../Pub/Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories Condition="'$(EnableEngineRenderer)'=='true'">../Pub/LibCode/Renderer;../Pub/LibCode/Engine/Renderer;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32;_DEBUG;_WINDOWS;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions Condition="'$(EnableEngineRenderer)'=='true'">WIN32;_DEBUG;_WINDOWS;_CRT_SECURE_NO_WARNINGS;BASICENGINE_RENDERER_INTEGRATION;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <MinimalRebuild>false</MinimalRebuild>
       <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
@@ -105,9 +110,13 @@
     </ResourceCompile>
     <Link>
       <AdditionalDependencies>wsock32.lib;CodeUtilD.lib;EngineD-DX9.lib;InterfaceD-DX9.lib;dxerr9.lib;zlib.lib;d3dx9.lib;dxguid.lib;d3dxof.lib;odbc32.lib;odbccp32.lib;d3d9.lib;jpeglib.lib;kernel32.lib;msvcrtd.lib;legacy_stdio_definitions.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies Condition="'$(EnableEngineRenderer)'=='true'">AntiquatedRendererBackend.lib;d3d12.lib;dxgi.lib;windowscodecs.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies Condition="'$(EnableEngineRendererVulkan)'=='true'">vulkan-1.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <OutputFile>..\Exe\02_BasicEngine-debug.exe</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <AdditionalLibraryDirectories>..\Pub\Libs\;..\Pub\Libs\DirectX;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories Condition="'$(EnableEngineRenderer)'=='true'">$(EngineRendererBuildDir)\Pub\LibCode\Renderer\Debug;..\Pub\Libs\;..\Pub\Libs\DirectX;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories Condition="'$(EnableEngineRendererVulkan)'=='true'">$(EngineRendererBuildDir)\vcpkg_installed\x86-windows\debug\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <IgnoreSpecificDefaultLibraries>libc.lib;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ProgramDatabaseFile>.\Objs\BasicEngine\Debug/02_BasicEngine-debug.pdb</ProgramDatabaseFile>
@@ -226,10 +235,12 @@
     <ClInclude Include="..\Pub\Include\System.h" />
     <ClInclude Include="02_BasicEngine\Model.h" />
     <ClInclude Include="02_BasicEngine\OSD.h" />
+    <ClInclude Include="02_BasicEngine\RendererIntegration.h" Condition="'$(EnableEngineRenderer)'=='true'" />
     <ClInclude Include="02_BasicEngine\Scene.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="02_BasicEngine\main.cpp" />
+    <ClCompile Include="02_BasicEngine\RendererIntegration.cpp" Condition="'$(EnableEngineRenderer)'=='true'" />
     <ClCompile Include="02_BasicEngine\Model.cpp" />
     <ClCompile Include="02_BasicEngine\OSD.cpp" />
     <ClCompile Include="02_BasicEngine\Scene.cpp" />

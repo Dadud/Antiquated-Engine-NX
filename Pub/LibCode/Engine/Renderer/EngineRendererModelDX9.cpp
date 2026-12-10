@@ -6,7 +6,8 @@
 
 static MODEL_RENDER_DATA* EngineRendererGetLoadedModelData(int nModelHandle)
 {
-	if (nModelHandle <= 0 || nModelHandle >= MAX_MODELS_LOADED) return NULL;
+	// ModelRenderingInit starts with slot zero; only after wraparound is zero reserved for sub-model links.
+	if (nModelHandle < 0 || nModelHandle >= MAX_MODELS_LOADED) return NULL;
 	MODEL_RENDER_DATA* pModelData = &maxModelRenderData[nModelHandle];
 	return pModelData->pxBaseMesh != NULL ? pModelData : NULL;
 }

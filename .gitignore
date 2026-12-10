@@ -1,3 +1,24 @@
 build/
 vcpkg_installed/
 build-*/
+# MSBuild outputs generated beside the legacy project files
+**/Objs/
+Pub/Projects/Engine/
+Pub/Projects/x64/
+Exe/02_BasicEngine-debug.exe
+Pub/Libs/BulletCollisionD.pdb
+Pub/Libs/BulletDynamicsD.pdb
+Pub/Libs/LinearMathD.pdb
+Pub/Libs/CodeUtilD.lib
+Pub/Libs/CodeUtilD.pdb
+Pub/Libs/EngineD-DX9.idb
+Pub/Libs/EngineD-DX9.lib
+Pub/Libs/EngineD-DX9.pdb
+Pub/Libs/Interface.bsc
+Pub/Libs/InterfaceD-DX9.idb
+Pub/Libs/InterfaceD-DX9.lib
+Pub/Libs/InterfaceD-DX9.pdb
+Pub/Libs/OpusD.lib
+Pub/Libs/OpusD.pdb
+Pub/Libs/SpeexDspD.lib
+Pub/Libs/SpeexDspD.pdb

@@ -23,12 +23,17 @@
 #include <Rendering.h>				// The 3d graphics engine library
 
 #include "OSD.h"
+#include "RendererIntegration.h"
 #include "Scene.h"
 
 #include <string.h>
 
 bool gbRendererParityMode = false;
 char gszRendererParityModelPath[512] = "Data\\Samples\\caveman1.atm";
+#ifdef BASICENGINE_RENDERER_INTEGRATION
+bool gbRendererBackendMode = false;
+RendererBackendType geRendererBackendType = RENDERER_BACKEND_NONE;
+#endif
 
 //-----------------------------------------------------------------------------------------------------------------------
 
@@ -55,6 +60,14 @@ LRESULT WINAPI WindowsMsgProc( HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam
 			return( DefWindowProc( hWnd, msg, wParam, lParam ) );
 			break;
 		}
+		break;
+	case WM_SIZE:
+#ifdef BASICENGINE_RENDERER_INTEGRATION
+		if ( gbRendererBackendMode && wParam != SIZE_MINIMIZED )
+		{
+			RendererIntegrationResize( LOWORD(lParam), HIWORD(lParam) );
+		}
+#endif
 		break;
 	case WM_DESTROY:
 		// Handle close & quit
@@ -84,7 +97,14 @@ WNDCLASSEX wc = { sizeof(WNDCLASSEX), CS_CLASSDC, WindowsMsgProc, 0L, 0L,
 #ifdef USING_OPENGL
 	InterfaceInitWindow( "Universal - Engine Library - BasicEngine sample [OpenGL]", (void*)&wc, TRUE );
 #else
+#ifdef BASICENGINE_RENDERER_INTEGRATION
+	const char* windowTitle = gbRendererBackendMode ?
+		( geRendererBackendType == RENDERER_BACKEND_VULKAN ? "Universal - BasicEngine renderer integration [Vulkan]" : "Universal - BasicEngine renderer integration [DX12]" ) :
+		"Universal - Engine Library - BasicEngine sample [DirectX9]";
+	InterfaceInitWindow( windowTitle, (void*)&wc, TRUE );
+#else
 	InterfaceInitWindow( "Universal - Engine Library - BasicEngine sample [DirectX9]", (void*)&wc, TRUE );
+#endif
 #endif
 	ghwndMain = InterfaceGetWindow();
 
@@ -152,6 +172,13 @@ void	MainUpdate( uint32 ulUpdateTime )
 
 	EngineUpdate( TRUE );
 	ModelRenderingUpdate(ulUpdateTime);
+	#ifdef BASICENGINE_RENDERER_INTEGRATION
+	if ( gbRendererBackendMode )
+	{
+		SceneUpdate();
+		return;
+	}
+	#endif
 
 	// New frame - use a matching clear color and hide sample UI for image comparison.
 	InterfaceNewFrame( gbRendererParityMode ? 0xFF090E16 : 0x80808080 );
@@ -200,6 +227,18 @@ INT WINAPI WinMain( HINSTANCE hInst, HINSTANCE, LPSTR lpCmdLine, INT )
 {
 //	ghInstance = hInst;
 	gbRendererParityMode = lpCmdLine != NULL && strstr( lpCmdLine, "-parity" ) != NULL;
+#ifdef BASICENGINE_RENDERER_INTEGRATION
+	if ( lpCmdLine != NULL && strstr( lpCmdLine, "-renderer-dx12" ) != NULL )
+	{
+		gbRendererBackendMode = true;
+		geRendererBackendType = RENDERER_BACKEND_DX12;
+	}
+	else if ( lpCmdLine != NULL && strstr( lpCmdLine, "-renderer-vulkan" ) != NULL )
+	{
+		gbRendererBackendMode = true;
+		geRendererBackendType = RENDERER_BACKEND_VULKAN;
+	}
+#endif
 	if ( gbRendererParityMode )
 	{
 		const char* pModelPath = strstr( lpCmdLine, "-parity" ) + 6;

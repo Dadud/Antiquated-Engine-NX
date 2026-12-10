@@ -1,10 +1,17 @@
 
+#include <StdWinInclude.h>
 #include <StandardDef.h>		// This specifies a minimal set of 'standard' defines like BOOL
 #include <Interface.h>			// The 2d graphics engine
 #include <Engine.h>				// The 3d graphics engine
 
 #include "Model.h"
+#ifdef BASICENGINE_RENDERER_INTEGRATION
+#include "RendererIntegration.h"
+#endif
 #include "Scene.h"
+#ifdef BASICENGINE_RENDERER_INTEGRATION
+extern HWND ghwndMain;
+#endif
 
 
 Model*		m_pTestModel;
@@ -54,7 +61,21 @@ void		SceneInitialise( void )
 //	m_pTestModel->Load( "Data\\Samples\\fatdude.x" );
 //	m_pTestModel->Load( "Data\\Samples\\tiny.x" );
 	//-------------------------------------------- TEMP for testing
-	m_pTestModel->Load( gbRendererParityMode ? gszRendererParityModelPath : "Data\\Samples\\caveman1.atm" );
+#ifdef BASICENGINE_RENDERER_INTEGRATION
+	if ( gbRendererBackendMode )
+	{
+		if ( !RendererIntegrationInitialise( ghwndMain, geRendererBackendType,
+			gbRendererParityMode ? gszRendererParityModelPath : "Data\\Samples\\caveman1.atm" ) )
+		{
+			MessageBoxA( ghwndMain, "Could not initialise the Engine renderer integration.", "Renderer integration failed", MB_OK | MB_ICONERROR );
+			PostQuitMessage( 2 );
+		}
+	}
+	else
+#endif
+	{
+		m_pTestModel->Load( gbRendererParityMode ? gszRendererParityModelPath : "Data\\Samples\\caveman1.atm" );
+	}
 
 	// Set up the camera
 	SceneUpdateCamera();
@@ -76,7 +97,13 @@ void		SceneUpdate( void )
 {
 	SceneUpdateCamera();
 
-	m_pTestModel->Render();
+#ifdef BASICENGINE_RENDERER_INTEGRATION
+	if ( gbRendererBackendMode ) RendererIntegrationDraw();
+	else
+#endif
+	{
+		m_pTestModel->Render();
+	}
 }
 
 
@@ -90,6 +117,9 @@ void		SceneUpdate( void )
 void		SceneFree( void )
 {
 	// TODO - Free testmodel etc
+#ifdef BASICENGINE_RENDERER_INTEGRATION
+	if ( gbRendererBackendMode ) RendererIntegrationShutdown();
+#endif
 	SAFE_DELETE( m_pTestModel );
 }
 

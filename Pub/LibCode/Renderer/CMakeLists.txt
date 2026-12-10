@@ -4,9 +4,13 @@ endif()
 
 option(ANTIQUE_ENABLE_VULKAN "Build the Win32 Vulkan renderer backend" ON)
 option(ANTIQUE_ENABLE_DX12 "Build the Win32 Direct3D 12 renderer backend" ON)
+option(ANTIQUE_BUILD_RENDERER_SAMPLE "Build the standalone ATM renderer sample" ON)
 
-find_package(ZLIB REQUIRED)
 find_program(DXC_EXECUTABLE NAMES dxc REQUIRED)
+
+if(ANTIQUE_BUILD_RENDERER_SAMPLE)
+	find_package(ZLIB REQUIRED)
+endif()
 
 if(ANTIQUE_ENABLE_VULKAN)
 	find_package(Vulkan REQUIRED)
@@ -105,10 +109,11 @@ foreach(SHADER_BACKEND IN LISTS RENDERER_SAMPLE_BACKENDS)
 				-I "${CMAKE_CURRENT_SOURCE_DIR}/../../../Samples" -Fo "${SHADER_OUTPUT}" "${ENGINE_MODEL_BASIC_SHADER_SOURCE}"
 			DEPENDS "${ENGINE_MODEL_BASIC_SHADER_SOURCE}" "${RENDERER_SAMPLE_SHADOW_SHADER_INCLUDE}"
 			VERBATIM)
-		list(APPEND RENDERER_SAMPLE_SHADERS "${SHADER_OUTPUT}")
+		list(APPEND ENGINE_MODEL_BASIC_SHADERS "${SHADER_OUTPUT}")
 	endforeach()
 endforeach()
 add_custom_target(RendererBackendSampleShaders DEPENDS ${RENDERER_SAMPLE_SHADERS})
+add_custom_target(EngineModelBasicShaders DEPENDS ${ENGINE_MODEL_BASIC_SHADERS})
 
 add_library(AntiquatedRendererBackend STATIC
 	RendererBackendFactory.cpp
@@ -137,33 +142,35 @@ target_compile_features(AntiquatedRendererBackend PUBLIC cxx_std_14)
 target_include_directories(AntiquatedRendererBackend PUBLIC
 	${CMAKE_CURRENT_SOURCE_DIR}
 )
-add_executable(RendererBackendSample
-	../../../Samples/RendererBackendSample.cpp
-	../../../Samples/RendererSampleATMModel.cpp
-	../../../Samples/RendererSampleMaterialData.cpp
-	../../../Samples/RendererSampleBaseMesh.cpp
-	../Engine/EngineMesh.cpp
-	../Engine/Renderer/EngineRendererMesh.cpp
-	../Engine/Renderer/EngineRendererModel.cpp
-	../Engine/Renderer/EngineRendererWICImageDecoder.cpp
-)
-target_link_libraries(RendererBackendSample PRIVATE AntiquatedRendererBackend ZLIB::ZLIB windowscodecs ole32 user32 gdi32)
-add_dependencies(RendererBackendSample RendererBackendSampleShaders)
-target_compile_definitions(RendererBackendSample PRIVATE ANTIQUE_RENDERER_SAMPLE NOMINMAX
-	WIN32_LEAN_AND_MEAN RENDERER_SAMPLE_SHADER_DIR="${RENDERER_SAMPLE_SHADER_DIR}"
-	RENDERER_SAMPLE_TEXTURE_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/Samples/caveman1.atm"
-	RENDERER_SAMPLE_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Tools/TreeSpriteGen/Exe/Data/TreeModel1.atm"
-	RENDERER_SAMPLE_TEXTURED_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/Samples/caveman1.atm"
-	RENDERER_SAMPLE_MULTIMATERIAL_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/Samples/Universal/atTractor.atm"
-	RENDERER_SAMPLE_ATM_V1_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/ball1.atm")
-target_include_directories(RendererBackendSample PRIVATE
-	${CMAKE_CURRENT_SOURCE_DIR}/../../Include
-	${CMAKE_CURRENT_SOURCE_DIR}/../Engine
-	${CMAKE_CURRENT_SOURCE_DIR}/../../../Samples
-)
-if(ANTIQUE_ENABLE_VULKAN)
-	target_compile_definitions(RendererBackendSample PRIVATE RENDERER_SAMPLE_HAS_VULKAN)
-endif()
-if(ANTIQUE_ENABLE_DX12)
-	target_compile_definitions(RendererBackendSample PRIVATE RENDERER_SAMPLE_HAS_DX12)
+if(ANTIQUE_BUILD_RENDERER_SAMPLE)
+	add_executable(RendererBackendSample
+		../../../Samples/RendererBackendSample.cpp
+		../../../Samples/RendererSampleATMModel.cpp
+		../../../Samples/RendererSampleMaterialData.cpp
+		../../../Samples/RendererSampleBaseMesh.cpp
+		../Engine/EngineMesh.cpp
+		../Engine/Renderer/EngineRendererMesh.cpp
+		../Engine/Renderer/EngineRendererModel.cpp
+		../Engine/Renderer/EngineRendererWICImageDecoder.cpp
+	)
+	target_link_libraries(RendererBackendSample PRIVATE AntiquatedRendererBackend ZLIB::ZLIB windowscodecs ole32 user32 gdi32)
+	add_dependencies(RendererBackendSample RendererBackendSampleShaders EngineModelBasicShaders)
+	target_compile_definitions(RendererBackendSample PRIVATE ANTIQUE_RENDERER_SAMPLE NOMINMAX
+		WIN32_LEAN_AND_MEAN RENDERER_SAMPLE_SHADER_DIR="${RENDERER_SAMPLE_SHADER_DIR}"
+		RENDERER_SAMPLE_TEXTURE_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/Samples/caveman1.atm"
+		RENDERER_SAMPLE_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Tools/TreeSpriteGen/Exe/Data/TreeModel1.atm"
+		RENDERER_SAMPLE_TEXTURED_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/Samples/caveman1.atm"
+		RENDERER_SAMPLE_MULTIMATERIAL_ATM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/Samples/Universal/atTractor.atm"
+		RENDERER_SAMPLE_ATM_V1_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../Exe/Data/ball1.atm")
+	target_include_directories(RendererBackendSample PRIVATE
+		${CMAKE_CURRENT_SOURCE_DIR}/../../Include
+		${CMAKE_CURRENT_SOURCE_DIR}/../Engine
+		${CMAKE_CURRENT_SOURCE_DIR}/../../../Samples
+	)
+	if(ANTIQUE_ENABLE_VULKAN)
+		target_compile_definitions(RendererBackendSample PRIVATE RENDERER_SAMPLE_HAS_VULKAN)
+	endif()
+	if(ANTIQUE_ENABLE_DX12)
+		target_compile_definitions(RendererBackendSample PRIVATE RENDERER_SAMPLE_HAS_DX12)
+	endif()
 endif()

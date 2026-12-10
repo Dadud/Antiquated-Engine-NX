@@ -16,10 +16,12 @@
     <ClInclude Include="..\Pub\Include\System.h" />
     <ClInclude Include="02_BasicEngine\Model.h" />
     <ClInclude Include="02_BasicEngine\OSD.h" />
+    <ClInclude Include="02_BasicEngine\RendererIntegration.h" />
     <ClInclude Include="02_BasicEngine\Scene.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="02_BasicEngine\main.cpp" />
+    <ClCompile Include="02_BasicEngine\RendererIntegration.cpp" />
     <ClCompile Include="02_BasicEngine\Model.cpp" />
     <ClCompile Include="02_BasicEngine\OSD.cpp" />
     <ClCompile Include="02_BasicEngine\Scene.cpp" />
