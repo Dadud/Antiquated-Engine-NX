@@ -55,6 +55,7 @@ if ($InterfaceOnly) { $IncludeInterfaceParity = $true }
 if ($IncludeInterfaceParity -and (-not $EngineIntegration -or -not $ModelPath)) {
 	throw '-IncludeInterfaceParity and -InterfaceOnly require -EngineIntegration and -ModelPath.'
 }
+if ($ModelPath) { $ModelPath = (Resolve-Path -LiteralPath $ModelPath).Path }
 if ($IncludeInterfaceParity -and $ShadowReceiver) {
 	throw 'Interface parity cannot be combined with -ShadowReceiver.'
 }
