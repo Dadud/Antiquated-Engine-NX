@@ -1372,37 +1372,12 @@ namespace
 		if (g_hWindow != NULL) SetWindowTextA(g_hWindow, status);
 	}
 
-	void BuildCamera(float aspect)
+	void BuildCamera()
 	{
-		const float eye[3] = { 5.0f, -2.0f, 1.5f };
-		const float target[3] = { 0.0f, 0.0f, 1.0f };
-		const float up[3] = { 0.0f, 0.0f, 1.0f };
-		float z[3] = { target[0] - eye[0], target[1] - eye[1], target[2] - eye[2] };
-		float length = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
-		for (int i = 0; i < 3; ++i) z[i] /= length;
-		float x[3] = { up[1] * z[2] - up[2] * z[1], up[2] * z[0] - up[0] * z[2], up[0] * z[1] - up[1] * z[0] };
-		length = sqrtf(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
-		for (int i = 0; i < 3; ++i) x[i] /= length;
-		const float y[3] = { z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0] };
-		g_xRenderCameraPosition.x = eye[0];
-		g_xRenderCameraPosition.y = eye[1];
-		g_xRenderCameraPosition.z = eye[2];
-		IdentityMatrix(&g_xView);
-		g_xView._11 = x[0]; g_xView._12 = y[0]; g_xView._13 = z[0];
-		g_xView._21 = x[1]; g_xView._22 = y[1]; g_xView._23 = z[1];
-		g_xView._31 = x[2]; g_xView._32 = y[2]; g_xView._33 = z[2];
-		g_xView._41 = -(x[0] * eye[0] + x[1] * eye[1] + x[2] * eye[2]);
-		g_xView._42 = -(y[0] * eye[0] + y[1] * eye[1] + y[2] * eye[2]);
-		g_xView._43 = -(z[0] * eye[0] + z[1] * eye[1] + z[2] * eye[2]);
-		IdentityMatrix(&g_xProjection);
-		const float yScale = 1.0f / tanf(0.3926990817f);
-		const float nearPlane = 0.01f;
-		const float farPlane = 10000.0f;
-		g_xProjection._11 = yScale / aspect;
-		g_xProjection._22 = yScale;
-		g_xProjection._33 = farPlane / (farPlane - nearPlane);
-		g_xProjection._34 = 1.0f;
-		g_xProjection._43 = -nearPlane * farPlane / (farPlane - nearPlane);
+		EngineGetViewMatrix(&g_xView);
+		EngineGetProjectionMatrix(&g_xProjection);
+		VECT* cameraPosition = EngineCameraGetPos();
+		if (cameraPosition != NULL) g_xRenderCameraPosition = *cameraPosition;
 	}
 }
 
@@ -1804,7 +1779,7 @@ bool RendererIntegrationDraw()
 	}
 	RECT clientRect = {};
 	if (g_hWindow == NULL || !GetClientRect(g_hWindow, &clientRect) || clientRect.right <= 0 || clientRect.bottom <= 0) return false;
-	BuildCamera(static_cast<float>(clientRect.right) / static_cast<float>(clientRect.bottom));
+	BuildCamera();
 	if (!CaptureInterfaceFrame())
 	{
 		if (!g_bInterfaceSinkFrameLogged) LogIntegration("Interface renderer command capture failed");
