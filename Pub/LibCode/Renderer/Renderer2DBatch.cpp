@@ -8,12 +8,6 @@ Renderer2DBatch::Renderer2DBatch()
 	, m_vertexBuffer()
 	, m_indexBuffer()
 	, m_whiteTexture()
-	, m_opaquePipeline()
-	, m_alphaPipeline()
-	, m_additivePipeline()
-	, m_opaqueLinePipeline()
-	, m_alphaLinePipeline()
-	, m_additiveLinePipeline()
 	, m_width(0)
 	, m_height(0)
 	, m_maxPrimitiveCount(0)
@@ -74,22 +68,24 @@ bool Renderer2DBatch::Initialise(IRendererBackend* renderer, const void* vertexS
 	textureInfo.ulHeight = 1;
 	textureInfo.ullInitialDataSizeBytes = sizeof(whitePixel);
 	textureInfo.pInitialData = whitePixel;
-	if (!m_renderer->CreateTexture(textureInfo, &m_whiteTexture) ||
-		!CreatePipeline(vertexShader, vertexShaderSizeBytes, pixelShader, pixelShaderSizeBytes,
-			RENDERER_BLEND_OPAQUE, RENDERER_TOPOLOGY_TRIANGLE_LIST, &m_opaquePipeline) ||
-		!CreatePipeline(vertexShader, vertexShaderSizeBytes, pixelShader, pixelShaderSizeBytes,
-			RENDERER_BLEND_ALPHA, RENDERER_TOPOLOGY_TRIANGLE_LIST, &m_alphaPipeline) ||
-		!CreatePipeline(vertexShader, vertexShaderSizeBytes, pixelShader, pixelShaderSizeBytes,
-			RENDERER_BLEND_ADDITIVE, RENDERER_TOPOLOGY_TRIANGLE_LIST, &m_additivePipeline) ||
-		!CreatePipeline(vertexShader, vertexShaderSizeBytes, pixelShader, pixelShaderSizeBytes,
-			RENDERER_BLEND_OPAQUE, RENDERER_TOPOLOGY_LINE_LIST, &m_opaqueLinePipeline) ||
-		!CreatePipeline(vertexShader, vertexShaderSizeBytes, pixelShader, pixelShaderSizeBytes,
-			RENDERER_BLEND_ALPHA, RENDERER_TOPOLOGY_LINE_LIST, &m_alphaLinePipeline) ||
-		!CreatePipeline(vertexShader, vertexShaderSizeBytes, pixelShader, pixelShaderSizeBytes,
-			RENDERER_BLEND_ADDITIVE, RENDERER_TOPOLOGY_LINE_LIST, &m_additiveLinePipeline))
+	if (!m_renderer->CreateTexture(textureInfo, &m_whiteTexture))
 	{
 		Shutdown();
 		return false;
+	}
+	for (uint32_t blend = 0; blend <= RENDERER_BLEND_SUBTRACTIVE_COLOR; ++blend)
+	{
+		for (uint32_t topology = 0; topology < 2; ++topology)
+		{
+			const RendererPrimitiveTopology primitiveTopology = topology == 0 ?
+				RENDERER_TOPOLOGY_TRIANGLE_LIST : RENDERER_TOPOLOGY_LINE_LIST;
+			if (!CreatePipeline(vertexShader, vertexShaderSizeBytes, pixelShader, pixelShaderSizeBytes,
+				static_cast<RendererBlendMode>(blend), primitiveTopology, &m_pipelines[blend][topology]))
+			{
+				Shutdown();
+				return false;
+			}
+		}
 	}
 	return true;
 }
@@ -99,12 +95,15 @@ void Renderer2DBatch::Shutdown()
 	m_batchOpen = false;
 	if (m_renderer != NULL)
 	{
-		m_renderer->DestroyGraphicsPipeline(m_additivePipeline);
-		m_renderer->DestroyGraphicsPipeline(m_alphaPipeline);
-		m_renderer->DestroyGraphicsPipeline(m_opaquePipeline);
-		m_renderer->DestroyGraphicsPipeline(m_additiveLinePipeline);
-		m_renderer->DestroyGraphicsPipeline(m_alphaLinePipeline);
-		m_renderer->DestroyGraphicsPipeline(m_opaqueLinePipeline);
+		for (uint32_t blend = 0; blend <= RENDERER_BLEND_SUBTRACTIVE_COLOR; ++blend)
+		{
+			for (uint32_t topology = 0; topology < 2; ++topology)
+			{
+				if (m_pipelines[blend][topology].eBackend != RENDERER_BACKEND_NONE)
+					m_renderer->DestroyGraphicsPipeline(m_pipelines[blend][topology]);
+				m_pipelines[blend][topology] = {};
+			}
+		}
 		m_renderer->DestroyTexture(m_whiteTexture);
 		m_renderer->DestroyBuffer(m_indexBuffer);
 		m_renderer->DestroyBuffer(m_vertexBuffer);
@@ -228,7 +227,7 @@ bool Renderer2DBatch::AddText(float x, float baselineY, const char* text, const 
 {
 	if (!m_batchOpen || text == NULL || glyphs == NULL || !std::isfinite(x) || !std::isfinite(baselineY) ||
 		!std::isfinite(lineHeight) || lineHeight <= 0.0f || !std::isfinite(scale) || scale <= 0.0f ||
-		static_cast<uint32_t>(blendMode) > RENDERER_BLEND_ADDITIVE || atlas.eBackend != m_renderer->GetBackendType()) return false;
+		static_cast<uint32_t>(blendMode) > RENDERER_BLEND_SUBTRACTIVE_COLOR || atlas.eBackend != m_renderer->GetBackendType()) return false;
 	const float lineAdvance = lineHeight * scale;
 	float penX = x;
 	float penY = baselineY;
@@ -274,7 +273,7 @@ bool Renderer2DBatch::AppendPrimitive(const Vertex* vertices, uint32_t vertexCou
 {
 	if (!m_batchOpen || m_drawItems.size() >= m_maxPrimitiveCount || m_vertices.size() >
 		static_cast<size_t>(m_maxPrimitiveCount) * 4 - vertexCount ||
-		static_cast<uint32_t>(blendMode) > RENDERER_BLEND_ADDITIVE ||
+		static_cast<uint32_t>(blendMode) > RENDERER_BLEND_SUBTRACTIVE_COLOR ||
 		static_cast<uint32_t>(filter) > RENDERER_TEXTURE_FILTER_LINEAR ||
 		static_cast<uint32_t>(addressMode) > RENDERER_TEXTURE_ADDRESS_CLAMP ||
 		(texture.eBackend != RENDERER_BACKEND_NONE && texture.eBackend != m_renderer->GetBackendType())) return false;
@@ -363,13 +362,7 @@ bool Renderer2DBatch::CreatePipeline(const void* vertexShader, uint64_t vertexSh
 
 RendererPipelineHandle Renderer2DBatch::GetPipeline(RendererBlendMode blendMode, RendererPrimitiveTopology topology) const
 {
-	if (topology == RENDERER_TOPOLOGY_LINE_LIST)
-	{
-		if (blendMode == RENDERER_BLEND_ALPHA) return m_alphaLinePipeline;
-		if (blendMode == RENDERER_BLEND_ADDITIVE) return m_additiveLinePipeline;
-		return m_opaqueLinePipeline;
-	}
-	if (blendMode == RENDERER_BLEND_ALPHA) return m_alphaPipeline;
-	if (blendMode == RENDERER_BLEND_ADDITIVE) return m_additivePipeline;
-	return m_opaquePipeline;
+	if (static_cast<uint32_t>(blendMode) > RENDERER_BLEND_SUBTRACTIVE_COLOR) return {};
+	const uint32_t topologyIndex = topology == RENDERER_TOPOLOGY_LINE_LIST ? 1 : 0;
+	return m_pipelines[static_cast<uint32_t>(blendMode)][topologyIndex];
 }

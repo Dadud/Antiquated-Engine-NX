@@ -88,12 +88,7 @@ private:
 	RendererBufferHandle m_vertexBuffer;
 	RendererBufferHandle m_indexBuffer;
 	RendererTextureHandle m_whiteTexture;
-	RendererPipelineHandle m_opaquePipeline;
-	RendererPipelineHandle m_alphaPipeline;
-	RendererPipelineHandle m_additivePipeline;
-	RendererPipelineHandle m_opaqueLinePipeline;
-	RendererPipelineHandle m_alphaLinePipeline;
-	RendererPipelineHandle m_additiveLinePipeline;
+	RendererPipelineHandle m_pipelines[7][2] = {};
 	std::vector<Vertex> m_vertices;
 	std::vector<DrawItem> m_drawItems;
 	RendererScissorRect m_scissor;

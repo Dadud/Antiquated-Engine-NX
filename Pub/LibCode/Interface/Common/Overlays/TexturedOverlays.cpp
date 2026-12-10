@@ -110,6 +110,41 @@ void TexturedOverlays::FlushTexOverlayBuffer( void )
 int		nDrawHowMany;
 
 	nDrawHowMany = (mnNextTexOverlayVertex / 3);
+	if ( mpInterfaceInstance->HasRendererSubmitCallback() )
+	{
+		if ( nDrawHowMany > 0 )
+		{
+			int nBlendType = INTERFACE_RENDERER_BLEND_ALPHA;
+			switch ( mnCurrentRenderType )
+			{
+			case RENDER_TYPE_ADDITIVE:
+			case RENDER_TYPE_ADDITIVE_NOCLAMP:
+				nBlendType = INTERFACE_RENDERER_BLEND_ADDITIVE;
+				break;
+			case RENDER_TYPE_SUBTRACTIVE:
+				nBlendType = INTERFACE_RENDERER_BLEND_SUBTRACTIVE_COLOR;
+				break;
+			case RENDER_TYPE_ALPHA_SUBTRACTIVE:
+				nBlendType = INTERFACE_RENDERER_BLEND_SUBTRACTIVE_ALPHA;
+				break;
+			case RENDER_TYPE_NEGATIVE:
+				nBlendType = INTERFACE_RENDERER_BLEND_ADDITIVE_COLOR;
+				break;
+			case RENDER_TYPE_COLORBLEND:
+				nBlendType = INTERFACE_RENDERER_BLEND_COLOR;
+				break;
+			}
+			LPGRAPHICSTEXTURE pTexture = maxOverlayData[ mnCurrentTexOverlayRenderTexture ].pTexture;
+			mpInterfaceInstance->SubmitRendererVertices( mnCurrentRendererLayer, INTERFACE_RENDERER_TRIANGLE_LIST,
+				mpRendererVertexData, static_cast<uint32>( mnNextTexOverlayVertex ),
+				pTexture != NULL ? INTERFACE_RENDERER_INTERFACE_TEXTURE : INTERFACE_RENDERER_NO_TEXTURE,
+				mnCurrentTexOverlayRenderTexture, pTexture, nBlendType,
+				mpInterfaceInstance->IsTextureFilteringEnabled(),
+				(mnCurrentRenderType == RENDER_TYPE_NORMAL_NOCLAMP || mnCurrentRenderType == RENDER_TYPE_ADDITIVE_NOCLAMP) );
+		}
+		mnNextTexOverlayVertex = 0;
+		return;
+	}
 
 #ifdef USING_OPENGL
 	InterfaceSetTextureAsCurrent( maxOverlayData[ mnCurrentTexOverlayRenderTexture ].hOverlayTexture );
@@ -237,6 +272,12 @@ FLATVERTEX*		pVertices;
 
 	if ( mnNextTexOverlayVertex >= ( MAX_TEX_OVERLAY_VERTICES - 6 ) )
 	{
+		if ( mpInterfaceInstance->HasRendererSubmitCallback() )
+		{
+			FlushTexOverlayBuffer();
+		}
+		else
+		{
 		mpCurrentTexOverlayVertexBuffer->Unlock();
 		FlushTexOverlayBuffer();
 #ifdef USING_OPENGL
@@ -247,6 +288,7 @@ FLATVERTEX*		pVertices;
 			PANIC_IF(TRUE, "Vertex lock failed in addtexoverlay" );
 		}
 #endif
+		}
 	}
 
 	pVertices = *( ppVertices );
@@ -290,6 +332,12 @@ FLATVERTEX*		pVertices;
 
 	if ( mnNextTexOverlayVertex >= ( MAX_TEX_OVERLAY_VERTICES - 6 ) )
 	{
+		if ( mpInterfaceInstance->HasRendererSubmitCallback() )
+		{
+			FlushTexOverlayBuffer();
+		}
+		else
+		{
 		mpCurrentTexOverlayVertexBuffer->Unlock();
 		FlushTexOverlayBuffer();
 #ifdef USING_OPENGL
@@ -300,6 +348,7 @@ FLATVERTEX*		pVertices;
 			PANIC_IF(TRUE, "Vertex lock failed in addtexoverlay" );
 		}
 #endif
+		}
 	}
 
 	pVertices = *( ppVertices );
@@ -395,6 +444,12 @@ VECT			xVect;
 
 	if ( mnNextTexOverlayVertex >= ( MAX_TEX_OVERLAY_VERTICES - 6 ) )
 	{
+		if ( mpInterfaceInstance->HasRendererSubmitCallback() )
+		{
+			FlushTexOverlayBuffer();
+		}
+		else
+		{
 		mpCurrentTexOverlayVertexBuffer->Unlock();
 		FlushTexOverlayBuffer();
 #ifdef USING_OPENGL
@@ -410,6 +465,7 @@ VECT			xVect;
 			PANIC_IF(TRUE, "Vertex lock failed in addtexoverlay" );
 		}
 #endif
+		}
 	}
 
 	pVertices = *( ppVertices );
@@ -508,6 +564,18 @@ void TexturedOverlays::Render( int nLayer )
 int		nLoop;
 TEXTURED_RECT_DEF*	pxRectDefinition;
 FLATVERTEX*	pVertices;
+BOOL		bSubmitToRenderer = mpInterfaceInstance->HasRendererSubmitCallback();
+
+	mnCurrentRendererLayer = nLayer;
+	if ( bSubmitToRenderer )
+	{
+		maxRendererVertices.resize( MAX_TEX_OVERLAY_VERTICES );
+		mpRendererVertexData = maxRendererVertices.data();
+	}
+	else
+	{
+		mpRendererVertexData = NULL;
+	}
 
 	for ( nLoop = 0; nLoop < MAX_DIFFERENT_TEXTURED_OVERLAYS; nLoop++ )
 	{
@@ -521,9 +589,11 @@ FLATVERTEX*	pVertices;
 				mnCurrentRenderType = maxOverlayData[ nLoop ].nRenderType;
 
 #ifdef USING_OPENGL
-				pVertices = mpCurrentTexOverlayVertexBuffer->Lock();
+				if ( bSubmitToRenderer ) pVertices = mpRendererVertexData;
+				else pVertices = mpCurrentTexOverlayVertexBuffer->Lock();
 #else
-				if( FAILED( mpCurrentTexOverlayVertexBuffer->Lock( 0, 0, (VERTEX_LOCKTYPE)&pVertices, D3DLOCK_DISCARD ) ) )
+				if ( bSubmitToRenderer ) pVertices = mpRendererVertexData;
+				else if( FAILED( mpCurrentTexOverlayVertexBuffer->Lock( 0, 0, (VERTEX_LOCKTYPE)&pVertices, D3DLOCK_DISCARD ) ) )
 				{
 					return;
 				}
@@ -550,7 +620,7 @@ FLATVERTEX*	pVertices;
 #ifdef USING_OPENGL
 				// TODO
 #else
-				mpCurrentTexOverlayVertexBuffer->Unlock();
+				if ( !bSubmitToRenderer ) mpCurrentTexOverlayVertexBuffer->Unlock();
 #endif
 				FlushTexOverlayBuffer();
 		

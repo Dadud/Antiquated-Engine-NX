@@ -6,6 +6,7 @@
 #include "../../DirectX/InterfaceTypesDX.h"
 #include "../../Common/InterfaceModule.h"
 #include "Overlays.h"
+#include <vector>
 
 #define		MAX_TEX_OVERLAY_VERTICES			2048
 
@@ -169,6 +170,9 @@ private:
 	int			mnNumActiveTexOverlays = 0;
 	int			mnCurrentTexOverlayRenderTexture = 0;
 	int		mnCurrentRenderType = 0;
+	int		mnCurrentRendererLayer = 0;
+	FLATVERTEX*	mpRendererVertexData = NULL;
+	std::vector<FLATVERTEX>	maxRendererVertices;
 
 };
 

@@ -6,6 +6,7 @@
 
 #include "../../Pub/LibCode/Renderer/Renderer2DBatch.h"
 #include "../../Pub/LibCode/Interface/Common/InterfaceInstance.h"
+#include "../../Pub/LibCode/Interface/DirectX/InterfaceInternalsDX.h"
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererModel.h"
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererWICImageDecoder.h"
 #include "../../Pub/LibCode/Engine/ModelRendering.h"
@@ -16,6 +17,7 @@
 #include <cstring>
 #include <math.h>
 #include <utility>
+#include <unordered_map>
 #include <vector>
 
 #ifndef BASICENGINE_RENDERER_SHADER_DIR
@@ -49,6 +51,7 @@ namespace
 		RendererTextureHandle hTexture;
 		bool bTextured;
 		bool bLinearFiltering;
+		bool bWrapAddress;
 		std::vector<InterfaceDrawVertex> vertices;
 	};
 	std::vector<InterfaceDrawCommand> g_axInterfaceDrawCommands;
@@ -60,7 +63,18 @@ namespace
 		int nHeight;
 	};
 	InterfaceFontTextureCache g_axInterfaceFontTextures[16] = {};
+	struct InterfaceTextureCacheEntry
+	{
+		RendererTextureHandle hTexture;
+		uint32_t ulLastSeenFrame;
+		uint32_t ulWidth;
+		uint32_t ulHeight;
+	};
+	std::unordered_map<void*, InterfaceTextureCacheEntry> g_axInterfaceTextures;
+	uint32_t g_ulInterfaceCaptureFrame = 0;
+	int g_nInterfaceSmokeTexture = NOTFOUND;
 	uint32_t g_ulCapturedFontVertices = 0;
+	uint32_t g_ulCapturedOverlayVertices = 0;
 	bool g_bInterfaceSinkFrameLogged = false;
 	int g_nTextureArchiveHandle = NOTFOUND;
 	RendererTextureHandle g_hShadowMapTarget = {};
@@ -120,6 +134,96 @@ namespace
 		}
 	}
 
+	void DestroyInterfaceTextures()
+	{
+		if (g_pRenderer != NULL)
+		{
+			for (std::unordered_map<void*, InterfaceTextureCacheEntry>::iterator it = g_axInterfaceTextures.begin();
+				it != g_axInterfaceTextures.end(); ++it)
+			{
+				if (it->second.hTexture.eBackend == g_pRenderer->GetBackendType())
+					g_pRenderer->DestroyTexture(it->second.hTexture);
+			}
+		}
+		g_axInterfaceTextures.clear();
+	}
+
+	bool ResolveInterfaceTexture(void* nativeTexture, RendererTextureHandle* texture)
+	{
+		if (nativeTexture == NULL || texture == NULL || g_pRenderer == NULL || mpLegacyInterfaceD3DDeviceSingleton == NULL)
+			return false;
+		LPGRAPHICSTEXTURE sourceTexture = static_cast<LPGRAPHICSTEXTURE>(nativeTexture);
+		D3DSURFACE_DESC sourceDescription = {};
+		if (FAILED(sourceTexture->GetLevelDesc(0, &sourceDescription)) || sourceDescription.Width == 0 || sourceDescription.Height == 0)
+			return false;
+		IGRAPHICSSURFACE* sourceSurface = NULL;
+		IGRAPHICSSURFACE* readbackSurface = NULL;
+		if (FAILED(sourceTexture->GetSurfaceLevel(0, &sourceSurface))) return false;
+		HRESULT result = mpLegacyInterfaceD3DDeviceSingleton->CreateOffscreenPlainSurface(sourceDescription.Width,
+			sourceDescription.Height, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &readbackSurface, NULL);
+		if (SUCCEEDED(result)) result = D3DXLoadSurfaceFromSurface(readbackSurface, NULL, NULL, sourceSurface, NULL, NULL,
+			D3DX_FILTER_NONE, 0);
+		sourceSurface->Release();
+		if (FAILED(result) || readbackSurface == NULL)
+		{
+			if (readbackSurface != NULL) readbackSurface->Release();
+			return false;
+		}
+		D3DLOCKED_RECT locked = {};
+		result = readbackSurface->LockRect(&locked, NULL, D3DLOCK_READONLY);
+		if (FAILED(result) || locked.pBits == NULL || locked.Pitch < static_cast<int>(sourceDescription.Width * 4))
+		{
+			readbackSurface->Release();
+			return false;
+		}
+		const uint64_t pixelCount = static_cast<uint64_t>(sourceDescription.Width) * sourceDescription.Height;
+		if (pixelCount > static_cast<uint64_t>(static_cast<size_t>(-1)) / 4)
+		{
+			readbackSurface->UnlockRect();
+			readbackSurface->Release();
+			return false;
+		}
+		std::vector<uint8_t> rgba(static_cast<size_t>(pixelCount * 4));
+		for (uint32_t y = 0; y < sourceDescription.Height; ++y)
+		{
+			const uint8_t* bgra = static_cast<const uint8_t*>(locked.pBits) + static_cast<size_t>(locked.Pitch) * y;
+			for (uint32_t x = 0; x < sourceDescription.Width; ++x)
+			{
+				const size_t offset = (static_cast<size_t>(y) * sourceDescription.Width + x) * 4;
+				rgba[offset + 0] = bgra[x * 4 + 2];
+				rgba[offset + 1] = bgra[x * 4 + 1];
+				rgba[offset + 2] = bgra[x * 4 + 0];
+				rgba[offset + 3] = bgra[x * 4 + 3];
+			}
+		}
+		readbackSurface->UnlockRect();
+		readbackSurface->Release();
+
+		InterfaceTextureCacheEntry& cache = g_axInterfaceTextures[nativeTexture];
+		if (cache.hTexture.eBackend == g_pRenderer->GetBackendType() &&
+			(cache.ulWidth != sourceDescription.Width || cache.ulHeight != sourceDescription.Height))
+		{
+			g_pRenderer->DestroyTexture(cache.hTexture);
+			cache = {};
+		}
+		if (cache.hTexture.eBackend == RENDERER_BACKEND_NONE)
+		{
+			RendererTextureCreateInfo createInfo = {};
+			createInfo.ulWidth = sourceDescription.Width;
+			createInfo.ulHeight = sourceDescription.Height;
+			createInfo.ullInitialDataSizeBytes = pixelCount * 4;
+			createInfo.pInitialData = rgba.data();
+			if (!g_pRenderer->CreateTexture(createInfo, &cache.hTexture)) return false;
+			cache.ulWidth = sourceDescription.Width;
+			cache.ulHeight = sourceDescription.Height;
+		}
+		else if (cache.ulLastSeenFrame != g_ulInterfaceCaptureFrame &&
+			!g_pRenderer->UpdateTexture(cache.hTexture, rgba.data(), pixelCount * 4)) return false;
+		cache.ulLastSeenFrame = g_ulInterfaceCaptureFrame;
+		*texture = cache.hTexture;
+		return true;
+	}
+
 	void LogIntegration(const char* message)
 	{
 		char path[MAX_PATH];
@@ -133,7 +237,7 @@ namespace
 
 	BOOL CaptureInterfaceRendererCommand(void* context, int layer, int primitiveType,
 		const void* vertices, uint32 vertexCount, int textureType, int textureHandle, void* nativeTexture,
-		int blendType, BOOL linearFiltering)
+		int blendType, BOOL linearFiltering, BOOL wrapAddress)
 	{
 		if (context == NULL || vertices == NULL || vertexCount == 0 ||
 			(primitiveType != INTERFACE_RENDERER_TRIANGLE_LIST && primitiveType != INTERFACE_RENDERER_LINE_LIST)) return FALSE;
@@ -179,14 +283,20 @@ namespace
 			texture = cache.hTexture;
 			g_ulCapturedFontVertices += vertexCount;
 		}
+		else if (textureType == INTERFACE_RENDERER_INTERFACE_TEXTURE)
+		{
+			if (primitiveType != INTERFACE_RENDERER_TRIANGLE_LIST || !ResolveInterfaceTexture(nativeTexture, &texture)) return FALSE;
+			g_ulCapturedOverlayVertices += vertexCount;
+		}
 		else if (textureType != INTERFACE_RENDERER_NO_TEXTURE) return FALSE;
 		InterfaceDrawCommand command = {};
 		command.nLayer = layer;
 		command.nPrimitiveType = primitiveType;
 		command.nBlendType = blendType;
 		command.hTexture = texture;
-		command.bTextured = textureType == INTERFACE_RENDERER_FONT_TEXTURE;
+		command.bTextured = textureType == INTERFACE_RENDERER_FONT_TEXTURE || textureType == INTERFACE_RENDERER_INTERFACE_TEXTURE;
 		command.bLinearFiltering = linearFiltering != FALSE;
+		command.bWrapAddress = wrapAddress != FALSE;
 		command.vertices.resize(vertexCount);
 		std::memcpy(command.vertices.data(), vertices, static_cast<size_t>(vertexCount) * sizeof(InterfaceDrawVertex));
 		static_cast<std::vector<InterfaceDrawCommand>*>(context)->push_back(std::move(command));
@@ -199,9 +309,36 @@ namespace
 		if (interfaceInstance == NULL) return false;
 		g_axInterfaceDrawCommands.clear();
 		g_ulCapturedFontVertices = 0;
+		g_ulCapturedOverlayVertices = 0;
+		++g_ulInterfaceCaptureFrame;
+		if (g_ulInterfaceCaptureFrame == 0) ++g_ulInterfaceCaptureFrame;
 		interfaceInstance->SetRendererSubmitCallback(CaptureInterfaceRendererCommand, &g_axInterfaceDrawCommands);
 		if (InterfaceNewFrame(0x00000000) < 0) return false;
 		if (!InterfaceFontIsLoaded(0)) return false;
+		if (g_nInterfaceSmokeTexture == NOTFOUND)
+		{
+			g_nInterfaceSmokeTexture = InterfaceCreateBlankTexture(4, 4, 0);
+			if (g_nInterfaceSmokeTexture == NOTFOUND) return false;
+			int pitch = 0;
+			int format = 0;
+			BYTE* pixels = InterfaceLockTexture(g_nInterfaceSmokeTexture, &pitch, &format, 0);
+			if (pixels == NULL) return false;
+			if (pitch < 16 || format != D3DFMT_A8R8G8B8)
+			{
+				InterfaceUnlockTexture(g_nInterfaceSmokeTexture);
+				return false;
+			}
+			for (int y = 0; y < 4; ++y)
+			{
+				uint32_t* row = reinterpret_cast<uint32_t*>(pixels + y * pitch);
+				for (int x = 0; x < 4; ++x) row[x] = ((x + y) & 1) ? 0xFF35A8F4 : 0xFFFFB52E;
+			}
+			InterfaceUnlockTexture(g_nInterfaceSmokeTexture);
+		}
+		const int textureOverlay = InterfaceCreateNewTexturedOverlay(1, g_nInterfaceSmokeTexture);
+		if (textureOverlay == NOTFOUND) return false;
+		InterfaceOverlayRenderType(textureOverlay, RENDER_TYPE_NORMAL_NOCLAMP);
+		InterfaceTexturedRect(textureOverlay, 176, 20, 40, 40, 0xFFFFFFFF, 0.0f, 0.0f, 1.0f, 1.0f);
 		InterfaceBeginRender();
 		InterfaceShadedRect(0, 16, 16, 248, 32, 0xCC101A2B, 0xCC101A2B, 0xCC18263A, 0xCC18263A);
 		InterfaceRect(0, 24, 24, 168, 4, 0xFF34B7F1);
@@ -210,6 +347,16 @@ namespace
 		InterfaceTxt(0, 24, 48, 0xFFFFFFFF, 0, "DX12/Vulkan Interface text");
 		InterfaceDraw();
 		InterfaceEndRender();
+		for (std::unordered_map<void*, InterfaceTextureCacheEntry>::iterator it = g_axInterfaceTextures.begin();
+			it != g_axInterfaceTextures.end(); )
+		{
+			if (it->second.ulLastSeenFrame != g_ulInterfaceCaptureFrame)
+			{
+				if (g_pRenderer != NULL) g_pRenderer->DestroyTexture(it->second.hTexture);
+				it = g_axInterfaceTextures.erase(it);
+			}
+			else ++it;
+		}
 		return !interfaceInstance->DidRendererSubmitFail() && !g_axInterfaceDrawCommands.empty();
 	}
 
@@ -235,12 +382,26 @@ namespace
 					if (!g_xUIDrawBatch.AddTexturedTriangle(a.x, a.y, ConvertInterfaceColor(a.color), a.u, a.v,
 						b.x, b.y, ConvertInterfaceColor(b.color), b.u, b.v,
 						c.x, c.y, ConvertInterfaceColor(c.color), c.u, c.v, command.hTexture,
-						RENDERER_BLEND_ALPHA, filter)) return false;
+						(command.nBlendType == INTERFACE_RENDERER_BLEND_OPAQUE ? RENDERER_BLEND_OPAQUE :
+						 command.nBlendType == INTERFACE_RENDERER_BLEND_ADDITIVE ? RENDERER_BLEND_ADDITIVE :
+						 command.nBlendType == INTERFACE_RENDERER_BLEND_SUBTRACTIVE ? RENDERER_BLEND_SUBTRACTIVE_COLOR :
+						 command.nBlendType == INTERFACE_RENDERER_BLEND_SUBTRACTIVE_ALPHA ? RENDERER_BLEND_SUBTRACTIVE_ALPHA :
+						 command.nBlendType == INTERFACE_RENDERER_BLEND_COLOR ? RENDERER_BLEND_COLOR :
+						 command.nBlendType == INTERFACE_RENDERER_BLEND_ADDITIVE_COLOR ? RENDERER_BLEND_ADDITIVE_COLOR :
+						 command.nBlendType == INTERFACE_RENDERER_BLEND_SUBTRACTIVE_COLOR ? RENDERER_BLEND_SUBTRACTIVE_COLOR :
+						 RENDERER_BLEND_ALPHA), filter,
+						command.bWrapAddress ? RENDERER_TEXTURE_ADDRESS_WRAP : RENDERER_TEXTURE_ADDRESS_CLAMP)) return false;
 				}
 				continue;
 			}
 			const RendererBlendMode blend = command.nBlendType == INTERFACE_RENDERER_BLEND_OPAQUE ? RENDERER_BLEND_OPAQUE :
-				(command.nBlendType == INTERFACE_RENDERER_BLEND_ADDITIVE ? RENDERER_BLEND_ADDITIVE : RENDERER_BLEND_ALPHA);
+				command.nBlendType == INTERFACE_RENDERER_BLEND_ADDITIVE ? RENDERER_BLEND_ADDITIVE :
+				command.nBlendType == INTERFACE_RENDERER_BLEND_SUBTRACTIVE ? RENDERER_BLEND_SUBTRACTIVE_COLOR :
+				command.nBlendType == INTERFACE_RENDERER_BLEND_SUBTRACTIVE_ALPHA ? RENDERER_BLEND_SUBTRACTIVE_ALPHA :
+				command.nBlendType == INTERFACE_RENDERER_BLEND_COLOR ? RENDERER_BLEND_COLOR :
+				command.nBlendType == INTERFACE_RENDERER_BLEND_ADDITIVE_COLOR ? RENDERER_BLEND_ADDITIVE_COLOR :
+				command.nBlendType == INTERFACE_RENDERER_BLEND_SUBTRACTIVE_COLOR ? RENDERER_BLEND_SUBTRACTIVE_COLOR :
+				RENDERER_BLEND_ALPHA;
 			if (command.nPrimitiveType == INTERFACE_RENDERER_LINE_LIST)
 			{
 				for (size_t i = 0; i + 1 < command.vertices.size(); i += 2)
@@ -1072,12 +1233,18 @@ void RendererIntegrationShutdown()
 	g_nTextureArchiveHandle = NOTFOUND;
 	if (g_pRenderer != NULL)
 	{
+		DestroyInterfaceTextures();
 		DestroyInterfaceFontTextures();
 		if (g_hShadowMapTarget.ulGeneration != 0) g_pRenderer->DestroyTexture(g_hShadowMapTarget);
 		std::memset(&g_hShadowMapTarget, 0, sizeof(g_hShadowMapTarget));
 		g_pRenderer->Shutdown();
 		RendererBackendDestroy(g_pRenderer);
 		g_pRenderer = NULL;
+	}
+	if (g_nInterfaceSmokeTexture != NOTFOUND)
+	{
+		InterfaceReleaseTexture(g_nInterfaceSmokeTexture);
+		g_nInterfaceSmokeTexture = NOTFOUND;
 	}
 	g_hWindow = NULL;
 	g_bFrameStatusReported = false;
@@ -1176,6 +1343,7 @@ bool RendererIntegrationDraw()
 			LogIntegration("Renderer 2D overlay pass completed");
 			LogIntegration("Interface command sink pass completed");
 			if (g_ulCapturedFontVertices > 0) LogIntegration("Interface font sink pass completed");
+			if (g_ulCapturedOverlayVertices > 0) LogIntegration("Interface textured overlay sink pass completed");
 			g_bUIFrameLogged = true;
 			g_bInterfaceSinkFrameLogged = true;
 		}

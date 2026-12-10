@@ -46,13 +46,17 @@ enum InterfaceRendererBlendType
 	INTERFACE_RENDERER_BLEND_ADDITIVE = 1,
 	INTERFACE_RENDERER_BLEND_SUBTRACTIVE = 2,
 	INTERFACE_RENDERER_BLEND_OPAQUE = 3,
+	INTERFACE_RENDERER_BLEND_SUBTRACTIVE_ALPHA = 4,
+	INTERFACE_RENDERER_BLEND_COLOR = 5,
+	INTERFACE_RENDERER_BLEND_ADDITIVE_COLOR = 6,
+	INTERFACE_RENDERER_BLEND_SUBTRACTIVE_COLOR = 7,
 };
 
 // The vertex pointer and texture payload are valid only for the duration of this callback.
 // A consumer that queues commands must copy the vertices and any texture data it needs.
 typedef BOOL(*fnInterfaceRendererSubmit)( void* pContext, int nLayer, int nPrimitiveType,
 	const void* pVertices, uint32 ulVertexCount, int nTextureType, int nTextureHandle,
-	void* pNativeTexture, int nBlendType, BOOL bLinearFiltering );
+	void* pNativeTexture, int nBlendType, BOOL bLinearFiltering, BOOL bWrapAddress );
 
 
 class InterfaceInstance
@@ -160,13 +164,14 @@ public:
 		mbRendererSubmitFailed = FALSE;
 	}
 	BOOL		HasRendererSubmitCallback() const { return( mfnRendererSubmit != NULL ); }
+	BOOL		IsTextureFilteringEnabled() const { return( mboTextureFilteringCurrentState ); }
 	BOOL		SubmitRendererVertices( int nLayer, int nPrimitiveType, const void* pVertices,
 		uint32 ulVertexCount, int nTextureType, int nTextureHandle, void* pNativeTexture,
-		int nBlendType, BOOL bLinearFiltering )
+		int nBlendType, BOOL bLinearFiltering, BOOL bWrapAddress = FALSE )
 	{
 		if ( mfnRendererSubmit == NULL ) return( FALSE );
 		if ( mfnRendererSubmit( mpRendererSubmitContext, nLayer, nPrimitiveType, pVertices, ulVertexCount,
-			nTextureType, nTextureHandle, pNativeTexture, nBlendType, bLinearFiltering ) == FALSE )
+			nTextureType, nTextureHandle, pNativeTexture, nBlendType, bLinearFiltering, bWrapAddress ) == FALSE )
 		{
 			mbRendererSubmitFailed = TRUE;
 			return( FALSE );
