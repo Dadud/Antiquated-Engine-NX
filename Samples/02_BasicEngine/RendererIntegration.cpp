@@ -47,6 +47,8 @@ namespace
 	bool g_bArchiveMaterialFixtureActive = false;
 	bool g_bArchiveMaterialFrameLogged = false;
 	char g_szArchiveTextureFixture[MAX_PATH] = { 0 };
+	bool g_bExternalMaterialFixtureActive = false;
+	bool g_bExternalMaterialFrameLogged = false;
 	Renderer2DBatch g_xUIDrawBatch;
 	bool g_bUIDrawBatchInitialized = false;
 	struct InterfaceDrawVertex
@@ -698,6 +700,38 @@ namespace
 				char message[MAX_PATH + 128];
 				_snprintf_s(message, sizeof(message), _TRUNCATE,
 					"Archive texture bound to model material channel %d (renderer texture %u)", channel, rendererTexture.ulIndex);
+				LogIntegration(message);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool BindExternalFilesystemTextureToModelMaterial(int modelHandle, const char* filename)
+	{
+		if (modelHandle < 0 || modelHandle >= MAX_MODELS_LOADED || filename == NULL || filename[0] == 0 ||
+			GetFileAttributesA(filename) == INVALID_FILE_ATTRIBUTES) return false;
+		MODEL_RENDER_DATA* model = &maxModelRenderData[modelHandle];
+		for (ModelMaterialData* material = model->pMaterialData; material != NULL; material = material->GetNext())
+		{
+			for (int channel = 0; channel < MAX_NUM_TEX_CHANNELS; ++channel)
+			{
+				int sourceSize = 0;
+				byte* sourceData = material->GetSourceData(channel, &sourceSize);
+				const char* currentFilename = material->GetFilename(channel);
+				if (material->GetTexture(channel) != NOTFOUND || (sourceData != NULL && sourceSize > 0) ||
+					(currentFilename != NULL && currentFilename[0] != 0)) continue;
+				material->SetFilename(channel, filename);
+				RendererTextureHandle rendererTexture = {};
+				EngineRendererTextureResolver* resolver = g_xAssetBridge.GetTextureResolver();
+				if (resolver == NULL || !resolver->ResolveMaterialTexture(material, channel, false, &rendererTexture)) return false;
+				char message[MAX_PATH + 128];
+				_snprintf_s(message, sizeof(message), _TRUNCATE,
+					"External texture decoded and uploaded: %s", filename);
+				LogIntegration(message);
+				_snprintf_s(message, sizeof(message), _TRUNCATE,
+					"External filesystem texture bound to model material channel %d (renderer texture %u)",
+					channel, rendererTexture.ulIndex);
 				LogIntegration(message);
 				return true;
 			}
@@ -1483,6 +1517,8 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_bParityShadowReceiverFrameLogged = false;
 	g_bArchiveMaterialFixtureActive = false;
 	g_bArchiveMaterialFrameLogged = false;
+	g_bExternalMaterialFixtureActive = false;
+	g_bExternalMaterialFrameLogged = false;
 	g_bCrossModelTransparencyFrameLogged = false;
 	g_szArchiveTextureFixture[0] = 0;
 	SetModelDirectory(modelPath);
@@ -1617,6 +1653,20 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 			return false;
 		}
 		g_bArchiveMaterialFixtureActive = true;
+	}
+	char externalTexturePath[MAX_PATH];
+	const DWORD externalTexturePathLength = GetEnvironmentVariableA(
+		"BASICENGINE_RENDERER_TEST_EXTERNAL_TEXTURE_FILE", externalTexturePath, MAX_PATH);
+	if (externalTexturePathLength > 0)
+	{
+		if (externalTexturePathLength >= MAX_PATH ||
+			!BindExternalFilesystemTextureToModelMaterial(modelHandle, externalTexturePath))
+		{
+			LogIntegration("External filesystem material binding failed");
+			RendererIntegrationShutdown();
+			return false;
+		}
+		g_bExternalMaterialFixtureActive = true;
 	}
 	MODEL_STATS* modelStats = ModelGetStats(modelHandle);
 	if (modelStats == NULL)
@@ -2052,6 +2102,11 @@ bool RendererIntegrationDraw()
 		{
 			LogIntegration("Archive-backed material channel submitted in model draw");
 			g_bArchiveMaterialFrameLogged = true;
+		}
+		if (drew && g_bExternalMaterialFixtureActive && !g_bExternalMaterialFrameLogged)
+		{
+			LogIntegration("External filesystem material channel submitted in model draw");
+			g_bExternalMaterialFrameLogged = true;
 		}
 		if (drew && g_bSecondModelInstanceActive)
 		{

@@ -8,6 +8,7 @@ param(
 	[switch]$ExerciseWheelMotion,
 	[switch]$ExerciseMultipleModels,
 	[switch]$ExerciseArchiveTexture,
+	[switch]$ExerciseExternalTexture,
 	[switch]$ExerciseCrossModelTransparency,
 	[switch]$ExerciseLOD,
 	[switch]$ExerciseShadowReceiver,
@@ -22,6 +23,7 @@ if ($ExerciseAllFixtures) {
 	$ExerciseWheelMotion = $true
 	$ExerciseMultipleModels = $true
 	$ExerciseArchiveTexture = $true
+	$ExerciseExternalTexture = $true
 	$ExerciseCrossModelTransparency = $true
 }
 if ($ExerciseKeyframeAnimation -and $ExerciseSkinnedAnimation) {
@@ -35,6 +37,14 @@ $shaderDirectory = Join-Path $TestDirectory 'Shaders'
 $builtShaderDirectory = Join-Path $PSScriptRoot '..\..\build-engine-renderer-both-win32-root\Pub\LibCode\Renderer\renderer_sample_shaders'
 $archivePath = Join-Path $TestDirectory '..\Clients\Data\ContentArchive.tua'
 $resolvedArchive = (Resolve-Path -LiteralPath $archivePath).Path
+$externalTexturePath = ''
+if ($ExerciseExternalTexture) {
+	$clientDataDirectory = (Resolve-Path -LiteralPath (Join-Path $TestDirectory '..\Clients\Data')).Path
+	$externalTexture = Get-ChildItem -LiteralPath $clientDataDirectory -Recurse -File |
+		Where-Object { $_.Extension -match '^\.(bmp|jpe?g|png|tiff?)$' } | Sort-Object FullName | Select-Object -First 1
+	if ($externalTexture -eq $null) { throw "No filesystem image was found under $clientDataDirectory." }
+	$externalTexturePath = $externalTexture.FullName
+}
 $originalEnvironment = @{}
 
 for ($copyAttempt = 0; $copyAttempt -lt 20; ++$copyAttempt) {
@@ -65,6 +75,7 @@ if ($ExerciseCrossModelTransparency) {
 	$environmentValues.BASICENGINE_RENDERER_TEST_MULTI_INSTANCE = '2'
 }
 if ($ExerciseArchiveTexture) { $environmentValues.BASICENGINE_RENDERER_TEST_ARCHIVE_TEXTURE = '1' }
+if ($ExerciseExternalTexture) { $environmentValues.BASICENGINE_RENDERER_TEST_EXTERNAL_TEXTURE_FILE = $externalTexturePath }
 if ($ExerciseLOD) { $environmentValues.BASICENGINE_RENDERER_TEST_LOD = '1' }
 if ($ExerciseKeyframeAnimation) { $environmentValues.BASICENGINE_RENDERER_TEST_KEYFRAME = '1' }
 if ($ExerciseSkinnedAnimation) { $environmentValues.BASICENGINE_RENDERER_TEST_SKINNED = '1' }
@@ -160,6 +171,11 @@ try {
 				$requiredEvidence += @('Read texture from archive:', 'Archive texture decoded and uploaded:',
 					'Archive texture bound to model material channel', 'Archive-backed material channel submitted in model draw')
 			}
+			if ($ExerciseExternalTexture) {
+				$requiredEvidence += @('External texture decoded and uploaded:',
+					'External filesystem texture bound to model material channel',
+					'External filesystem material channel submitted in model draw')
+			}
 			$geometryPattern = "\[EngineModel\] loaded file=$([regex]::Escape($ModelPath)) vertices=(\d+) indices=(\d+) materials=(\d+) submodels=(\d+)"
 			$evidenceDeadline = [DateTime]::UtcNow.AddSeconds([Math]::Min(2, $TimeoutSeconds))
 			$geometryValid = $false
@@ -193,6 +209,7 @@ try {
 				if ($ExerciseMultipleModels) { $attachmentMode += ', translated second model instance' }
 				if ($ExerciseCrossModelTransparency) { $attachmentMode += ', cross-model transparency ordering' }
 				if ($ExerciseArchiveTexture) { $attachmentMode += ', archive texture decode/upload' }
+				if ($ExerciseExternalTexture) { $attachmentMode += ', external filesystem texture decode/upload' }
 				if ($ExerciseLOD) { $attachmentMode += ', near/medium/far and forced LOD selection' }
 				if ($ExerciseShadowReceiver) { $attachmentMode += ', visible shadow receiver setup/draw' }
 				if ($ExerciseKeyframeAnimation) { $attachmentMode += ', Engine keyframe animation' }
@@ -201,6 +218,7 @@ try {
 			}
 			else {
 				$assetMode = if ($ExerciseKeyframeAnimation) { ', Engine keyframe animation' } elseif ($ExerciseSkinnedAnimation) { ', Engine skeletal skin animation' } else { '' }
+				if ($ExerciseExternalTexture) { $assetMode += ', external filesystem texture decode/upload' }
 				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load for '$ModelPath'$assetMode, archive mount, draw and present. Log: $logPath"
 			}
 		}

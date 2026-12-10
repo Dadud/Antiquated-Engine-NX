@@ -175,6 +175,21 @@ static int InspectATMModel(const char* pPath)
 		modelData.xStats.nNumVertices, modelData.xStats.nNumIndices / 3, modelData.xStats.nNumMaterials, transparentMaterials);
 	for (size_t i = 0; i < blendTypes.size(); ++i) std::printf("%s%u", i == 0 ? "" : ",", blendTypes[i]);
 	std::printf(" decodedEmbeddedMaps=%u\n", decodedMaps);
+	uint32_t materialIndex = 0;
+	for (ModelMaterialData* material = modelData.pMaterialData; material != NULL; material = material->GetNext(), ++materialIndex)
+	{
+		for (int channel = 0; channel < MAX_NUM_TEX_CHANNELS; ++channel)
+		{
+			int encodedSize = 0;
+			material->GetSourceData(channel, &encodedSize);
+			const char* filename = material->GetFilename(channel);
+			const bool hasFilename = filename != NULL && filename[0] != 0;
+			if (encodedSize <= 0 && !hasFilename) continue;
+			std::printf("  material=%u channel=%d source=%s bytes=%d file=\"%s\"\n",
+				materialIndex, channel, encodedSize > 0 ? "embedded" : "external", encodedSize,
+				hasFilename ? filename : "");
+		}
+	}
 	mesh.Release();
 	return 0;
 }
