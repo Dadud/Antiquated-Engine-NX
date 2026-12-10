@@ -227,7 +227,7 @@ The root CMake project builds the experimental `AntiquatedRendererBackend` libra
 material-indexed subsets. `EngineRendererModel` adds opt-in static/keyframe model submission through a caller-owned
 material provider. Both build with the Engine Debug DX9 project for Win32 and x64. The opt-in basic provider supports
 Vulkan/DX12 material pipelines, textures, and depth-map receiver shading, and the standalone sample exercises a
-fixture caster/receiver scene. Its `blend-sort-smoke` fixture draws one opaque subset and two overlapping transparent subsets at different view depths. For static models, the basic provider sorts blended material subsets behind opaque subsets and back-to-front by their view-space bounds centers; animated models and custom providers retain source order. This does not sort triangles within a material or transparent models across the scene. The opt-in BasicEngine integration routes `ModelLoad` through `EngineRendererLoadedModel` on DX12 and Vulkan, draws four A tractor wheel instances, and completes root/wheel shadow passes on both. `EngineRendererLoadedModel` registers attached LOD, wheel, and turret render children with the texture bridge and scene adapter. `EngineRendererLegacyModelQueue` provides a reusable opt-in `ModelRender` queue that supports a documented subset of render flags and can capture recursively submitted attachments with an any-count pass. `EngineRendererEngineSceneState` captures the active Engine camera and primary directional light for renderer draw contexts; applications still own frame lifecycle, root and attachment transforms, unsupported flags, and broad visual parity. The queue does not replace `ModelRenderingDX`. BasicEngine also captures and submits Interface 2D commands, while application callbacks that issue direct DX9 drawing remain device-bound. See the renderer plan for the Win32 integration sequence.
+fixture caster/receiver scene. Its `blend-sort-smoke` fixture draws one opaque subset and two overlapping transparent subsets at different view depths. For static models, the basic provider sorts blended material subsets behind opaque subsets and back-to-front by their view-space bounds centers; animated models and custom providers retain source order. This does not sort triangles within a material or transparent models across the scene. The opt-in BasicEngine integration routes `ModelLoad` through `EngineRendererLoadedModel` on DX12 and Vulkan, draws four A tractor wheel instances, and completes root/wheel shadow passes on both. `EngineRendererLoadedModel` registers attached LOD, wheel, and turret render children with the texture bridge and scene adapter. `EngineRendererLegacyModelQueue` provides a reusable opt-in `ModelRender` queue that supports a documented subset of render flags and can capture recursively submitted attachments with an any-count pass; `SHADOW_PASS` is accepted and tested on both APIs. The legacy Engine applies its game-provided projected-shadow transform before submitting attached children, so the queue receives the final world matrix; visual parity for that game-specific callback remains open. `EngineRendererEngineSceneState` captures the active Engine camera and primary directional light for renderer draw contexts; applications still own frame lifecycle, root and attachment transforms, unsupported flags, and broad visual parity. The queue does not replace `ModelRenderingDX`. BasicEngine also captures and submits Interface 2D commands, while application callbacks that issue direct DX9 drawing remain device-bound. See the renderer plan for the Win32 integration sequence.
 
 `Engine/Renderer/EngineModelBasic.hlsl` defines a first static-mesh shader variant and compiles for DXIL and SPIR-V
 through the renderer CMake target. `EngineRendererBuildBasicMaterialConstants` packs explicit caller-supplied
@@ -265,8 +265,10 @@ keyframes, skinning, external/archive texture resolution, and legacy scene order
 decoder, using retained encoded channel bytes when available or delegating file-backed names to the application's
 path/archive loader. The ATM loader preserves external texture filenames for this provider without invoking the legacy
 DX9 texture loader. BasicEngine resolves filesystem paths and optionally a mounted TUA archive through
-`BASICENGINE_RENDERER_ARCHIVE`; the copied A tractor test confirms archive mounting, but that ATM has no external maps, so
-archive image decoding remains unverified. Models must be unregistered before their render data is released. ATM
+`BASICENGINE_RENDERER_ARCHIVE`; the copied A tractor archive fixture enumerates a TUA image, forces archive-only reads,
+and verifies WIC decode, renderer upload, material binding, and draw submission on DX12 and Vulkan. This exercises the
+archive path with an assigned diffuse channel because the tractor ATM has no external maps. Models must be unregistered
+before their render data is released. ATM
 diffuse/normal/specular and relief bytes are retained only when `ModelFiles.cpp` is compiled with
 `ENGINE_RENDERER_RETAIN_CPU_ASSETS` (the legacy DX9 configurations leave it off). This keeps the decoder and archive
 policy outside the renderer. `EngineRendererWICImageDecoder`, built by the Engine Visual Studio target, converts Windows
@@ -277,8 +279,8 @@ preserves caller model order; the basic provider sorts blended subsets within st
 WIC and COM libraries without an extra image runtime dependency. DX12 and Vulkan sample runs on the NVIDIA RTX 3060
 exercise embedded ATM image decode and static ATM geometry load. BasicEngine loads `atTractor.atm` through `ModelLoad`
 (handle 0, 499 vertices, 936 indices, 3 materials, 2 submodels), registers four wheels, mounts the copied install's TUA
-archive, and completes draw/present plus shadow passes on DX12 and Vulkan. That ATM contains no external image maps, so
-the archive callback's image-read/decode/upload path remains unverified. A full app can enable
+archive, and completes draw/present plus shadow passes on DX12 and Vulkan. The integration fixture separately exercises
+archive image read/decode/upload and material binding with a TUA image assigned to a vehicle material. A full app can enable
 `ENGINE_RENDERER_USE_ENGINE_FILE_IO` so model paths use `SysFileAllocateAndLoad`; that function currently reads local paths
 through `SysFileOpen`/`fopen` and does not resolve archive entries. Archive assets use the separate explicit-handle
 `Archive` API, so each application still needs to supply its archive resolver.

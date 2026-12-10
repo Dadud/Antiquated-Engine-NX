@@ -61,6 +61,8 @@ namespace
 	bool g_bLegacyWheelsOnlyFixtureLogged = false;
 	bool g_bLegacyForceShadowcastFixtureActive = false;
 	bool g_bLegacyForceShadowcastFixtureLogged = false;
+	bool g_bLegacyShadowPassFlagFixtureActive = false;
+	bool g_bLegacyShadowPassFlagFixtureLogged = false;
 	char g_szGPUCapturePath[MAX_PATH] = { 0 };
 	bool g_bLegacyShadowQueueLogged = false;
 	bool g_bLegacyMainQueueLogged = false;
@@ -816,8 +818,10 @@ namespace
 				(g_bLegacyModelAttachmentQueueFixtureActive ? RENDER_FLAGS_NO_EFFECTS : RENDER_FLAGS_NO_SUBMODELS);
 			const uint32_t selectedRenderFlags = g_bLegacyMaterialOnlyFixtureActive ?
 				(renderFlags | RENDER_FLAGS_MATERIAL1_ONLY) : renderFlags;
-			const uint32_t finalRenderFlags = g_bLegacyForceShadowcastFixtureActive ?
+			const uint32_t shadowcastRenderFlags = g_bLegacyForceShadowcastFixtureActive ?
 				(selectedRenderFlags | RENDER_FLAGS_FORCE_SHADOWCAST) : selectedRenderFlags;
+			const uint32_t finalRenderFlags = g_bLegacyShadowPassFlagFixtureActive ?
+				(shadowcastRenderFlags | RENDER_FLAGS_SHADOW_PASS) : shadowcastRenderFlags;
 			ModelRender(draws[i].nModelHandle, NULL, NULL, finalRenderFlags);
 			if (g_xLegacyModelQueue.HasFailed()) break;
 		}
@@ -856,6 +860,11 @@ namespace
 		{
 			LogIntegration("Legacy FORCE_SHADOWCAST flag preserved in renderer submission");
 			g_bLegacyForceShadowcastFixtureLogged = true;
+		}
+		if (g_bLegacyShadowPassFlagFixtureActive && !shadowPass && !g_bLegacyShadowPassFlagFixtureLogged)
+		{
+			LogIntegration("Legacy SHADOW_PASS flag accepted by renderer queue");
+			g_bLegacyShadowPassFlagFixtureLogged = true;
 		}
 		if (shadowPass && !g_bLegacyShadowQueueLogged)
 		{
@@ -1617,6 +1626,8 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_bLegacyWheelsOnlyFixtureLogged = false;
 	g_bLegacyForceShadowcastFixtureActive = false;
 	g_bLegacyForceShadowcastFixtureLogged = false;
+	g_bLegacyShadowPassFlagFixtureActive = false;
+	g_bLegacyShadowPassFlagFixtureLogged = false;
 	g_bLegacyShadowQueueLogged = false;
 	g_bLegacyMainQueueLogged = false;
 	g_xLegacyModelQueue.CancelPass();
@@ -1652,6 +1663,12 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		sizeof(legacyForceShadowcastFixture)) > 0 && legacyForceShadowcastFixture[0] == '1';
 	g_bLegacyForceShadowcastFixtureLogged = false;
 	if (g_bLegacyForceShadowcastFixtureActive) g_bLegacyModelRenderFixtureActive = true;
+	char legacyShadowPassFlagFixture[2];
+	g_bLegacyShadowPassFlagFixtureActive = GetEnvironmentVariableA(
+		"BASICENGINE_RENDERER_TEST_LEGACY_SHADOW_PASS", legacyShadowPassFlagFixture,
+		sizeof(legacyShadowPassFlagFixture)) > 0 && legacyShadowPassFlagFixture[0] == '1';
+	g_bLegacyShadowPassFlagFixtureLogged = false;
+	if (g_bLegacyShadowPassFlagFixtureActive) g_bLegacyModelRenderFixtureActive = true;
 	const DWORD capturePathLength = GetEnvironmentVariableA("BASICENGINE_RENDERER_GPU_CAPTURE_PATH",
 		g_szGPUCapturePath, MAX_PATH);
 	if (capturePathLength >= MAX_PATH) g_szGPUCapturePath[0] = 0;

@@ -17,6 +17,7 @@ param(
 	[switch]$ExerciseLegacyMaterialOnly,
 	[switch]$ExerciseLegacyWheelsOnly,
 	[switch]$ExerciseLegacyForceShadowcast,
+	[switch]$ExerciseLegacyShadowPass,
 	[switch]$ExerciseKeyframeAnimation,
 	[switch]$ExerciseSkinnedAnimation,
 	[switch]$ExerciseAllFixtures
@@ -47,6 +48,10 @@ if ($ExerciseLegacyWheelsOnly -and ($ExerciseAllFixtures -or $ExerciseLegacyMode
 if ($ExerciseLegacyForceShadowcast -and ($ExerciseAllFixtures -or $ExerciseLegacyModelAttachments -or
 	$ExerciseLegacyMaterialOnly -or $ExerciseLegacyWheelsOnly)) {
 	throw 'Run -ExerciseLegacyForceShadowcast by itself so its flag reaches the queued base mesh.'
+}
+if ($ExerciseLegacyShadowPass -and ($ExerciseAllFixtures -or $ExerciseLegacyModelAttachments -or
+	$ExerciseLegacyMaterialOnly -or $ExerciseLegacyWheelsOnly -or $ExerciseLegacyForceShadowcast)) {
+	throw 'Run -ExerciseLegacyShadowPass by itself so its flag reaches the queued base mesh.'
 }
 $TestDirectory = (Resolve-Path -LiteralPath $TestDirectory).Path
 $BuiltExecutable = (Resolve-Path -LiteralPath $BuiltExecutable).Path
@@ -100,6 +105,7 @@ if ($ExerciseLegacyModelAttachments) { $environmentValues.BASICENGINE_RENDERER_T
 if ($ExerciseLegacyMaterialOnly) { $environmentValues.BASICENGINE_RENDERER_TEST_LEGACY_MATERIAL_ONLY = '1' }
 if ($ExerciseLegacyWheelsOnly) { $environmentValues.BASICENGINE_RENDERER_TEST_LEGACY_WHEELS_ONLY = '1' }
 if ($ExerciseLegacyForceShadowcast) { $environmentValues.BASICENGINE_RENDERER_TEST_LEGACY_FORCE_SHADOWCAST = '1' }
+if ($ExerciseLegacyShadowPass) { $environmentValues.BASICENGINE_RENDERER_TEST_LEGACY_SHADOW_PASS = '1' }
 if ($ExerciseLOD) { $environmentValues.BASICENGINE_RENDERER_TEST_LOD = '1' }
 if ($ExerciseKeyframeAnimation) { $environmentValues.BASICENGINE_RENDERER_TEST_KEYFRAME = '1' }
 if ($ExerciseSkinnedAnimation) { $environmentValues.BASICENGINE_RENDERER_TEST_SKINNED = '1' }
@@ -211,6 +217,7 @@ try {
 			if ($ExerciseLegacyMaterialOnly) { $requiredEvidence += 'Legacy material-only subset flag verified' }
 			if ($ExerciseLegacyWheelsOnly) { $requiredEvidence += 'Legacy WHEELS_ONLY attached submissions verified:' }
 			if ($ExerciseLegacyForceShadowcast) { $requiredEvidence += 'Legacy FORCE_SHADOWCAST flag preserved in renderer submission' }
+			if ($ExerciseLegacyShadowPass) { $requiredEvidence += 'Legacy SHADOW_PASS flag accepted by renderer queue' }
 			$geometryPattern = "\[EngineModel\] loaded file=$([regex]::Escape($ModelPath)) vertices=(\d+) indices=(\d+) materials=(\d+) submodels=(\d+)"
 			$evidenceDeadline = [DateTime]::UtcNow.AddSeconds([Math]::Min(2, $TimeoutSeconds))
 			$geometryValid = $false
@@ -252,6 +259,7 @@ try {
 				if ($ExerciseLegacyMaterialOnly) { $attachmentMode += ', material-only ModelRender subset' }
 				if ($ExerciseLegacyWheelsOnly) { $attachmentMode += ', WHEELS_ONLY recursive wheel submission' }
 				if ($ExerciseLegacyForceShadowcast) { $attachmentMode += ', FORCE_SHADOWCAST flag submission' }
+				if ($ExerciseLegacyShadowPass) { $attachmentMode += ', SHADOW_PASS flag submission' }
 				if ($ExerciseKeyframeAnimation) { $attachmentMode += ', Engine keyframe animation' }
 				if ($ExerciseSkinnedAnimation) { $attachmentMode += ', Engine skeletal skin animation' }
 				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load, $attachmentMode, shadow pass, archive mount, draw and present. Log: $logPath"
