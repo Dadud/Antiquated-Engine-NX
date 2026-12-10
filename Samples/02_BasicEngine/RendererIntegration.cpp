@@ -55,6 +55,8 @@ namespace
 	bool g_bLegacyModelRenderFixtureActive = false;
 	bool g_bLegacyModelAttachmentQueueFixtureActive = false;
 	bool g_bLegacyModelAttachmentQueueLogged = false;
+	bool g_bLegacyMaterialOnlyFixtureActive = false;
+	bool g_bLegacyMaterialOnlyFixtureLogged = false;
 	char g_szGPUCapturePath[MAX_PATH] = { 0 };
 	bool g_bLegacyShadowQueueLogged = false;
 	bool g_bLegacyMainQueueLogged = false;
@@ -806,7 +808,9 @@ namespace
 			EngineSetWorldMatrix(context->pWorld);
 			const uint32_t renderFlags = g_bLegacyModelAttachmentQueueFixtureActive ?
 				RENDER_FLAGS_NO_EFFECTS : RENDER_FLAGS_NO_SUBMODELS;
-			ModelRender(draws[i].nModelHandle, NULL, NULL, renderFlags);
+			const uint32_t selectedRenderFlags = g_bLegacyMaterialOnlyFixtureActive ?
+				(renderFlags | RENDER_FLAGS_MATERIAL1_ONLY) : renderFlags;
+			ModelRender(draws[i].nModelHandle, NULL, NULL, selectedRenderFlags);
 			if (g_xLegacyModelQueue.HasFailed()) break;
 		}
 		ModelRenderingSetShadowPass(FALSE);
@@ -824,6 +828,12 @@ namespace
 				"Legacy attached ModelRender submissions verified: %u", submittedDrawCount);
 			LogIntegration(message);
 			g_bLegacyModelAttachmentQueueLogged = true;
+		}
+		if (g_bLegacyMaterialOnlyFixtureActive && !shadowPass && !g_bLegacyMaterialOnlyFixtureLogged)
+		{
+			if (stats == NULL || stats->ulOpaqueSubsetCount + stats->ulTransparentSubsetCount != drawCount) return false;
+			LogIntegration("Legacy material-only subset flag verified");
+			g_bLegacyMaterialOnlyFixtureLogged = true;
 		}
 		if (shadowPass && !g_bLegacyShadowQueueLogged)
 		{
@@ -1579,6 +1589,8 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_bLegacyModelRenderFixtureActive = false;
 	g_bLegacyModelAttachmentQueueFixtureActive = false;
 	g_bLegacyModelAttachmentQueueLogged = false;
+	g_bLegacyMaterialOnlyFixtureActive = false;
+	g_bLegacyMaterialOnlyFixtureLogged = false;
 	g_bLegacyShadowQueueLogged = false;
 	g_bLegacyMainQueueLogged = false;
 	g_xLegacyModelQueue.CancelPass();
@@ -1596,6 +1608,12 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		sizeof(legacyModelAttachmentFixture)) > 0 && legacyModelAttachmentFixture[0] == '1';
 	g_bLegacyModelAttachmentQueueLogged = false;
 	if (g_bLegacyModelAttachmentQueueFixtureActive) g_bLegacyModelRenderFixtureActive = true;
+	char legacyMaterialOnlyFixture[2];
+	g_bLegacyMaterialOnlyFixtureActive = GetEnvironmentVariableA(
+		"BASICENGINE_RENDERER_TEST_LEGACY_MATERIAL_ONLY", legacyMaterialOnlyFixture,
+		sizeof(legacyMaterialOnlyFixture)) > 0 && legacyMaterialOnlyFixture[0] == '1';
+	g_bLegacyMaterialOnlyFixtureLogged = false;
+	if (g_bLegacyMaterialOnlyFixtureActive) g_bLegacyModelRenderFixtureActive = true;
 	const DWORD capturePathLength = GetEnvironmentVariableA("BASICENGINE_RENDERER_GPU_CAPTURE_PATH",
 		g_szGPUCapturePath, MAX_PATH);
 	if (capturePathLength >= MAX_PATH) g_szGPUCapturePath[0] = 0;

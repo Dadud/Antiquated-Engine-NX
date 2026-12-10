@@ -263,6 +263,7 @@ public:
 		void* pDrawContext, bool bShadowPass, bool bRefreshVertices);
 	bool Prepare(MODEL_RENDER_DATA* pModelData, bool bRefreshVertices);
 	uint32_t GetSubsetCount() const;
+	uint32_t GetSubsetMaterialId(uint32_t ulSubset) const;
 	bool GetSubsetSortInfo(MODEL_RENDER_DATA* pModelData, EngineRendererMaterialProvider* pMaterialProvider,
 		uint32_t ulSubset, void* pDrawContext, bool bShadowPass, bool* pbTransparent, float* pfViewDepth) const;
 	bool DrawSubset(MODEL_RENDER_DATA* pModelData, EngineRendererMaterialProvider* pMaterialProvider,
@@ -300,6 +301,7 @@ struct EngineRendererSceneModelDraw
 	bool bRefreshVertices;
 	const VECT* pWorldPosition; // Model origin; NULL keeps the high-detail mesh.
 	const VECT* pCameraPosition; // World-space camera position used with the Engine LOD thresholds.
+	uint32_t ulRenderFlags; // Supported ModelRender selection flags, including MATERIAL1_ONLY through MATERIAL4_ONLY.
 };
 
 struct EngineRendererSceneDrawStats
@@ -368,6 +370,7 @@ private:
 	struct Entry
 	{
 		int nModelHandle;
+		uint32_t ulRenderFlags;
 		ENGINEMATRIX xWorld;
 		ENGINEMATRIX xNormal;
 		ENGINEMATRIX xView;

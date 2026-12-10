@@ -886,6 +886,11 @@ uint32_t EngineRendererModel::GetSubsetCount() const
 	return m_pRenderer != NULL ? m_xMesh.GetSubsetCount() : 0;
 }
 
+uint32_t EngineRendererModel::GetSubsetMaterialId(uint32_t ulSubset) const
+{
+	return m_pRenderer != NULL ? m_xMesh.GetSubsetMaterialId(ulSubset) : (std::numeric_limits<uint32_t>::max)();
+}
+
 bool EngineRendererModel::GetSubsetSortInfo(MODEL_RENDER_DATA* pModelData,
 	EngineRendererMaterialProvider* pMaterialProvider, uint32_t ulSubset, void* pDrawContext,
 	bool bShadowPass, bool* pbTransparent, float* pfViewDepth) const
@@ -1044,6 +1049,15 @@ static MODEL_RENDER_DATA* EngineRendererSelectSceneLOD(const EngineRendererScene
 }
 #endif
 
+static int EngineRendererGetMaterialOnlySubset(uint32_t ulRenderFlags)
+{
+	if ((ulRenderFlags & RENDER_FLAGS_MATERIAL1_ONLY) != 0) return 0;
+	if ((ulRenderFlags & RENDER_FLAGS_MATERIAL2_ONLY) != 0) return 1;
+	if ((ulRenderFlags & RENDER_FLAGS_MATERIAL3_ONLY) != 0) return 2;
+	if ((ulRenderFlags & RENDER_FLAGS_MATERIAL4_ONLY) != 0) return 3;
+	return -1;
+}
+
 bool EngineRendererSceneAdapter::DrawModel(MODEL_RENDER_DATA* pModelData, void* pDrawContext,
 	bool bShadowPass, bool bRefreshVertices)
 {
@@ -1094,8 +1108,11 @@ bool EngineRendererSceneAdapter::DrawModels(const EngineRendererSceneModelDraw* 
 		else ++stats.ulLowLODModelCount;
 		std::map<MODEL_RENDER_DATA*, EngineRendererModel*>::iterator found = m_xModels.find(modelData);
 		if (found == m_xModels.end() || !found->second->Prepare(modelData, draw.bRefreshVertices)) return false;
+		const int materialOnlySubset = EngineRendererGetMaterialOnlySubset(draw.ulRenderFlags);
 		for (uint32_t subset = 0; subset < found->second->GetSubsetCount(); ++subset)
 		{
+			if (materialOnlySubset >= 0 && found->second->GetSubsetMaterialId(subset) !=
+				static_cast<uint32_t>(materialOnlySubset)) continue;
 			SceneSubsetDraw item = {};
 			item.pModel = found->second;
 			item.pModelData = modelData;

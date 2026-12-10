@@ -426,7 +426,9 @@ EngineRendererLegacyModelSubmitResult EngineRendererLegacyModelQueue::Submit(voi
 	const uint32_t supportedRenderFlags = RENDER_FLAGS_NO_EFFECTS | RENDER_FLAGS_NO_FLUSH |
 		RENDER_FLAGS_LIGHTING_OVERRIDE | RENDER_FLAGS_NO_SUBMODELS | RENDER_FLAGS_NO_STATE_CHANGE |
 		RENDER_FLAGS_DONT_RECEIVE_SHADOWS |
-		RENDER_FLAGS_NO_FRONT_WHEELS | RENDER_FLAGS_NO_REAR_WHEELS;
+		RENDER_FLAGS_NO_FRONT_WHEELS | RENDER_FLAGS_NO_REAR_WHEELS |
+		RENDER_FLAGS_MATERIAL1_ONLY | RENDER_FLAGS_MATERIAL2_ONLY |
+		RENDER_FLAGS_MATERIAL3_ONLY | RENDER_FLAGS_MATERIAL4_ONLY;
 	if ((ulRenderFlags & ~supportedRenderFlags) != 0) return ENGINE_RENDERER_LEGACY_MODEL_NOT_HANDLED;
 	if (pModelData == NULL || pWorldMatrix == NULL || pnPolyCount == NULL ||
 		queue->m_pCurrentDrawContext == NULL || bShadowPass != queue->m_bShadowPass)
@@ -447,6 +449,7 @@ EngineRendererLegacyModelSubmitResult EngineRendererLegacyModelQueue::Submit(voi
 	}
 	Entry entry = {};
 	entry.nModelHandle = static_cast<int>((modelAddress - modelArray) / sizeof(MODEL_RENDER_DATA));
+	entry.ulRenderFlags = ulRenderFlags;
 	entry.xWorld = *pWorldMatrix;
 	entry.xNormal = entry.xWorld;
 	entry.xNormal._41 = entry.xNormal._42 = entry.xNormal._43 = 0.0f;
@@ -481,7 +484,9 @@ EngineRendererLegacyModelSubmitResult EngineRendererLegacyModelQueue::Submit(voi
 		queue->m_bFailed = true;
 		return ENGINE_RENDERER_LEGACY_MODEL_FAILED;
 	}
-	*pnPolyCount = pModelData->xStats.nNumIndices / 3;
+	*pnPolyCount = (ulRenderFlags & (RENDER_FLAGS_MATERIAL1_ONLY | RENDER_FLAGS_MATERIAL2_ONLY |
+		RENDER_FLAGS_MATERIAL3_ONLY | RENDER_FLAGS_MATERIAL4_ONLY)) != 0 ? 1 :
+		pModelData->xStats.nNumIndices / 3;
 	return ENGINE_RENDERER_LEGACY_MODEL_SUBMITTED;
 }
 
@@ -524,6 +529,7 @@ bool EngineRendererLegacyModelQueue::EndPass(EngineRendererSceneDrawStats* pStat
 		draw.bRefreshVertices = false;
 		draw.pWorldPosition = &it->xWorldPosition;
 		draw.pCameraPosition = it->bHasCameraPosition ? &it->xCameraPosition : NULL;
+		draw.ulRenderFlags = it->ulRenderFlags;
 		draws.push_back(draw);
 	}
 	const bool success = m_pSceneAdapter->DrawModels(draws.empty() ? NULL : &draws[0],
