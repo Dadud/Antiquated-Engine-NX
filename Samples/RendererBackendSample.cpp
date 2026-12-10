@@ -139,6 +139,8 @@ static int InspectATMModel(const char* pPath)
 	ModelMaterialData materials[64];
 	EngineRendererWICImageDecoder decoder;
 	uint32_t decodedMaps = 0;
+	uint32_t transparentMaterials = 0;
+	std::vector<uint32_t> blendTypes;
 	if (!LoadFile(pPath, &fileData) || !RendererSampleLoadStaticATMModel(fileData.data(), fileData.size(),
 		&mesh, &modelData, materials, sizeof(materials) / sizeof(materials[0])))
 	{
@@ -147,6 +149,9 @@ static int InspectATMModel(const char* pPath)
 	}
 	for (ModelMaterialData* material = modelData.pMaterialData; material != NULL; material = material->GetNext())
 	{
+		const uint32_t blendType = static_cast<uint32_t>(material->GetBlendType());
+		blendTypes.push_back(blendType);
+		if (blendType != ModelMaterialData::NONE) transparentMaterials++;
 		for (int channel = 0; channel < MAX_NUM_TEX_CHANNELS; ++channel)
 		{
 			int encodedSize = 0;
@@ -166,8 +171,10 @@ static int InspectATMModel(const char* pPath)
 			decodedMaps++;
 		}
 	}
-	std::printf("%s: vertices=%d faces=%d materials=%d decodedEmbeddedMaps=%u\n", pPath, modelData.xStats.nNumVertices,
-		modelData.xStats.nNumIndices / 3, modelData.xStats.nNumMaterials, decodedMaps);
+	std::printf("%s: vertices=%d faces=%d materials=%d transparentMaterials=%u blendTypes=", pPath,
+		modelData.xStats.nNumVertices, modelData.xStats.nNumIndices / 3, modelData.xStats.nNumMaterials, transparentMaterials);
+	for (size_t i = 0; i < blendTypes.size(); ++i) std::printf("%s%u", i == 0 ? "" : ",", blendTypes[i]);
+	std::printf(" decodedEmbeddedMaps=%u\n", decodedMaps);
 	mesh.Release();
 	return 0;
 }
@@ -253,7 +260,8 @@ static bool DrawEngineModelSample(EngineRendererSceneAdapter* model, MODEL_RENDE
 
 static bool DrawEngineBlendModeSamples(EngineRendererSceneAdapter* model, MODEL_RENDER_DATA* pModelData,
 	EngineRendererBasicMaterialProvider* pMaterialProvider, EngineRendererBasicMaterialDrawContext* pDrawContext,
-	ModelMaterialData* pBaseMaterial, ModelMaterialData* pOverlayMaterial, bool bShadowPass)
+	ModelMaterialData* pBaseMaterial, ModelMaterialData* pNearOverlayMaterial,
+	ModelMaterialData* pFarOverlayMaterial, bool bShadowPass)
 {
 	static const ModelMaterialData::eBLEND_TYPES blendTypes[] = {
 		ModelMaterialData::NONE,
@@ -266,9 +274,10 @@ static bool DrawEngineBlendModeSamples(EngineRendererSceneAdapter* model, MODEL_
 		ModelMaterialData::ALPHABLEND_NOCUTOFF
 	};
 	if (model == NULL || pModelData == NULL || pMaterialProvider == NULL || pDrawContext == NULL ||
-		pBaseMaterial == NULL || pOverlayMaterial == NULL) return false;
+		pBaseMaterial == NULL || pNearOverlayMaterial == NULL || pFarOverlayMaterial == NULL) return false;
 	const ModelMaterialData::eBLEND_TYPES baseBlend = pBaseMaterial->GetBlendType();
-	const ModelMaterialData::eBLEND_TYPES overlayBlend = pOverlayMaterial->GetBlendType();
+	const ModelMaterialData::eBLEND_TYPES nearOverlayBlend = pNearOverlayMaterial->GetBlendType();
+	const ModelMaterialData::eBLEND_TYPES farOverlayBlend = pFarOverlayMaterial->GetBlendType();
 	const ENGINEMATRIX* pPreviousWorld = pDrawContext->pWorld;
 	const ENGINEMATRIX* pPreviousNormal = pDrawContext->pNormalTransform;
 	ENGINEMATRIX world = {};
@@ -280,7 +289,8 @@ static bool DrawEngineBlendModeSamples(EngineRendererSceneAdapter* model, MODEL_
 	normal._33 = normal._44 = 1.0f;
 	pDrawContext->bShadowPass = bShadowPass;
 	pBaseMaterial->SetBlendType(blendTypes[0]);
-	pOverlayMaterial->SetBlendType(blendTypes[0]);
+	pNearOverlayMaterial->SetBlendType(blendTypes[0]);
+	pFarOverlayMaterial->SetBlendType(blendTypes[0]);
 	for (uint32_t i = 0; i < sizeof(blendTypes) / sizeof(blendTypes[0]); ++i)
 	{
 		world = {};
@@ -289,20 +299,23 @@ static bool DrawEngineBlendModeSamples(EngineRendererSceneAdapter* model, MODEL_
 		world._33 = world._44 = 1.0f;
 		world._41 = -0.86f + 0.245f * static_cast<float>(i);
 		pBaseMaterial->SetBlendType(blendTypes[i]);
-		pOverlayMaterial->SetBlendType(blendTypes[i]);
+		pNearOverlayMaterial->SetBlendType(blendTypes[i]);
+		pFarOverlayMaterial->SetBlendType(blendTypes[i]);
 		pDrawContext->pWorld = &world;
 		pDrawContext->pNormalTransform = &normal;
 		if (!DrawEngineModelSample(model, pModelData, pMaterialProvider, pDrawContext, bShadowPass))
 		{
 			pBaseMaterial->SetBlendType(baseBlend);
-			pOverlayMaterial->SetBlendType(overlayBlend);
+			pNearOverlayMaterial->SetBlendType(nearOverlayBlend);
+			pFarOverlayMaterial->SetBlendType(farOverlayBlend);
 			pDrawContext->pWorld = pPreviousWorld;
 			pDrawContext->pNormalTransform = pPreviousNormal;
 			return false;
 		}
 	}
 	pBaseMaterial->SetBlendType(baseBlend);
-	pOverlayMaterial->SetBlendType(overlayBlend);
+	pNearOverlayMaterial->SetBlendType(nearOverlayBlend);
+	pFarOverlayMaterial->SetBlendType(farOverlayBlend);
 	pDrawContext->pWorld = pPreviousWorld;
 	pDrawContext->pNormalTransform = pPreviousNormal;
 	return true;
@@ -319,20 +332,22 @@ ModelMaterialData* FindMaterial(MODEL_RENDER_DATA* pModelData, int nAttrib)
 static bool PopulateSampleEngineMesh(EngineMesh* mesh)
 {
 	if (mesh == NULL) return false;
-	mesh->Create(3, 7, 0);
+	mesh->Create(4, 10, 0);
 	unsigned char* data = NULL;
 	if (mesh->LockVertexBuffer(kLock_Normal, &data) != 0 || data == NULL) return false;
 	CUSTOMVERTEX* vertices = reinterpret_cast<CUSTOMVERTEX*>(data);
-	const float positions[7][3] = {
+	const float positions[10][3] = {
 		{ -0.85f, -0.72f, 0.72f }, { 0.85f, -0.72f, 0.72f },
 		{ 0.85f, 0.72f, 0.72f }, { -0.85f, 0.72f, 0.72f },
-		{ -0.28f, -0.18f, 0.20f }, { 0.38f, -0.18f, 0.20f }, { 0.05f, 0.48f, 0.20f }
+		{ -0.28f, -0.18f, 0.20f }, { 0.38f, -0.18f, 0.20f }, { 0.05f, 0.48f, 0.20f },
+		{ -0.50f, -0.35f, 0.45f }, { 0.50f, -0.35f, 0.45f }, { 0.00f, 0.58f, 0.45f }
 	};
-	const float uvs[7][2] = {
+	const float uvs[10][2] = {
 		{ 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f },
+		{ 0.0f, 1.0f }, { 1.0f, 1.0f }, { 0.5f, 0.0f },
 		{ 0.0f, 1.0f }, { 1.0f, 1.0f }, { 0.5f, 0.0f }
 	};
-	for (uint32_t i = 0; i < 7; ++i)
+	for (uint32_t i = 0; i < 10; ++i)
 	{
 		vertices[i].position.x = positions[i][0];
 		vertices[i].position.y = positions[i][1];
@@ -351,7 +366,7 @@ static bool PopulateSampleEngineMesh(EngineMesh* mesh)
 	data = NULL;
 	if (mesh->LockIndexBuffer(kLock_Normal, &data) != 0 || data == NULL) return false;
 	uint16_t* indices = reinterpret_cast<uint16_t*>(data);
-	const uint16_t sceneIndices[9] = { 0, 1, 2, 0, 2, 3, 4, 5, 6 };
+	const uint16_t sceneIndices[12] = { 0, 1, 2, 0, 2, 3, 4, 5, 6, 7, 8, 9 };
 	std::memcpy(indices, sceneIndices, sizeof(sceneIndices));
 	mesh->UnlockIndexBuffer();
 	data = NULL;
@@ -359,6 +374,7 @@ static bool PopulateSampleEngineMesh(EngineMesh* mesh)
 	uint32_t* attributes = reinterpret_cast<uint32_t*>(data);
 	attributes[0] = attributes[1] = 0;
 	attributes[2] = 1;
+	attributes[3] = 2;
 	mesh->UnlockAttributeBuffer();
 	return true;
 }
@@ -403,7 +419,8 @@ int main(int argc, char** argv)
 		return 2;
 	}
 	const char* atmModelPath = RENDERER_SAMPLE_ATM_PATH;
-	const bool blendTest = argc > 2 && std::strcmp(argv[2], "blend-test") == 0;
+	const bool blendSortSmoke = argc > 2 && std::strcmp(argv[2], "blend-sort-smoke") == 0;
+	const bool blendTest = argc > 2 && (std::strcmp(argv[2], "blend-test") == 0 || blendSortSmoke);
 	const bool atmFileMode = argc > 2 && std::strcmp(argv[2], "atm-file") == 0;
 	const bool atmReferenceTest = argc > 2 && (std::strcmp(argv[2], "atm-textured") == 0 || atmFileMode);
 	if (argc > 2)
@@ -433,7 +450,7 @@ int main(int argc, char** argv)
 #endif
 		if (!knownSampleMode)
 		{
-			std::fprintf(stderr, "Usage: RendererBackendSample [vulkan|dx12] [atm-v1|atm-textured|atm-multimaterial|atm-file <path>|blend-test]\n");
+			std::fprintf(stderr, "Usage: RendererBackendSample [vulkan|dx12] [atm-v1|atm-textured|atm-multimaterial|atm-file <path>|blend-test|blend-sort-smoke]\n");
 			return 2;
 		}
 	}
@@ -560,6 +577,7 @@ int main(int argc, char** argv)
 	MODEL_RENDER_DATA engineModelData = {};
 	ModelMaterialData engineMaterial;
 	ModelMaterialData engineCasterMaterial;
+	ModelMaterialData engineFarCasterMaterial;
 	EngineMesh atmEngineMesh;
 	MODEL_RENDER_DATA atmModelData = {};
 	ModelMaterialData atmMaterials[4];
@@ -607,9 +625,19 @@ int main(int argc, char** argv)
 		engineCasterMaterial.SetBlendType(ModelMaterialData::ALPHABLEND);
 		engineCasterMaterial.SetDoubleSided(true);
 		engineCasterMaterial.SetSpecularPower(16.0f);
+		const MATERIAL_COLOUR nearCasterDiffuse = { 0.1f, 0.25f, 1.0f, 0.52f };
+		engineCasterMaterial.SetColour(ModelMaterialData::DIFFUSE, &nearCasterDiffuse);
 		const MATERIAL_COLOUR casterSpecular = { 0.25f, 0.25f, 0.25f, 1.0f };
 		engineCasterMaterial.SetColour(ModelMaterialData::SPECULAR, &casterSpecular);
+		engineFarCasterMaterial.SetAttrib(2);
+		engineFarCasterMaterial.SetBlendType(ModelMaterialData::ALPHABLEND);
+		engineFarCasterMaterial.SetDoubleSided(true);
+		engineFarCasterMaterial.SetSpecularPower(16.0f);
+		const MATERIAL_COLOUR farCasterDiffuse = { 1.0f, 0.2f, 0.08f, 0.52f };
+		engineFarCasterMaterial.SetColour(ModelMaterialData::DIFFUSE, &farCasterDiffuse);
+		engineFarCasterMaterial.SetColour(ModelMaterialData::SPECULAR, &casterSpecular);
 		engineMaterial.SetNext(&engineCasterMaterial);
+		engineCasterMaterial.SetNext(&engineFarCasterMaterial);
 		engineMaterial.SetSpecularPower(16.0f);
 		const MATERIAL_COLOUR sampleSpecular = { 0.25f, 0.25f, 0.25f, 1.0f };
 		engineMaterial.SetColour(ModelMaterialData::SPECULAR, &sampleSpecular);
@@ -907,7 +935,7 @@ int main(int argc, char** argv)
 				!renderer->SetPushConstants(transform, sizeof(transform)) ||
 				(!blendTest && !atmReferenceTest && !renderer->DrawIndexed(3, 3, 0)) ||
 				!(blendTest ? DrawEngineBlendModeSamples(&engineSceneAdapter, &engineModelData, &engineMaterialProvider,
-					&engineMaterialContext, &engineMaterial, &engineCasterMaterial, true) :
+					&engineMaterialContext, &engineMaterial, &engineCasterMaterial, &engineFarCasterMaterial, true) :
 					(atmReferenceTest || DrawEngineModelSample(&engineSceneAdapter, &engineModelData, &engineMaterialProvider, &engineMaterialContext, true))) ||
 				(blendTest || atmReferenceTest ? false : !DrawEngineModelSample(&engineSceneAdapter, &atmModelData,
 					&engineMaterialProvider, &atmMaterialContext, true)) ||
@@ -948,7 +976,7 @@ int main(int argc, char** argv)
 					RENDERER_TEXTURE_ADDRESS_CLAMP) ||
 				(!blendTest && !atmReferenceTest && !renderer->DrawIndexed(3, 0, 0)) ||
 				!(blendTest ? DrawEngineBlendModeSamples(&engineSceneAdapter, &engineModelData, &engineMaterialProvider,
-					&engineMaterialContext, &engineMaterial, &engineCasterMaterial, false) :
+					&engineMaterialContext, &engineMaterial, &engineCasterMaterial, &engineFarCasterMaterial, false) :
 					(atmReferenceTest || DrawEngineModelSample(&engineSceneAdapter, &engineModelData, &engineMaterialProvider, &engineMaterialContext, false))) ||
 				(blendTest ? false : !DrawEngineModelSample(&engineSceneAdapter, &atmModelData,
 					&engineMaterialProvider, &atmMaterialContext, false)) ||
@@ -980,6 +1008,11 @@ int main(int argc, char** argv)
 				std::fprintf(stderr, "Renderer frame submission failed.\n");
 				running = false;
 			}
+		}
+		if (running && blendSortSmoke)
+		{
+			std::fprintf(stderr, "Engine transparent subset sort smoke passed.\n");
+			running = false;
 		}
 		Sleep(1);
 	}
