@@ -4,6 +4,8 @@
 #include <StandardDef.h>
 #include <Interface.h>
 #include <Engine.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "../../Common/Overlays/Overlays.h"
 #include "../../Common/InterfaceInstance.h"
@@ -13,6 +15,14 @@
 void	Overlays::RenderLinesBuffer( void )
 {
 int		nDrawHowMany;
+	const BOOL submitToRenderer = mpInterfaceInstance->HasRendererSubmitCallback();
+
+	if ( submitToRenderer && mnNextLineVertex > 0 && mpLineVertices != NULL )
+	{
+		mpInterfaceInstance->SubmitRendererVertices( 1, INTERFACE_RENDERER_LINE_LIST, mpLineVertices,
+			static_cast<uint32>( mnNextLineVertex ), INTERFACE_RENDERER_NO_TEXTURE, NOTFOUND, NULL,
+			mboRenderLineAlpha ? INTERFACE_RENDERER_BLEND_ALPHA : INTERFACE_RENDERER_BLEND_OPAQUE, FALSE );
+	}
 
 	if ( mpLineVertices != NULL )
 	{
@@ -21,6 +31,11 @@ int		nDrawHowMany;
 	}
 
 	nDrawHowMany = (mnNextLineVertex / 2);
+	if ( submitToRenderer )
+	{
+		mnNextLineVertex = 0;
+		return;
+	}
 
 	if ( nDrawHowMany > 0 )
 	{
@@ -581,6 +596,30 @@ int				nDrawHowMany;
 	if ( !pxContainer->mpxVertexBuffer ) return;
 
 	nDrawHowMany = (pxContainer->mnNextOverlayVertex / 3);
+	if ( mpInterfaceInstance->HasRendererSubmitCallback() )
+	{
+		const FLATVERTEX* pVertices = pxContainer->mpRendererVertices != NULL ? pxContainer->mpRendererVertices :
+			(pxContainer->mboBufferIsLocked ? pxContainer->mpOverlayVertices : NULL);
+		const int vertexCount = pxContainer->mnRendererVertexCount > 0 ?
+			pxContainer->mnRendererVertexCount : pxContainer->mnNextOverlayVertex;
+		if ( vertexCount > 0 && pVertices != NULL )
+		{
+			mpInterfaceInstance->SubmitRendererVertices( nLayer, INTERFACE_RENDERER_TRIANGLE_LIST,
+				pVertices, static_cast<uint32>( vertexCount ),
+				INTERFACE_RENDERER_NO_TEXTURE, NOTFOUND, NULL,
+				mbAdditiveOverlays ? INTERFACE_RENDERER_BLEND_ADDITIVE : INTERFACE_RENDERER_BLEND_ALPHA, FALSE );
+		}
+		if ( pxContainer->mboBufferIsLocked )
+		{
+			pxContainer->mpxVertexBuffer->Unlock();
+			pxContainer->mboBufferIsLocked = FALSE;
+		}
+		free( pxContainer->mpRendererVertices );
+		pxContainer->mpRendererVertices = NULL;
+		pxContainer->mnRendererVertexCount = 0;
+		pxContainer->mnNextOverlayVertex = 0;
+		return;
+	}
 	
 	if ( nDrawHowMany > 0 )
 	{
@@ -703,6 +742,9 @@ OVERLAY_VERTEX_BUFFER_CONTAINER*		pxContainer;
 			pxContainer->mpxVertexBuffer->Release();
 			pxContainer->mpxVertexBuffer = NULL;
 		}
+		free( pxContainer->mpRendererVertices );
+		pxContainer->mpRendererVertices = NULL;
+		pxContainer->mnRendererVertexCount = 0;
 	}
 }
 
@@ -723,6 +765,9 @@ OVERLAY_VERTEX_BUFFER_CONTAINER*		pxContainer;
 	for( nLoop = 0; nLoop < MAX_NUM_OVERLAY_LAYERS; nLoop++ )
 	{
 		pxContainer = maOverlayVertexBuffer + nLoop;
+		free( pxContainer->mpRendererVertices );
+		pxContainer->mpRendererVertices = NULL;
+		pxContainer->mnRendererVertexCount = 0;
 
 		if( FAILED( pxContainer->mpxVertexBuffer->Lock( 0, 0, (VERTEX_LOCKTYPE)&pxContainer->mpOverlayVertices, D3DLOCK_DISCARD ) ) )
 		{
@@ -753,6 +798,17 @@ OVERLAY_VERTEX_BUFFER_CONTAINER*		pxContainer;
 	for( nLoop = 0; nLoop < MAX_NUM_OVERLAY_LAYERS; nLoop++ )
 	{
 		pxContainer = maOverlayVertexBuffer + nLoop;
+		if ( mpInterfaceInstance->HasRendererSubmitCallback() && pxContainer->mnNextOverlayVertex > 0 &&
+			pxContainer->mpOverlayVertices != NULL )
+		{
+			const size_t vertexBytes = static_cast<size_t>( pxContainer->mnNextOverlayVertex ) * sizeof( FLATVERTEX );
+			pxContainer->mpRendererVertices = (FLATVERTEX*)malloc( vertexBytes );
+			if ( pxContainer->mpRendererVertices != NULL )
+			{
+				memcpy( pxContainer->mpRendererVertices, pxContainer->mpOverlayVertices, vertexBytes );
+				pxContainer->mnRendererVertexCount = pxContainer->mnNextOverlayVertex;
+			}
+		}
 		pxContainer->mpxVertexBuffer->Unlock();
 		pxContainer->mboBufferIsLocked = FALSE;
 	}

@@ -17,6 +17,34 @@ struct InterfaceRECT
 
 typedef	void(*fnInterfaceCallback)( InterfaceInstance* pxInterface );
 
+enum InterfaceRendererPrimitiveType
+{
+	INTERFACE_RENDERER_TRIANGLE_LIST = 0,
+	INTERFACE_RENDERER_LINE_LIST = 1,
+};
+
+enum InterfaceRendererTextureType
+{
+	INTERFACE_RENDERER_NO_TEXTURE = 0,
+	INTERFACE_RENDERER_INTERFACE_TEXTURE = 1,
+	INTERFACE_RENDERER_ENGINE_TEXTURE = 2,
+	INTERFACE_RENDERER_DIRECT_TEXTURE = 3,
+};
+
+enum InterfaceRendererBlendType
+{
+	INTERFACE_RENDERER_BLEND_ALPHA = 0,
+	INTERFACE_RENDERER_BLEND_ADDITIVE = 1,
+	INTERFACE_RENDERER_BLEND_SUBTRACTIVE = 2,
+	INTERFACE_RENDERER_BLEND_OPAQUE = 3,
+};
+
+// The vertex pointer is valid only for the duration of this callback. A consumer that queues
+// commands must copy the vertices. nativeTexture is a borrowed DirectX 9 resource pointer.
+typedef BOOL(*fnInterfaceRendererSubmit)( void* pContext, int nLayer, int nPrimitiveType,
+	const void* pVertices, uint32 ulVertexCount, int nTextureType, int nTextureHandle,
+	void* pNativeTexture, int nBlendType, BOOL bLinearFiltering );
+
 
 class InterfaceInstance
 {
@@ -116,6 +144,27 @@ public:
 	FontSystem*				mpFontSystem = NULL;
 
 	void		DrawAllElements( void );
+	void		SetRendererSubmitCallback( fnInterfaceRendererSubmit fnSubmit, void* pContext )
+	{
+		mfnRendererSubmit = fnSubmit;
+		mpRendererSubmitContext = pContext;
+		mbRendererSubmitFailed = FALSE;
+	}
+	BOOL		HasRendererSubmitCallback() const { return( mfnRendererSubmit != NULL ); }
+	BOOL		SubmitRendererVertices( int nLayer, int nPrimitiveType, const void* pVertices,
+		uint32 ulVertexCount, int nTextureType, int nTextureHandle, void* pNativeTexture,
+		int nBlendType, BOOL bLinearFiltering )
+	{
+		if ( mfnRendererSubmit == NULL ) return( FALSE );
+		if ( mfnRendererSubmit( mpRendererSubmitContext, nLayer, nPrimitiveType, pVertices, ulVertexCount,
+			nTextureType, nTextureHandle, pNativeTexture, nBlendType, bLinearFiltering ) == FALSE )
+		{
+			mbRendererSubmitFailed = TRUE;
+			return( FALSE );
+		}
+		return( TRUE );
+	}
+	BOOL		DidRendererSubmitFail() const { return( mbRendererSubmitFailed ); }
 	float		GetFPS() { return( mfInterfaceFPS ); }
 	BOOL		HasWindowChanged() { return( mboHasWindowChanged );}
 	void		SetWindowHasChanged( BOOL bFlag ) { mboHasWindowChanged = bFlag; }
@@ -170,6 +219,10 @@ protected:
 	BOOL	mboMinPageSize = TRUE;
 	int		mnMinBackBufferSizeW = 0;
 	int		mnMinBackBufferSizeH = 0;
+
+	fnInterfaceRendererSubmit	mfnRendererSubmit = NULL;
+	void*	mpRendererSubmitContext = NULL;
+	BOOL	mbRendererSubmitFailed = FALSE;
 
 	int		mnRequestedMonitorNum = NOTFOUND;
 	DWORD		mdwWindowStyle = 0;

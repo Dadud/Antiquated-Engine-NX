@@ -33,6 +33,8 @@ struct OVERLAY_VERTEX_BUFFER_CONTAINER
 	int							mnNextOverlayVertex = 0;
 	BOOL						mboBufferIsLocked = FALSE;
 	FLATVERTEX*					mpOverlayVertices = NULL;
+	FLATVERTEX*					mpRendererVertices = NULL;
+	int							mnRendererVertexCount = 0;
 
 } ;
 

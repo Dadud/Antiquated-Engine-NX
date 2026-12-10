@@ -1,9 +1,11 @@
 #include <StdWinInclude.h>
 #include <StandardDef.h>
+#include <Interface.h>
 
 #include "RendererIntegration.h"
 
 #include "../../Pub/LibCode/Renderer/Renderer2DBatch.h"
+#include "../../Pub/LibCode/Interface/Common/InterfaceInstance.h"
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererModel.h"
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererWICImageDecoder.h"
 #include "../../Pub/LibCode/Engine/ModelRendering.h"
@@ -13,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <math.h>
+#include <utility>
 #include <vector>
 
 #ifndef BASICENGINE_RENDERER_SHADER_DIR
@@ -31,6 +34,22 @@ namespace
 	EngineRendererLoadedModel g_xLoadedModel;
 	Renderer2DBatch g_xUIDrawBatch;
 	bool g_bUIDrawBatchInitialized = false;
+	struct InterfaceDrawVertex
+	{
+		float x, y, z;
+		uint32_t color;
+		float u, v;
+	};
+	static_assert(sizeof(InterfaceDrawVertex) == 24, "Interface FLATVERTEX layout changed");
+	struct InterfaceDrawCommand
+	{
+		int nLayer;
+		int nPrimitiveType;
+		int nBlendType;
+		std::vector<InterfaceDrawVertex> vertices;
+	};
+	std::vector<InterfaceDrawCommand> g_axInterfaceDrawCommands;
+	bool g_bInterfaceSinkFrameLogged = false;
 	int g_nTextureArchiveHandle = NOTFOUND;
 	RendererTextureHandle g_hShadowMapTarget = {};
 	const uint32_t g_ulShadowMapSize = 1024;
@@ -87,6 +106,79 @@ namespace
 		if (fopen_s(&file, path, "a") != 0 || file == NULL) return;
 		fprintf(file, "%s\n", message);
 		fclose(file);
+	}
+
+	BOOL CaptureInterfaceRendererCommand(void* context, int layer, int primitiveType,
+		const void* vertices, uint32 vertexCount, int textureType, int, void*, int blendType, BOOL)
+	{
+		if (context == NULL || vertices == NULL || vertexCount == 0 || textureType != INTERFACE_RENDERER_NO_TEXTURE ||
+			(primitiveType != INTERFACE_RENDERER_TRIANGLE_LIST && primitiveType != INTERFACE_RENDERER_LINE_LIST)) return FALSE;
+		if ((primitiveType == INTERFACE_RENDERER_TRIANGLE_LIST && vertexCount % 3 != 0) ||
+			(primitiveType == INTERFACE_RENDERER_LINE_LIST && vertexCount % 2 != 0)) return FALSE;
+		InterfaceDrawCommand command = {};
+		command.nLayer = layer;
+		command.nPrimitiveType = primitiveType;
+		command.nBlendType = blendType;
+		command.vertices.resize(vertexCount);
+		std::memcpy(command.vertices.data(), vertices, static_cast<size_t>(vertexCount) * sizeof(InterfaceDrawVertex));
+		static_cast<std::vector<InterfaceDrawCommand>*>(context)->push_back(std::move(command));
+		return TRUE;
+	}
+
+	bool CaptureInterfaceFrame()
+	{
+		InterfaceInstance* interfaceInstance = InterfaceInstanceMain();
+		if (interfaceInstance == NULL) return false;
+		g_axInterfaceDrawCommands.clear();
+		interfaceInstance->SetRendererSubmitCallback(CaptureInterfaceRendererCommand, &g_axInterfaceDrawCommands);
+		if (InterfaceNewFrame(0x00000000) < 0) return false;
+		InterfaceBeginRender();
+		InterfaceShadedRect(0, 16, 16, 248, 32, 0xCC101A2B, 0xCC101A2B, 0xCC18263A, 0xCC18263A);
+		InterfaceRect(0, 24, 24, 168, 4, 0xFF34B7F1);
+		InterfaceRect(0, 200, 22, 12, 12, 0xFF55D889);
+		InterfaceLine(1, 24, 40, 256, 40, 0xFF6E839F, 0xFF6E839F);
+		InterfaceDraw();
+		InterfaceEndRender();
+		return !interfaceInstance->DidRendererSubmitFail() && !g_axInterfaceDrawCommands.empty();
+	}
+
+	uint32_t ConvertInterfaceColor(uint32_t argb)
+	{
+		return (((argb >> 16) & 0xff) << 24) | (((argb >> 8) & 0xff) << 16) |
+			((argb & 0xff) << 8) | ((argb >> 24) & 0xff);
+	}
+
+	bool AppendInterfaceDrawCommands()
+	{
+		for (size_t commandIndex = 0; commandIndex < g_axInterfaceDrawCommands.size(); ++commandIndex)
+		{
+			const InterfaceDrawCommand& command = g_axInterfaceDrawCommands[commandIndex];
+			const RendererBlendMode blend = command.nBlendType == INTERFACE_RENDERER_BLEND_OPAQUE ? RENDERER_BLEND_OPAQUE :
+				(command.nBlendType == INTERFACE_RENDERER_BLEND_ADDITIVE ? RENDERER_BLEND_ADDITIVE : RENDERER_BLEND_ALPHA);
+			if (command.nPrimitiveType == INTERFACE_RENDERER_LINE_LIST)
+			{
+				for (size_t i = 0; i + 1 < command.vertices.size(); i += 2)
+				{
+					const InterfaceDrawVertex& a = command.vertices[i];
+					const InterfaceDrawVertex& b = command.vertices[i + 1];
+					if (!g_xUIDrawBatch.AddLine(a.x, a.y, ConvertInterfaceColor(a.color), b.x, b.y,
+						ConvertInterfaceColor(b.color), blend)) return false;
+				}
+			}
+			else
+			{
+				if (command.vertices.size() % 3 != 0) return false;
+				for (size_t i = 0; i + 2 < command.vertices.size(); i += 3)
+				{
+					const InterfaceDrawVertex& a = command.vertices[i];
+					const InterfaceDrawVertex& b = command.vertices[i + 1];
+					const InterfaceDrawVertex& c = command.vertices[i + 2];
+					if (!g_xUIDrawBatch.AddTriangle(a.x, a.y, ConvertInterfaceColor(a.color), b.x, b.y,
+						ConvertInterfaceColor(b.color), c.x, c.y, ConvertInterfaceColor(c.color), blend)) return false;
+				}
+			}
+		}
+		return true;
 	}
 
 	void LogEngineDebug(const char* message)
@@ -826,6 +918,19 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		RendererIntegrationShutdown();
 		return false;
 	}
+	MODEL_STATS* modelStats = ModelGetStats(modelHandle);
+	if (modelStats == NULL)
+	{
+		LogIntegration("Engine model statistics unavailable after load");
+		SetIntegrationStatus("BasicEngine renderer integration - model statistics unavailable");
+		RendererIntegrationShutdown();
+		return false;
+	}
+	char geometryMessage[512];
+	_snprintf_s(geometryMessage, sizeof(geometryMessage), _TRUNCATE,
+		"[EngineModel] loaded file=%s vertices=%d indices=%d materials=%d submodels=%d",
+		modelPath, modelStats->nNumVertices, modelStats->nNumIndices, modelStats->nNumMaterials, modelStats->nNumSubmodels);
+	LogIntegration(geometryMessage);
 	if (!ConfigureSyntheticTurretAttachments(modelHandle))
 	{
 		SetIntegrationStatus("BasicEngine renderer integration - synthetic turret setup failed");
@@ -867,6 +972,9 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 
 void RendererIntegrationShutdown()
 {
+	InterfaceInstance* interfaceInstance = InterfaceInstanceMain();
+	if (interfaceInstance != NULL) interfaceInstance->SetRendererSubmitCallback(NULL, NULL);
+	g_axInterfaceDrawCommands.clear();
 	ResetAttachedWheelModels();
 	g_xLoadedModel.Free();
 	g_xSceneAdapter.Shutdown();
@@ -889,6 +997,7 @@ void RendererIntegrationShutdown()
 	g_bFirstFrameLogged = false;
 	g_bUIFrameLogged = false;
 	g_bTurretFrameLogged = false;
+	g_bInterfaceSinkFrameLogged = false;
 }
 
 void RendererIntegrationResize(uint32_t width, uint32_t height)
@@ -911,6 +1020,12 @@ bool RendererIntegrationDraw()
 	RECT clientRect = {};
 	if (g_hWindow == NULL || !GetClientRect(g_hWindow, &clientRect) || clientRect.right <= 0 || clientRect.bottom <= 0) return false;
 	BuildCamera(static_cast<float>(clientRect.right) / static_cast<float>(clientRect.bottom));
+	if (!CaptureInterfaceFrame())
+	{
+		if (!g_bInterfaceSinkFrameLogged) LogIntegration("Interface renderer command capture failed");
+		SetWindowTextA(g_hWindow, "BasicEngine renderer integration - Interface capture failed");
+		return false;
+	}
 	g_xDrawContext.pView = &g_xView;
 	g_xDrawContext.pProjection = &g_xProjection;
 	if (!g_pRenderer->BeginRenderFrame(0.035f, 0.055f, 0.086f, 1.0f))
@@ -966,21 +1081,15 @@ bool RendererIntegrationDraw()
 	}
 	if (drew && g_bUIDrawBatchInitialized)
 	{
-		const uint32_t accent = g_pBackendName[0] == 'V' ? 0xA77BFFFF : 0x34B7F1FF;
 		drew = g_xUIDrawBatch.Begin(static_cast<uint32_t>(clientRect.right),
 			static_cast<uint32_t>(clientRect.bottom), surfaceScissor) &&
-			g_xUIDrawBatch.AddQuad(16.0f, 16.0f, 248.0f, 32.0f, 0x101A2BCC, 0.0f, 0.0f, 1.0f, 1.0f,
-				RendererTextureHandle(), RENDERER_BLEND_ALPHA) &&
-			g_xUIDrawBatch.AddQuad(24.0f, 24.0f, 168.0f, 4.0f, accent, 0.0f, 0.0f, 1.0f, 1.0f,
-				RendererTextureHandle(), RENDERER_BLEND_OPAQUE) &&
-			g_xUIDrawBatch.AddQuad(200.0f, 22.0f, 12.0f, 12.0f, 0x55D889FF, 0.0f, 0.0f, 1.0f, 1.0f,
-				RendererTextureHandle(), RENDERER_BLEND_OPAQUE) &&
-			g_xUIDrawBatch.AddLine(24.0f, 40.0f, 0x6E839FFF, 256.0f, 40.0f, 0x6E839FFF,
-				RENDERER_BLEND_ALPHA) && g_xUIDrawBatch.Flush();
+			AppendInterfaceDrawCommands() && g_xUIDrawBatch.Flush();
 		if (drew && !g_bUIFrameLogged)
 		{
 			LogIntegration("Renderer 2D overlay pass completed");
+			LogIntegration("Interface command sink pass completed");
 			g_bUIFrameLogged = true;
+			g_bInterfaceSinkFrameLogged = true;
 		}
 	}
 	const bool presented = g_pRenderer->EndRenderFrame();

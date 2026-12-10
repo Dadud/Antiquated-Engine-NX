@@ -84,6 +84,12 @@ Write-Host 'Building the renderer library and Engine model shader formats.'
 if ($LASTEXITCODE -ne 0) { throw "Renderer build failed with exit code $LASTEXITCODE." }
 
 $engineProject = Join-Path $repositoryRoot 'Pub\Projects\Engine.vcxproj'
+$interfaceProject = Join-Path $repositoryRoot 'Pub\Projects\Interface.vcxproj'
+$interfaceBuildArgs = @('/p:Configuration=Debug DX9', '/p:Platform=Win32', "/p:PlatformToolset=$PlatformToolset", '/m')
+Write-Host "Building the Interface command sink with platform toolset $PlatformToolset."
+& $msbuild $interfaceProject @interfaceBuildArgs
+if ($LASTEXITCODE -ne 0) { throw "Interface build failed with exit code $LASTEXITCODE." }
+
 Write-Host "Building the Engine with retained ATM source assets and platform toolset $PlatformToolset."
 $engineBuildArgs = @('/p:Configuration=Debug DX9', '/p:Platform=Win32', "/p:PlatformToolset=$PlatformToolset", '/p:EngineRendererRetainCPUAssets=true', '/m')
 if ($VerboseATMLoader) { $engineBuildArgs += '/p:EngineRendererLoaderVerbose=true' }

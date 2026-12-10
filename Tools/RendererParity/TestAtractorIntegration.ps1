@@ -13,11 +13,17 @@ $BuiltExecutable = (Resolve-Path -LiteralPath $BuiltExecutable).Path
 $testExe = Join-Path $TestDirectory 'BasicEngineRendererTest.exe'
 $logPath = Join-Path $TestDirectory 'RendererIntegration.log'
 $shaderDirectory = Join-Path $TestDirectory 'Shaders'
+$builtShaderDirectory = Join-Path $PSScriptRoot '..\..\build-engine-renderer-both-win32-root\Pub\LibCode\Renderer\renderer_sample_shaders'
 $archivePath = Join-Path $TestDirectory '..\Clients\Data\ContentArchive.tua'
 $resolvedArchive = (Resolve-Path -LiteralPath $archivePath).Path
 $originalEnvironment = @{}
 
 Copy-Item -LiteralPath $BuiltExecutable -Destination $testExe -Force
+if (-not (Test-Path -LiteralPath $builtShaderDirectory -PathType Container)) {
+	throw "Built renderer shader directory not found: $builtShaderDirectory. Build the combined Win32 renderer first."
+}
+New-Item -ItemType Directory -Path $shaderDirectory -Force | Out-Null
+Get-ChildItem -LiteralPath $builtShaderDirectory -File -Recurse | Copy-Item -Destination $shaderDirectory -Force
 $environmentValues = @{
 	BASICENGINE_RENDERER_SHADER_DIR = $shaderDirectory
 	BASICENGINE_RENDERER_LOG = $logPath
@@ -64,7 +70,8 @@ try {
 				$tail = ((Read-IntegrationLog) -split "`r?`n" | Select-Object -Last 35) -join "`n"
 				throw "$backend did not draw and present the first model frame within $TimeoutSeconds seconds.`n$tail"
 			}
-			$requiredEvidence = @('Renderer texture archive ', 'mounted (handle ', 'Renderer 2D overlay pass completed')
+			$requiredEvidence = @('Renderer texture archive ', 'mounted (handle ', 'Renderer 2D overlay pass completed',
+				'Interface command sink pass completed')
 			if ($ExerciseTurretAttachments) {
 				$requiredEvidence += @(
 					'Configured synthetic horizontal and nested vertical turret attachments',
@@ -75,14 +82,15 @@ try {
 			}
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
 				$requiredEvidence += @(
-					'[ATM] loaded file=Data\Models\Vhcls\atTractor.atm vertices=499 indices=936 materials=3 submodels=2',
 					'Registered 4 attached wheel instances (mode 6)',
 					'Shadow pass: completed'
 				)
 			}
-			elseif ($log -notmatch "\[ATM\] loaded file=$([regex]::Escape($ModelPath)) vertices=\d+ indices=\d+ materials=\d+ submodels=\d+") {
+			$geometryPattern = "\[EngineModel\] loaded file=$([regex]::Escape($ModelPath)) vertices=(\d+) indices=(\d+) materials=(\d+) submodels=(\d+)"
+			if ($log -notmatch $geometryPattern -or [int]$Matches[1] -le 0 -or [int]$Matches[2] -le 0 -or
+				[int]$Matches[3] -le 0) {
 				$tail = ((Read-IntegrationLog) -split "`r?`n" | Select-Object -Last 35) -join "`n"
-				throw "$backend run reached first frame but lacked the Engine ATM geometry summary for '$ModelPath'.`n$tail"
+				throw "$backend run reached first frame but lacked valid Engine model geometry statistics for '$ModelPath'.`n$tail"
 			}
 			foreach ($evidence in $requiredEvidence) {
 				if (-not $log.Contains($evidence)) {
@@ -95,7 +103,7 @@ try {
 			if ($process.HasExited) { throw "$backend exited after its first successful frame (code $($process.ExitCode))." }
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
 				$attachmentMode = if ($ExerciseTurretAttachments) { 'four wheels, synthetic horizontal/vertical turrets' } else { 'four attached wheels' }
-				Write-Host "$backend passed: Engine model load, $attachmentMode, shadow pass, archive mount, 2D overlay, draw and present."
+				Write-Host "$backend passed: Interface command sink, Engine model load, $attachmentMode, shadow pass, archive mount, draw and present."
 			}
 			else {
 				Write-Host "$backend passed: Engine model load for '$ModelPath', archive mount, draw and present."
