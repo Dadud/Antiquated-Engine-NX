@@ -18,6 +18,15 @@ VulkanDevice::VulkanDevice()
 	, m_frameOpen(false)
 	, m_renderPassOpen(false)
 	, m_swapChainDirty(false)
+	, m_surfaceReadbackSupported(false)
+	, m_captureRequested(false)
+	, m_captureReady(false)
+	, m_captureMemoryCoherent(false)
+	, m_captureWidth(0)
+	, m_captureHeight(0)
+	, m_captureAllocationSize(0)
+	, m_captureBuffer(VK_NULL_HANDLE)
+	, m_captureMemory(VK_NULL_HANDLE)
 	, m_computeSupported(false)
 	, m_commandBuffersAllocated(false)
 	, m_boundPipeline(-1)
@@ -160,6 +169,7 @@ void VulkanDevice::Shutdown()
 	{
 		vkDeviceWaitIdle(m_device);
 		ResetDrawDescriptorPools();
+		DestroyFrameCapture();
 		DestroyPipelines();
 		DestroyFrameResources();
 		DestroyTextures();
@@ -194,6 +204,13 @@ void VulkanDevice::Shutdown()
 	m_renderPassOpen = false;
 	m_activeRenderTarget = -1;
 	m_swapChainDirty = false;
+	m_surfaceReadbackSupported = false;
+	m_captureRequested = false;
+	m_captureReady = false;
+	m_captureMemoryCoherent = false;
+	m_captureWidth = 0;
+	m_captureHeight = 0;
+	m_captureAllocationSize = 0;
 	m_computeSupported = false;
 	m_commandBuffersAllocated = false;
 	m_boundPipeline = -1;
@@ -307,6 +324,39 @@ bool VulkanDevice::EndRenderFrame()
 	if (!m_renderPassOpen) return false;
 	vkCmdEndRenderPass(commandBuffer);
 	m_renderPassOpen = false;
+	const uint32_t submittedFrameIndex = m_frameIndex;
+	if (m_captureRequested)
+	{
+		VkImageMemoryBarrier toTransfer = {};
+		toTransfer.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+		toTransfer.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+		toTransfer.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+		toTransfer.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+		toTransfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+		toTransfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		toTransfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		toTransfer.image = m_swapChainImages[m_swapChainImageIndex];
+		toTransfer.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		toTransfer.subresourceRange.levelCount = 1;
+		toTransfer.subresourceRange.layerCount = 1;
+		vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+			VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &toTransfer);
+		VkBufferImageCopy copyRegion = {};
+		copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		copyRegion.imageSubresource.layerCount = 1;
+		copyRegion.imageExtent.width = m_captureWidth;
+		copyRegion.imageExtent.height = m_captureHeight;
+		copyRegion.imageExtent.depth = 1;
+		vkCmdCopyImageToBuffer(commandBuffer, m_swapChainImages[m_swapChainImageIndex],
+			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_captureBuffer, 1, &copyRegion);
+		VkImageMemoryBarrier toPresent = toTransfer;
+		toPresent.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+		toPresent.dstAccessMask = 0;
+		toPresent.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+		toPresent.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+		vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &toPresent);
+	}
 	if (vkEndCommandBuffer(commandBuffer) != VK_SUCCESS)
 	{
 		m_frameOpen = false;
@@ -349,6 +399,49 @@ bool VulkanDevice::EndRenderFrame()
 	presentInfo.pSwapchains = &m_swapChain;
 	presentInfo.pImageIndices = &m_swapChainImageIndex;
 	VkResult presentResult = vkQueuePresentKHR(m_presentQueue, &presentInfo);
+	if (m_captureRequested && vkWaitForFences(m_device, 1, &m_inFlight[submittedFrameIndex],
+		VK_TRUE, UINT64_MAX) == VK_SUCCESS)
+	{
+		void* pMapped = NULL;
+		if (vkMapMemory(m_device, m_captureMemory, 0, VK_WHOLE_SIZE, 0, &pMapped) == VK_SUCCESS)
+		{
+			bool captureValid = true;
+			if (!m_captureMemoryCoherent)
+			{
+				VkMappedMemoryRange range = {};
+				range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+				range.memory = m_captureMemory;
+				range.size = VK_WHOLE_SIZE;
+				captureValid = vkInvalidateMappedMemoryRanges(m_device, 1, &range) == VK_SUCCESS;
+			}
+			try
+			{
+				if (captureValid)
+				{
+					const size_t byteCount = static_cast<size_t>(m_captureWidth) * m_captureHeight * 4;
+					m_capturePixels.resize(byteCount);
+					const uint8_t* source = static_cast<const uint8_t*>(pMapped);
+					const bool bgra = m_swapChainFormat == VK_FORMAT_B8G8R8A8_UNORM ||
+						m_swapChainFormat == VK_FORMAT_B8G8R8A8_SRGB;
+					for (size_t i = 0; i < byteCount; i += 4)
+					{
+						m_capturePixels[i] = source[i + (bgra ? 2 : 0)];
+						m_capturePixels[i + 1] = source[i + 1];
+						m_capturePixels[i + 2] = source[i + (bgra ? 0 : 2)];
+						m_capturePixels[i + 3] = source[i + 3];
+					}
+					m_captureReady = true;
+				}
+			}
+			catch (...)
+			{
+				m_capturePixels.clear();
+				m_captureReady = false;
+			}
+			vkUnmapMemory(m_device, m_captureMemory);
+		}
+	}
+	m_captureRequested = false;
 	m_frameOpen = false;
 	m_boundPipeline = -1;
 	m_vertexBufferBound = false;
@@ -363,6 +456,75 @@ bool VulkanDevice::EndRenderFrame()
 	}
 	if (presentResult != VK_SUCCESS) return false;
 	return true;
+}
+
+bool VulkanDevice::RequestFrameReadback()
+{
+	if (m_device == VK_NULL_HANDLE || !m_frameOpen || m_activeRenderTarget >= 0 ||
+		!m_surfaceReadbackSupported ||
+		(m_swapChainFormat != VK_FORMAT_B8G8R8A8_UNORM && m_swapChainFormat != VK_FORMAT_B8G8R8A8_SRGB &&
+		 m_swapChainFormat != VK_FORMAT_R8G8B8A8_UNORM && m_swapChainFormat != VK_FORMAT_R8G8B8A8_SRGB))
+		return false;
+	DestroyFrameCapture();
+	if (m_swapChainExtent.width == 0 || m_swapChainExtent.height == 0 ||
+		static_cast<uint64_t>(m_swapChainExtent.width) * m_swapChainExtent.height > UINT64_MAX / 4) return false;
+	m_captureWidth = m_swapChainExtent.width;
+	m_captureHeight = m_swapChainExtent.height;
+	VkBufferCreateInfo bufferInfo = {};
+	bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+	bufferInfo.size = static_cast<VkDeviceSize>(m_captureWidth) * m_captureHeight * 4;
+	bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+	bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	if (vkCreateBuffer(m_device, &bufferInfo, NULL, &m_captureBuffer) != VK_SUCCESS) return false;
+	VkMemoryRequirements requirements = {};
+	vkGetBufferMemoryRequirements(m_device, m_captureBuffer, &requirements);
+	uint32_t memoryType = 0;
+	VkMemoryPropertyFlags selectedFlags = 0;
+	if (!FindMemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+		VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &memoryType, &selectedFlags))
+	{
+		DestroyFrameCapture();
+		return false;
+	}
+	VkMemoryAllocateInfo allocation = {};
+	allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+	allocation.allocationSize = requirements.size;
+	allocation.memoryTypeIndex = memoryType;
+	if (vkAllocateMemory(m_device, &allocation, NULL, &m_captureMemory) != VK_SUCCESS ||
+		vkBindBufferMemory(m_device, m_captureBuffer, m_captureMemory, 0) != VK_SUCCESS)
+	{
+		DestroyFrameCapture();
+		return false;
+	}
+	m_captureAllocationSize = requirements.size;
+	m_captureMemoryCoherent = (selectedFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0;
+	m_captureReady = false;
+	m_captureRequested = true;
+	return true;
+}
+
+bool VulkanDevice::GetFrameReadback(std::vector<uint8_t>* pRGBA, uint32_t* pWidth, uint32_t* pHeight)
+{
+	if (m_frameOpen || !m_captureReady || pRGBA == NULL || pWidth == NULL || pHeight == NULL) return false;
+	*pWidth = m_captureWidth;
+	*pHeight = m_captureHeight;
+	pRGBA->swap(m_capturePixels);
+	m_captureReady = false;
+	return true;
+}
+
+void VulkanDevice::DestroyFrameCapture()
+{
+	if (m_device != VK_NULL_HANDLE)
+	{
+		if (m_captureBuffer != VK_NULL_HANDLE) vkDestroyBuffer(m_device, m_captureBuffer, NULL);
+		if (m_captureMemory != VK_NULL_HANDLE) vkFreeMemory(m_device, m_captureMemory, NULL);
+	}
+	m_captureBuffer = VK_NULL_HANDLE;
+	m_captureMemory = VK_NULL_HANDLE;
+	m_captureAllocationSize = 0;
+	m_captureRequested = false;
+	m_captureReady = false;
 }
 
 bool VulkanDevice::ResizeRenderSurface(uint32_t width, uint32_t height)
@@ -2289,6 +2451,7 @@ bool VulkanDevice::CreateSwapChain()
 	VkSurfaceCapabilitiesKHR surfaceCapabilities = {};
 	if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_physicalDevice, m_surface, &surfaceCapabilities) != VK_SUCCESS) return false;
 	if ((surfaceCapabilities.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) == 0) return false;
+	m_surfaceReadbackSupported = (surfaceCapabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
 	uint32_t formatCount = 0;
 	if (vkGetPhysicalDeviceSurfaceFormatsKHR(m_physicalDevice, m_surface, &formatCount, NULL) != VK_SUCCESS || formatCount == 0) return false;
 	std::vector<VkSurfaceFormatKHR> formats(formatCount);
@@ -2366,7 +2529,8 @@ bool VulkanDevice::CreateSwapChain()
 	swapChainInfo.imageColorSpace = selectedFormat.colorSpace;
 	swapChainInfo.imageExtent = extent;
 	swapChainInfo.imageArrayLayers = 1;
-	swapChainInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+	swapChainInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+		(m_surfaceReadbackSupported ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
 	if (m_graphicsQueueFamily != m_presentQueueFamily)
 	{
 		swapChainInfo.imageSharingMode = VK_SHARING_MODE_CONCURRENT;

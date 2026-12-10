@@ -2,6 +2,7 @@
 #define PUB_RENDERER_IRENDERERBACKEND_H
 
 #include <stdint.h>
+#include <vector>
 
 enum RendererBackendType
 {
@@ -274,6 +275,12 @@ public:
 	virtual void Shutdown() = 0;
 	virtual bool BeginRenderFrame(float red, float green, float blue, float alpha) = 0;
 	virtual bool EndRenderFrame() = 0;
+	// Request a one-shot copy of the default surface at frame end, then retrieve it after EndRenderFrame.
+	virtual bool RequestFrameReadback() { return false; }
+	virtual bool GetFrameReadback(std::vector<uint8_t>* pRGBA, uint32_t* pWidth, uint32_t* pHeight)
+	{
+		(void)pRGBA; (void)pWidth; (void)pHeight; return false;
+	}
 	virtual bool ResizeRenderSurface(uint32_t width, uint32_t height) = 0;
 	// Sets a target-local viewport. The rectangle must be non-empty and fit inside the active surface or target.
 	virtual bool SetViewport(const RendererViewport& viewport) = 0;

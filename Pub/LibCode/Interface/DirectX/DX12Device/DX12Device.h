@@ -31,6 +31,8 @@ public:
 	bool Initialise(const RendererDeviceCreateInfo& createInfo) override;
 	bool BeginRenderFrame(float red, float green, float blue, float alpha) override;
 	bool EndRenderFrame() override;
+	bool RequestFrameReadback() override;
+	bool GetFrameReadback(std::vector<uint8_t>* pRGBA, uint32_t* pWidth, uint32_t* pHeight) override;
 	bool ResizeRenderSurface(uint32_t width, uint32_t height) override;
 	bool SetViewport(const RendererViewport& viewport) override;
 	bool SetScissorRect(const RendererScissorRect& rect) override;
@@ -131,6 +133,12 @@ private:
 	char m_deviceName[128];
 	unsigned int m_frameIndex;
 	bool m_frameOpen;
+	bool m_captureRequested;
+	bool m_captureReady;
+	uint32_t m_captureWidth;
+	uint32_t m_captureHeight;
+	uint32_t m_captureRowPitch;
+	uint64_t m_captureTotalBytes;
 	int m_activeRenderTarget;
 	int m_boundPipeline;
 	bool m_vertexBufferBound;
@@ -155,6 +163,8 @@ private:
 	Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> m_commandList;
 	Microsoft::WRL::ComPtr<ID3D12Resource> m_renderTargets[kFrameCount];
 	Microsoft::WRL::ComPtr<ID3D12Resource> m_depthStencil[kFrameCount];
+	Microsoft::WRL::ComPtr<ID3D12Resource> m_captureReadback;
+	std::vector<uint8_t> m_capturePixels;
 	Microsoft::WRL::ComPtr<ID3D12Fence> m_fence;
 	std::vector<BufferResource> m_buffers;
 	std::vector<PipelineResource> m_pipelines;

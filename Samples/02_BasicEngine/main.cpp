@@ -25,6 +25,9 @@
 #include "OSD.h"
 #include "RendererIntegration.h"
 #include "Scene.h"
+#ifdef BASICENGINE_RENDERER_INTEGRATION
+#include "EngineRendererModel.h"
+#endif
 
 #include <string.h>
 #include <stdlib.h>
@@ -35,6 +38,7 @@ bool gbRendererParityShadowReceiver = false;
 char gszRendererParityModelPath[512] = "Data\\Samples\\caveman1.atm";
 float gfRendererParityCameraDistanceScale = 1.0f;
 int gnRendererParityLODLevel = 0;
+int gnRendererParityCaptureDelayFrames = 0;
 #ifdef BASICENGINE_RENDERER_INTEGRATION
 bool gbRendererBackendMode = false;
 RendererBackendType geRendererBackendType = RENDERER_BACKEND_NONE;
@@ -204,6 +208,26 @@ void	MainUpdate( uint32 ulUpdateTime )
 			
 	// Signal end of this pass
 	InterfaceEndRender();
+	#ifdef BASICENGINE_RENDERER_INTEGRATION
+	if ( gbRendererParityMode )
+	{
+		char capturePath[MAX_PATH];
+		const DWORD capturePathLength = GetEnvironmentVariableA("BASICENGINE_RENDERER_GPU_CAPTURE_PATH",
+			capturePath, MAX_PATH);
+		if ( capturePathLength > 0 && capturePathLength < MAX_PATH && gnRendererParityCaptureDelayFrames > 0 )
+		{
+			--gnRendererParityCaptureDelayFrames;
+		}
+		else if ( capturePathLength > 0 && capturePathLength < MAX_PATH )
+		{
+			if ( EngineRendererCaptureDX9BackBuffer(capturePath) )
+			{
+				SetEnvironmentVariableA("BASICENGINE_RENDERER_GPU_CAPTURE_PATH", "");
+			}
+			else OutputDebugStringA("DX9 parity backbuffer readback failed.\n");
+		}
+	}
+	#endif
 
 	// Present the results to the user
 	InterfacePresent();
@@ -284,6 +308,10 @@ INT WINAPI WinMain( HINSTANCE hInst, HINSTANCE, LPSTR lpCmdLine, INT )
 			int nLevel = atoi( pLODLevel + 11 );
 			if ( nLevel >= 0 && nLevel <= 3 ) gnRendererParityLODLevel = nLevel;
 		}
+		char capturePath[MAX_PATH];
+		const DWORD capturePathLength = GetEnvironmentVariableA("BASICENGINE_RENDERER_GPU_CAPTURE_PATH",
+			capturePath, MAX_PATH);
+		if ( capturePathLength > 0 && capturePathLength < MAX_PATH ) gnRendererParityCaptureDelayFrames = 1;
 	}
 
 	MainInitialise();

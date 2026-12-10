@@ -1,8 +1,60 @@
 
 #include "EngineDX.h"
+#include "../Renderer/EngineRendererModel.h"
 
 #include <stdio.h>
 #include <time.h>
+
+namespace
+{
+	fnEngineRendererLegacyModelSubmit g_pEngineRendererLegacyModelSubmit = NULL;
+	void* g_pEngineRendererLegacyModelSubmitContext = NULL;
+}
+
+void EngineRendererSetLegacyModelSubmitCallback(fnEngineRendererLegacyModelSubmit pCallback, void* pContext)
+{
+	g_pEngineRendererLegacyModelSubmit = pCallback;
+	g_pEngineRendererLegacyModelSubmitContext = pContext;
+}
+
+EngineRendererLegacyModelSubmitResult EngineRendererSubmitLegacyModelDraw(MODEL_RENDER_DATA* pModelData,
+	const ENGINEMATRIX* pWorldMatrix, uint32_t ulRenderFlags, bool bShadowPass, int* pnPolyCount)
+{
+	if (g_pEngineRendererLegacyModelSubmit == NULL) return ENGINE_RENDERER_LEGACY_MODEL_NOT_HANDLED;
+	return g_pEngineRendererLegacyModelSubmit(g_pEngineRendererLegacyModelSubmitContext,
+		pModelData, pWorldMatrix, ulRenderFlags, bShadowPass, pnPolyCount);
+}
+
+bool EngineRendererCaptureDX9BackBuffer(const char* szPath)
+{
+	if (mpEngineDevice == NULL || szPath == NULL || szPath[0] == 0) return false;
+	IDirect3DSurface9* pBackBuffer = NULL;
+	IDirect3DSurface9* pResolvedSurface = NULL;
+	IDirect3DSurface9* pSystemSurface = NULL;
+	HRESULT hr = mpEngineDevice->GetRenderTarget(0, &pBackBuffer);
+	if (SUCCEEDED(hr) && pBackBuffer != NULL)
+	{
+		D3DSURFACE_DESC description = {};
+		hr = pBackBuffer->GetDesc(&description);
+		IDirect3DSurface9* pCaptureSource = pBackBuffer;
+		if (SUCCEEDED(hr) && description.MultiSampleType != D3DMULTISAMPLE_NONE)
+		{
+			hr = mpEngineDevice->CreateRenderTarget(description.Width, description.Height, description.Format,
+				D3DMULTISAMPLE_NONE, 0, FALSE, &pResolvedSurface, NULL);
+			if (SUCCEEDED(hr)) hr = mpEngineDevice->StretchRect(pBackBuffer, NULL, pResolvedSurface, NULL, D3DTEXF_NONE);
+			pCaptureSource = pResolvedSurface;
+		}
+		if (SUCCEEDED(hr))
+			hr = mpEngineDevice->CreateOffscreenPlainSurface(description.Width, description.Height,
+				description.Format, D3DPOOL_SYSTEMMEM, &pSystemSurface, NULL);
+		if (SUCCEEDED(hr)) hr = mpEngineDevice->GetRenderTargetData(pCaptureSource, pSystemSurface);
+		if (SUCCEEDED(hr)) hr = D3DXSaveSurfaceToFileA(szPath, D3DXIFF_BMP, pSystemSurface, NULL, NULL);
+	}
+	if (pSystemSurface != NULL) pSystemSurface->Release();
+	if (pResolvedSurface != NULL) pResolvedSurface->Release();
+	if (pBackBuffer != NULL) pBackBuffer->Release();
+	return SUCCEEDED(hr);
+}
 
 
 #include <Engine.h>
@@ -1308,6 +1360,15 @@ uint32		ulTick = mulLastRenderingTick;
  * Params      :
  * Description : Draws the specified model
  ***************************************************************************/
+static int ModelRenderDXSubmitOrDraw(MODEL_RENDER_DATA* pxModelData, const ENGINEMATRIX* pWorldMatrix,
+	uint32 ulRenderFlags)
+{
+	int rendererPolyCount = 0;
+	const EngineRendererLegacyModelSubmitResult result = EngineRendererSubmitLegacyModelDraw(pxModelData,
+		pWorldMatrix, ulRenderFlags, ModelRenderingIsShadowPass() != FALSE, &rendererPolyCount);
+	if (result == ENGINE_RENDERER_LEGACY_MODEL_NOT_HANDLED) return RenderDXMesh(pxModelData, ulRenderFlags);
+	return result == ENGINE_RENDERER_LEGACY_MODEL_SUBMITTED ? rendererPolyCount : 0;
+}
 int		ModelRenderImplDX( int nModelHandle, const VECT* pxPos, const VECT* pxRot, uint32 ulRenderFlags, const ENGINEQUATERNION* pxQuat )
 {
 MODEL_RENDER_DATA*		pxModelData = &maxModelRenderData[ nModelHandle ];
@@ -1436,11 +1497,11 @@ BOOL	bWheelsOnly = ( (ulRenderFlags & RENDER_FLAGS_WHEELS_ONLY) != 0 ) ? TRUE : 
 		}
 			
 		ModelRenderKeyframeAnimationGenerateBaseMesh( pxModelData, ulTick );
-		nPolyCount += RenderDXMesh( pxModelData, ulRenderFlags );
+		nPolyCount += ModelRenderDXSubmitOrDraw(pxModelData, &matOriginalWorld, ulRenderFlags);
 		break;
 	default:
 		// If its a static mesh
-		nPolyCount += RenderDXMesh( pxModelData, ulRenderFlags );
+		nPolyCount += ModelRenderDXSubmitOrDraw(pxModelData, &matOriginalWorld, ulRenderFlags);
 		break;
 	}
 

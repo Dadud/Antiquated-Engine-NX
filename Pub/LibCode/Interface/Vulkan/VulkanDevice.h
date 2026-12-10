@@ -24,6 +24,8 @@ public:
 	void Shutdown() override;
 	bool BeginRenderFrame(float red, float green, float blue, float alpha) override;
 	bool EndRenderFrame() override;
+	bool RequestFrameReadback() override;
+	bool GetFrameReadback(std::vector<uint8_t>* pRGBA, uint32_t* pWidth, uint32_t* pHeight) override;
 	bool ResizeRenderSurface(uint32_t width, uint32_t height) override;
 	bool SetViewport(const RendererViewport& viewport) override;
 	bool SetScissorRect(const RendererScissorRect& rect) override;
@@ -79,6 +81,7 @@ private:
 	void DestroyPipelines();
 	void DestroyTextures();
 	void DestroyTextureBindingResources();
+	void DestroyFrameCapture();
 	bool RecreateSwapChain();
 	int FindBuffer(RendererBufferHandle handle) const;
 	VkBuffer GetBufferResource(const BufferResource& buffer) const;
@@ -149,6 +152,16 @@ private:
 	bool m_frameOpen;
 	bool m_renderPassOpen;
 	bool m_swapChainDirty;
+	bool m_surfaceReadbackSupported;
+	bool m_captureRequested;
+	bool m_captureReady;
+	bool m_captureMemoryCoherent;
+	uint32_t m_captureWidth;
+	uint32_t m_captureHeight;
+	VkDeviceSize m_captureAllocationSize;
+	VkBuffer m_captureBuffer;
+	VkDeviceMemory m_captureMemory;
+	std::vector<uint8_t> m_capturePixels;
 	bool m_computeSupported;
 	bool m_commandBuffersAllocated;
 	int m_boundPipeline;

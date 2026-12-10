@@ -33,6 +33,12 @@ DX12Device::DX12Device()
 	, m_height(0)
 	, m_frameIndex(0)
 	, m_frameOpen(false)
+	, m_captureRequested(false)
+	, m_captureReady(false)
+	, m_captureWidth(0)
+	, m_captureHeight(0)
+	, m_captureRowPitch(0)
+	, m_captureTotalBytes(0)
 	, m_activeRenderTarget(-1)
 	, m_boundPipeline(-1)
 	, m_vertexBufferBound(false)
@@ -1423,6 +1429,8 @@ void DX12Device::Shutdown()
 	ReleaseTextures();
 	ReleaseBuffers();
 	ReleaseRenderTargets();
+	m_captureReadback.Reset();
+	m_capturePixels.clear();
 	m_commandList.Reset();
 	for (unsigned int i = 0; i < kFrameCount; ++i)
 	{
@@ -1448,6 +1456,12 @@ void DX12Device::Shutdown()
 	m_deviceName[0] = 0;
 	m_frameIndex = 0;
 	m_frameOpen = false;
+	m_captureRequested = false;
+	m_captureReady = false;
+	m_captureWidth = 0;
+	m_captureHeight = 0;
+	m_captureRowPitch = 0;
+	m_captureTotalBytes = 0;
 	m_activeRenderTarget = -1;
 	m_fenceValue = 0;
 }
@@ -1500,13 +1514,72 @@ HRESULT DX12Device::EndFrame()
 	}
 	if (m_activeRenderTarget >= 0 && !SetDefaultRenderTarget()) return E_UNEXPECTED;
 
-	D3D12_RESOURCE_BARRIER barrier = {};
-	barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-	barrier.Transition.pResource = m_renderTargets[m_frameIndex].Get();
-	barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-	barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
-	barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
-	m_commandList->ResourceBarrier(1, &barrier);
+	bool captureRecorded = false;
+	if (m_captureRequested)
+	{
+		D3D12_RESOURCE_DESC sourceDesc = m_renderTargets[m_frameIndex]->GetDesc();
+		D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint = {};
+		UINT rowCount = 0;
+		UINT64 rowSize = 0;
+		UINT64 totalBytes = 0;
+		m_device->GetCopyableFootprints(&sourceDesc, 0, 1, 0, &footprint, &rowCount, &rowSize, &totalBytes);
+		D3D12_HEAP_PROPERTIES heapProperties = {};
+		heapProperties.Type = D3D12_HEAP_TYPE_READBACK;
+		heapProperties.CreationNodeMask = 1;
+		heapProperties.VisibleNodeMask = 1;
+		D3D12_RESOURCE_DESC bufferDesc = {};
+		bufferDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+		bufferDesc.Width = totalBytes;
+		bufferDesc.Height = 1;
+		bufferDesc.DepthOrArraySize = 1;
+		bufferDesc.MipLevels = 1;
+		bufferDesc.SampleDesc.Count = 1;
+		bufferDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+		HRESULT captureResult = m_device->CreateCommittedResource(&heapProperties, D3D12_HEAP_FLAG_NONE,
+			&bufferDesc, D3D12_RESOURCE_STATE_COPY_DEST, NULL, IID_PPV_ARGS(&m_captureReadback));
+		if (FAILED(captureResult))
+		{
+			m_captureRequested = false;
+			m_captureReady = false;
+		}
+		else
+		{
+			D3D12_RESOURCE_BARRIER captureBarrier = {};
+			captureBarrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+			captureBarrier.Transition.pResource = m_renderTargets[m_frameIndex].Get();
+			captureBarrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+			captureBarrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+			captureBarrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+			m_commandList->ResourceBarrier(1, &captureBarrier);
+			D3D12_TEXTURE_COPY_LOCATION sourceLocation = {};
+			sourceLocation.pResource = m_renderTargets[m_frameIndex].Get();
+			sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+			sourceLocation.SubresourceIndex = 0;
+			D3D12_TEXTURE_COPY_LOCATION destinationLocation = {};
+			destinationLocation.pResource = m_captureReadback.Get();
+			destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+			destinationLocation.PlacedFootprint = footprint;
+			m_commandList->CopyTextureRegion(&destinationLocation, 0, 0, 0, &sourceLocation, NULL);
+			captureBarrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
+			captureBarrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
+			m_commandList->ResourceBarrier(1, &captureBarrier);
+			m_captureWidth = static_cast<uint32_t>(sourceDesc.Width);
+			m_captureHeight = sourceDesc.Height;
+			m_captureRowPitch = footprint.Footprint.RowPitch;
+			m_captureTotalBytes = totalBytes;
+			captureRecorded = true;
+		}
+	}
+	if (!captureRecorded)
+	{
+		D3D12_RESOURCE_BARRIER barrier = {};
+		barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+		barrier.Transition.pResource = m_renderTargets[m_frameIndex].Get();
+		barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+		barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+		barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
+		m_commandList->ResourceBarrier(1, &barrier);
+	}
 	HRESULT hr = m_commandList->Close();
 	if (FAILED(hr))
 	{
@@ -1517,6 +1590,30 @@ HRESULT DX12Device::EndFrame()
 	m_commandQueue->ExecuteCommandLists(1, commandLists);
 	const HRESULT presentResult = m_swapChain->Present(1, 0);
 	const HRESULT waitResult = WaitForFrame();
+	if (captureRecorded && SUCCEEDED(waitResult))
+	{
+		D3D12_RANGE readRange = { 0, static_cast<SIZE_T>(m_captureTotalBytes) };
+		void* pMapped = NULL;
+		if (SUCCEEDED(m_captureReadback->Map(0, &readRange, &pMapped)))
+		{
+			const size_t rowBytes = static_cast<size_t>(m_captureWidth) * 4;
+			try
+			{
+				m_capturePixels.resize(rowBytes * m_captureHeight);
+				for (uint32_t y = 0; y < m_captureHeight; ++y)
+					std::memcpy(&m_capturePixels[static_cast<size_t>(y) * rowBytes],
+						static_cast<const uint8_t*>(pMapped) + static_cast<size_t>(y) * m_captureRowPitch, rowBytes);
+				m_captureReady = true;
+			}
+			catch (...)
+			{
+				m_capturePixels.clear();
+				m_captureReady = false;
+			}
+			m_captureReadback->Unmap(0, NULL);
+		}
+	}
+	m_captureRequested = false;
 	if (SUCCEEDED(presentResult)) m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
 	m_frameOpen = false;
 	m_boundPipeline = -1;
@@ -1526,6 +1623,24 @@ HRESULT DX12Device::EndFrame()
 	m_boundIndexCount = 0;
 	if (FAILED(presentResult)) return presentResult;
 	return waitResult;
+}
+
+bool DX12Device::RequestFrameReadback()
+{
+	if (!m_frameOpen || m_activeRenderTarget >= 0 || !m_device) return false;
+	m_captureRequested = true;
+	m_captureReady = false;
+	return true;
+}
+
+bool DX12Device::GetFrameReadback(std::vector<uint8_t>* pRGBA, uint32_t* pWidth, uint32_t* pHeight)
+{
+	if (m_frameOpen || !m_captureReady || pRGBA == NULL || pWidth == NULL || pHeight == NULL) return false;
+	*pWidth = m_captureWidth;
+	*pHeight = m_captureHeight;
+	pRGBA->swap(m_capturePixels);
+	m_captureReady = false;
+	return true;
 }
 
 HRESULT DX12Device::Resize(unsigned int width, unsigned int height)

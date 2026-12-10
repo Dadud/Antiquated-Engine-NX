@@ -16,7 +16,10 @@
 #include <EngineMaths.h>
 
 #include <cstdio>
+#include <cstddef>
 #include <cstring>
+#include <deque>
+#include <fstream>
 #include <math.h>
 #include <utility>
 #include <unordered_map>
@@ -49,6 +52,21 @@ namespace
 	char g_szArchiveTextureFixture[MAX_PATH] = { 0 };
 	bool g_bExternalMaterialFixtureActive = false;
 	bool g_bExternalMaterialFrameLogged = false;
+	bool g_bLegacyModelRenderFixtureActive = false;
+	char g_szGPUCapturePath[MAX_PATH] = { 0 };
+	bool g_bLegacyModelRenderSubmitFailed = false;
+	EngineRendererBasicMaterialDrawContext* g_pLegacyModelRenderContext = NULL;
+	bool g_bLegacyModelRenderShadowPass = false;
+	struct LegacyModelRenderQueueEntry
+	{
+		int nModelHandle;
+		ENGINEMATRIX xWorld;
+		ENGINEMATRIX xNormal;
+		EngineRendererBasicMaterialDrawContext xDrawContext;
+	};
+	std::deque<LegacyModelRenderQueueEntry> g_axLegacyModelRenderQueue;
+	bool g_bLegacyShadowQueueLogged = false;
+	bool g_bLegacyMainQueueLogged = false;
 	Renderer2DBatch g_xUIDrawBatch;
 	bool g_bUIDrawBatchInitialized = false;
 	struct InterfaceDrawVertex
@@ -324,6 +342,46 @@ namespace
 		if (file == NULL) return;
 		fprintf(file, "%s\n", message);
 		fclose(file);
+	}
+
+	bool WriteRendererCaptureBMP(const char* path, const std::vector<uint8_t>& rgba, uint32_t width, uint32_t height)
+	{
+		if (path == NULL || path[0] == 0 || width == 0 || height == 0 ||
+			static_cast<uint64_t>(width) * height > (UINT32_MAX - 54) / 4 ||
+			rgba.size() != static_cast<size_t>(width) * height * 4) return false;
+		std::vector<uint8_t> header(54, 0);
+		header[0] = 'B'; header[1] = 'M';
+		const uint32_t pixelBytes = width * height * 4;
+		const uint32_t fileBytes = pixelBytes + 54;
+		auto write32 = [&header](size_t offset, uint32_t value)
+		{
+			header[offset] = static_cast<uint8_t>(value);
+			header[offset + 1] = static_cast<uint8_t>(value >> 8);
+			header[offset + 2] = static_cast<uint8_t>(value >> 16);
+			header[offset + 3] = static_cast<uint8_t>(value >> 24);
+		};
+		auto write16 = [&header](size_t offset, uint16_t value)
+		{
+			header[offset] = static_cast<uint8_t>(value);
+			header[offset + 1] = static_cast<uint8_t>(value >> 8);
+		};
+		write32(2, fileBytes); write32(10, 54); write32(14, 40);
+		write32(18, width); write32(22, height); write16(26, 1); write16(28, 32);
+		write32(34, pixelBytes);
+		std::ofstream file(path, std::ios::binary | std::ios::trunc);
+		if (!file) return false;
+		file.write(reinterpret_cast<const char*>(&header[0]), static_cast<std::streamsize>(header.size()));
+		for (uint32_t y = 0; y < height; ++y)
+		{
+			const size_t rowStart = static_cast<size_t>(height - 1 - y) * width * 4;
+			for (uint32_t x = 0; x < width; ++x)
+			{
+				const uint8_t bgra[4] = { rgba[rowStart + x * 4 + 2], rgba[rowStart + x * 4 + 1],
+					rgba[rowStart + x * 4], rgba[rowStart + x * 4 + 3] };
+				file.write(reinterpret_cast<const char*>(bgra), sizeof(bgra));
+			}
+		}
+		return file.good();
 	}
 
 	BOOL CaptureInterfaceRendererCommand(void* context, int layer, int primitiveType,
@@ -737,6 +795,101 @@ namespace
 			}
 		}
 		return false;
+	}
+
+	EngineRendererLegacyModelSubmitResult QueueLegacyModelRenderDraw(void*,
+		MODEL_RENDER_DATA* modelData, const ENGINEMATRIX* worldMatrix, uint32_t renderFlags,
+		bool shadowPass, int* polyCount)
+	{
+		(void)renderFlags;
+		if (!g_bLegacyModelRenderFixtureActive) return ENGINE_RENDERER_LEGACY_MODEL_NOT_HANDLED;
+		if (modelData == NULL || worldMatrix == NULL || polyCount == NULL || g_pLegacyModelRenderContext == NULL ||
+			shadowPass != g_bLegacyModelRenderShadowPass)
+		{
+			g_bLegacyModelRenderSubmitFailed = true;
+			return ENGINE_RENDERER_LEGACY_MODEL_FAILED;
+		}
+		const ptrdiff_t modelIndex = modelData - maxModelRenderData;
+		if (modelIndex < 0 || modelIndex >= MAX_MODELS_LOADED)
+		{
+			g_bLegacyModelRenderSubmitFailed = true;
+			return ENGINE_RENDERER_LEGACY_MODEL_FAILED;
+		}
+		try
+		{
+			g_axLegacyModelRenderQueue.push_back(LegacyModelRenderQueueEntry());
+		}
+		catch (...)
+		{
+			g_bLegacyModelRenderSubmitFailed = true;
+			return ENGINE_RENDERER_LEGACY_MODEL_FAILED;
+		}
+		LegacyModelRenderQueueEntry& entry = g_axLegacyModelRenderQueue.back();
+		entry.nModelHandle = static_cast<int>(modelIndex);
+		entry.xWorld = *worldMatrix;
+		entry.xNormal = entry.xWorld;
+		entry.xNormal._41 = entry.xNormal._42 = entry.xNormal._43 = 0.0f;
+		entry.xDrawContext = *g_pLegacyModelRenderContext;
+		entry.xDrawContext.pWorld = &entry.xWorld;
+		entry.xDrawContext.pNormalTransform = &entry.xNormal;
+		entry.xDrawContext.bShadowPass = shadowPass;
+		*polyCount = modelData->xStats.nNumIndices / 3;
+		return ENGINE_RENDERER_LEGACY_MODEL_SUBMITTED;
+	}
+
+	bool DrawLegacyModelRenderQueue(const EngineRendererSceneModelDraw* draws, uint32_t drawCount,
+		bool shadowPass, EngineRendererSceneDrawStats* stats)
+	{
+		if (!g_bLegacyModelRenderFixtureActive)
+			return g_xSceneAdapter.DrawModels(draws, drawCount, shadowPass, stats);
+		if (draws == NULL || drawCount == 0) return false;
+		g_axLegacyModelRenderQueue.clear();
+		g_bLegacyModelRenderSubmitFailed = false;
+		ModelRenderingSetShadowPass(shadowPass ? TRUE : FALSE);
+		for (uint32_t i = 0; i < drawCount; ++i)
+		{
+			EngineRendererBasicMaterialDrawContext* context =
+				static_cast<EngineRendererBasicMaterialDrawContext*>(draws[i].pDrawContext);
+			if (context == NULL || context->pWorld == NULL)
+			{
+				g_bLegacyModelRenderSubmitFailed = true;
+				break;
+			}
+			g_pLegacyModelRenderContext = context;
+			g_bLegacyModelRenderShadowPass = shadowPass;
+			EngineSetWorldMatrix(context->pWorld);
+			ModelRender(draws[i].nModelHandle, NULL, NULL, RENDER_FLAGS_NO_SUBMODELS);
+			g_pLegacyModelRenderContext = NULL;
+			if (g_bLegacyModelRenderSubmitFailed) break;
+		}
+		g_pLegacyModelRenderContext = NULL;
+		ModelRenderingSetShadowPass(FALSE);
+		if (g_bLegacyModelRenderSubmitFailed || g_axLegacyModelRenderQueue.size() != drawCount) return false;
+		std::vector<EngineRendererSceneModelDraw> rendererDraws;
+		try { rendererDraws.reserve(g_axLegacyModelRenderQueue.size()); }
+		catch (...) { return false; }
+		for (std::deque<LegacyModelRenderQueueEntry>::iterator it = g_axLegacyModelRenderQueue.begin();
+			it != g_axLegacyModelRenderQueue.end(); ++it)
+		{
+			EngineRendererSceneModelDraw draw = {};
+			draw.nModelHandle = it->nModelHandle;
+			draw.pDrawContext = &it->xDrawContext;
+			draw.bRefreshVertices = false;
+			rendererDraws.push_back(draw);
+		}
+		if (!g_xSceneAdapter.DrawModels(&rendererDraws[0], static_cast<uint32_t>(rendererDraws.size()),
+			shadowPass, stats)) return false;
+		if (shadowPass && !g_bLegacyShadowQueueLogged)
+		{
+			LogIntegration("Legacy Engine ModelRender calls submitted in shadow pass");
+			g_bLegacyShadowQueueLogged = true;
+		}
+		if (!shadowPass && !g_bLegacyMainQueueLogged)
+		{
+			LogIntegration("Legacy Engine ModelRender calls submitted in main pass");
+			g_bLegacyMainQueueLogged = true;
+		}
+		return true;
 	}
 
 	void MountRendererTextureArchiveFromEnvironment()
@@ -1519,9 +1672,22 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_bArchiveMaterialFrameLogged = false;
 	g_bExternalMaterialFixtureActive = false;
 	g_bExternalMaterialFrameLogged = false;
+	g_bLegacyModelRenderFixtureActive = false;
+	g_bLegacyModelRenderSubmitFailed = false;
+	g_bLegacyShadowQueueLogged = false;
+	g_bLegacyMainQueueLogged = false;
+	g_axLegacyModelRenderQueue.clear();
+	g_szGPUCapturePath[0] = 0;
 	g_bCrossModelTransparencyFrameLogged = false;
 	g_szArchiveTextureFixture[0] = 0;
 	SetModelDirectory(modelPath);
+	char legacyModelRenderFixture[2];
+	g_bLegacyModelRenderFixtureActive = GetEnvironmentVariableA(
+		"BASICENGINE_RENDERER_TEST_LEGACY_MODEL_RENDER", legacyModelRenderFixture,
+		sizeof(legacyModelRenderFixture)) > 0 && legacyModelRenderFixture[0] == '1';
+	const DWORD capturePathLength = GetEnvironmentVariableA("BASICENGINE_RENDERER_GPU_CAPTURE_PATH",
+		g_szGPUCapturePath, MAX_PATH);
+	if (capturePathLength >= MAX_PATH) g_szGPUCapturePath[0] = 0;
 	MountRendererTextureArchiveFromEnvironment();
 	LogIntegration("RendererIntegrationInitialise entered");
 	SetIntegrationStatus("BasicEngine renderer integration - initializing");
@@ -1618,6 +1784,11 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		return false;
 	}
 	SetIntegrationStatus("BasicEngine renderer integration - scene adapter initialized");
+	if (g_bLegacyModelRenderFixtureActive)
+	{
+		EngineRendererSetLegacyModelSubmitCallback(QueueLegacyModelRenderDraw, NULL);
+		LogIntegration("Legacy Engine ModelRender interception enabled");
+	}
 	RendererRenderTargetCreateInfo shadowTargetInfo = {};
 	shadowTargetInfo.ulWidth = g_ulShadowMapSize;
 	shadowTargetInfo.ulHeight = g_ulShadowMapSize;
@@ -1869,6 +2040,11 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 
 void RendererIntegrationShutdown()
 {
+	EngineRendererSetLegacyModelSubmitCallback(NULL, NULL);
+	g_pLegacyModelRenderContext = NULL;
+	g_bLegacyModelRenderFixtureActive = false;
+	g_axLegacyModelRenderQueue.clear();
+	g_szGPUCapturePath[0] = 0;
 	InterfaceInstance* interfaceInstance = InterfaceInstanceMain();
 	if (interfaceInstance != NULL) interfaceInstance->SetRendererSubmitCallback(NULL, NULL);
 	g_axInterfaceDrawCommands.clear();
@@ -1924,6 +2100,7 @@ void RendererIntegrationResize(uint32_t width, uint32_t height)
 
 bool RendererIntegrationDraw()
 {
+	const bool parityPoseAnchoredAtFrameStart = g_bParitySkinnedPoseAnchored;
 	if (!g_bFirstFrameLogged) LogIntegration("RendererIntegrationDraw entered");
 	if (g_hWindow != NULL && !g_bFrameStatusReported)
 		SetWindowTextA(g_hWindow, "BasicEngine renderer integration - drawing model");
@@ -1979,7 +2156,7 @@ bool RendererIntegrationDraw()
 			drew = VerifyAutomaticLODSelection(rootHandle, &shadowContext, true);
 			if (drew) g_bAutomaticLODShadowLogged = true;
 		}
-		if (drew) drew = g_xSceneAdapter.DrawModels(shadowDraws, rootDrawCount, true, &shadowStats);
+		if (drew) drew = DrawLegacyModelRenderQueue(shadowDraws, rootDrawCount, true, &shadowStats);
 		if (drew && g_bLODOverrideFixtureActive &&
 			(shadowStats.ulHighLODModelCount != (rootDrawCount - 1) ||
 			 (rootDrawCount == 1 && shadowStats.nLastSelectedLODModelHandle != g_nExpectedLODModelHandle) ||
@@ -2039,7 +2216,7 @@ bool RendererIntegrationDraw()
 				g_bParityShadowReceiverFrameLogged = true;
 			}
 		}
-		if (drew) drew = g_xSceneAdapter.DrawModels(sceneDraws, rootDrawCount, false, &sceneStats);
+		if (drew) drew = DrawLegacyModelRenderQueue(sceneDraws, rootDrawCount, false, &sceneStats);
 		if (drew && g_bParitySkinnedPoseActive && !g_bParitySkinnedPoseAnchored)
 		{
 			ModelSkeletonSetAnimationTime(rootHandle, 0.5f);
@@ -2151,7 +2328,26 @@ bool RendererIntegrationDraw()
 			g_bInterfaceSinkFrameLogged = true;
 		}
 	}
+	const bool captureRequested = g_szGPUCapturePath[0] != 0;
+	const bool captureDeferred = captureRequested && g_bParitySkinnedPoseActive && !parityPoseAnchoredAtFrameStart;
+	const bool captureQueued = captureDeferred || !captureRequested || g_pRenderer->RequestFrameReadback();
+	if (captureRequested && !captureQueued)
+	{
+		LogIntegration("GPU frame readback request failed");
+		g_szGPUCapturePath[0] = 0;
+	}
 	const bool presented = g_pRenderer->EndRenderFrame();
+	if (captureRequested && captureQueued && !captureDeferred && presented)
+	{
+		std::vector<uint8_t> pixels;
+		uint32_t width = 0, height = 0;
+		if (g_pRenderer->GetFrameReadback(&pixels, &width, &height) &&
+			WriteRendererCaptureBMP(g_szGPUCapturePath, pixels, width, height))
+			LogIntegration("GPU frame readback capture written");
+		else
+			LogIntegration("GPU frame readback capture failed");
+		g_szGPUCapturePath[0] = 0;
+	}
 	if (!g_bFirstFrameLogged)
 	{
 		char frameResult[128];

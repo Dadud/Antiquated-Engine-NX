@@ -251,6 +251,23 @@ private:
 	EngineRendererMesh m_xMesh;
 };
 
+enum EngineRendererLegacyModelSubmitResult
+{
+	ENGINE_RENDERER_LEGACY_MODEL_NOT_HANDLED = 0,
+	ENGINE_RENDERER_LEGACY_MODEL_SUBMITTED = 1,
+	ENGINE_RENDERER_LEGACY_MODEL_FAILED = 2,
+};
+
+typedef EngineRendererLegacyModelSubmitResult (*fnEngineRendererLegacyModelSubmit)(
+	void* pContext, MODEL_RENDER_DATA* pModelData, const ENGINEMATRIX* pWorldMatrix,
+	uint32_t ulRenderFlags, bool bShadowPass, int* pnPolyCount);
+
+// Internal DX9 ModelRender bridge. A null callback preserves the original D3D9 draw path.
+void EngineRendererSetLegacyModelSubmitCallback(fnEngineRendererLegacyModelSubmit pCallback, void* pContext);
+EngineRendererLegacyModelSubmitResult EngineRendererSubmitLegacyModelDraw(MODEL_RENDER_DATA* pModelData,
+	const ENGINEMATRIX* pWorldMatrix, uint32_t ulRenderFlags, bool bShadowPass, int* pnPolyCount);
+bool EngineRendererCaptureDX9BackBuffer(const char* szPath);
+
 struct EngineRendererSceneModelDraw
 {
 	int nModelHandle;
