@@ -1,0 +1,76 @@
+param(
+	[Parameter(Mandatory = $true)]
+	[string]$TestDirectory,
+	[string]$BuiltExecutable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe'),
+	[int]$TimeoutSeconds = 30
+)
+
+$ErrorActionPreference = 'Stop'
+$TestDirectory = (Resolve-Path -LiteralPath $TestDirectory).Path
+$BuiltExecutable = (Resolve-Path -LiteralPath $BuiltExecutable).Path
+$testExe = Join-Path $TestDirectory 'BasicEngineRendererTest.exe'
+$logPath = Join-Path $TestDirectory 'RendererIntegration.log'
+$shaderDirectory = Join-Path $TestDirectory 'Shaders'
+$archivePath = Join-Path $TestDirectory '..\Clients\Data\ContentArchive.tua'
+$modelPath = 'Data\Models\Vhcls\atTractor.atm'
+$resolvedArchive = (Resolve-Path -LiteralPath $archivePath).Path
+$originalEnvironment = @{}
+
+Copy-Item -LiteralPath $BuiltExecutable -Destination $testExe -Force
+$environmentValues = @{
+	BASICENGINE_RENDERER_SHADER_DIR = $shaderDirectory
+	BASICENGINE_RENDERER_LOG = $logPath
+	BASICENGINE_RENDERER_CAPTURE_ENGINE_LOG = '1'
+	BASICENGINE_RENDERER_ARCHIVE = $resolvedArchive
+}
+foreach ($name in $environmentValues.Keys) {
+	$originalEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+	[Environment]::SetEnvironmentVariable($name, $environmentValues[$name], 'Process')
+}
+$originalPath = $env:Path
+$env:Path = "$TestDirectory;$originalPath"
+
+try {
+	foreach ($backend in @('dx12', 'vulkan')) {
+		Set-Content -LiteralPath $logPath -Value '' -Encoding Ascii
+		$arguments = "-renderer-$backend -parity `"$modelPath`""
+		$process = Start-Process -FilePath $testExe -ArgumentList $arguments -WorkingDirectory (Join-Path $TestDirectory '..\Clients') -PassThru
+		try {
+			$deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+			$log = ''
+			while ([DateTime]::UtcNow -lt $deadline) {
+				if (Test-Path -LiteralPath $logPath) { $log = Get-Content -LiteralPath $logPath -Raw }
+				if ($log -match 'First frame: provider/draw=true present=true') { break }
+				$process.Refresh()
+				if ($process.HasExited) { throw "$backend executable exited early (code $($process.ExitCode)).`n$log" }
+				Start-Sleep -Milliseconds 150
+			}
+			if ($log -notmatch 'First frame: provider/draw=true present=true') {
+				$tail = (Get-Content -LiteralPath $logPath | Select-Object -Last 35) -join "`n"
+				throw "$backend did not draw and present the first model frame within $TimeoutSeconds seconds.`n$tail"
+			}
+			$requiredEvidence = @(
+				'Renderer texture archive .+: mounted',
+				[regex]::Escape('[ATM] loaded file=Data\Models\Vhcls\atTractor.atm vertices=499 indices=936 materials=3 submodels=2'),
+				'Registered 4 attached wheel instances \(mode 6\)'
+			)
+			foreach ($pattern in $requiredEvidence) {
+				if ($log -notmatch $pattern) {
+					$tail = (Get-Content -LiteralPath $logPath | Select-Object -Last 35) -join "`n"
+					throw "$backend run reached first frame but lacked required log evidence '$pattern'.`n$tail"
+				}
+			}
+			Write-Host "$backend passed: Engine model load, four attached wheels, archive mount, draw and present."
+		}
+		finally {
+			$process.Refresh()
+			if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+		}
+	}
+}
+finally {
+	$env:Path = $originalPath
+	foreach ($name in $environmentValues.Keys) {
+		[Environment]::SetEnvironmentVariable($name, $originalEnvironment[$name], 'Process')
+	}
+}
