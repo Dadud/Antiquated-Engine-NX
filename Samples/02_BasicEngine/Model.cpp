@@ -29,10 +29,22 @@ bool Model::SetFixedKeyframeParityPose( int nModelHandle )
 	if ( ulFrameDuration == 0 ) ulFrameDuration = 100;
 	pModelData->xAnimationState.ulLastFrameTick = mulLastRenderingTick;
 	pModelData->xAnimationState.ulNextFrameTick = mulLastRenderingTick + ulFrameDuration;
+	uint32 ulElapsedMilliseconds = 0;
+	char elapsedMilliseconds[16] = {};
+	const DWORD elapsedLength = GetEnvironmentVariableA( "BASICENGINE_RENDERER_TEST_KEYFRAME_PARITY_MS",
+		elapsedMilliseconds, sizeof(elapsedMilliseconds) );
+	if ( elapsedLength > 0 && elapsedLength < sizeof(elapsedMilliseconds) )
+	{
+		char* end = NULL;
+		const unsigned long parsed = strtoul( elapsedMilliseconds, &end, 10 );
+		if ( end == elapsedMilliseconds || *end != 0 || parsed > 60000 ) return( false );
+		ulElapsedMilliseconds = static_cast<uint32>( parsed );
+	}
+	if ( ulElapsedMilliseconds == 0 ) ulElapsedMilliseconds = ulFrameDuration / 2;
 	std::vector<VECT> originalPositions( static_cast<size_t>( pModelData->xStats.nNumVertices ) );
 	if ( originalPositions.empty() || ModelGetVertexPositions( nModelHandle, originalPositions.data(),
 		static_cast<int>( originalPositions.size() ) ) != static_cast<int>( originalPositions.size() )) return( false );
-	ModelRenderKeyframeAnimationGenerateBaseMesh( pModelData, mulLastRenderingTick + ulFrameDuration / 2 );
+	ModelRenderKeyframeAnimationGenerateBaseMesh( pModelData, mulLastRenderingTick + ulElapsedMilliseconds );
 	ModelAnimationPause( nModelHandle, TRUE );
 	std::vector<VECT> fixedPositions( originalPositions.size() );
 	if ( ModelGetVertexPositions( nModelHandle, fixedPositions.data(), static_cast<int>( fixedPositions.size() )) !=
@@ -56,7 +68,7 @@ bool Model::SetFixedKeyframeParityPose( int nModelHandle )
 		FILE* pLog = NULL;
 		if ( fopen_s( &pLog, logPath, "a" ) == 0 && pLog != NULL )
 		{
-			fprintf( pLog, "Keyframe parity pose fixed at 50%% of the first ANIM_RUN interval\n" );
+			fprintf( pLog, "Keyframe parity pose fixed at elapsed %u ms of ANIM_RUN\n", ulElapsedMilliseconds );
 			fclose( pLog );
 		}
 	}
