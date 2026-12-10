@@ -7,7 +7,6 @@
 #include "../../Pub/LibCode/Renderer/Renderer2DBatch.h"
 #include "../../Pub/LibCode/Interface/Common/InterfaceInstance.h"
 #include "../../Pub/LibCode/Interface/DirectX/InterfaceInternalsDX.h"
-#include "../../Pub/LibCode/Interface/DirectX/Jpeg/ShowJpeg.h"
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererModel.h"
 #include "../../Pub/LibCode/Engine/Renderer/EngineRendererWICImageDecoder.h"
 #include "../../Pub/LibCode/Engine/ModelRendering.h"
@@ -78,6 +77,7 @@ namespace
 	uint32_t g_ulCapturedFontVertices = 0;
 	uint32_t g_ulCapturedOverlayVertices = 0;
 	uint32_t g_ulCapturedJpegVertices = 0;
+	uint32_t g_ulCapturedTransformedVertices = 0;
 	bool g_bInterfaceSinkFrameLogged = false;
 	int g_nTextureArchiveHandle = NOTFOUND;
 	RendererTextureHandle g_hShadowMapTarget = {};
@@ -345,6 +345,7 @@ namespace
 		std::memcpy(command.vertices.data(), vertices, static_cast<size_t>(vertexCount) * sizeof(InterfaceDrawVertex));
 		if (textureType != INTERFACE_RENDERER_SURFACE_TEXTURE &&
 			!TransformInterfaceVerticesToScreen(command.vertices.data(), vertexCount)) return FALSE;
+		if (textureType != INTERFACE_RENDERER_SURFACE_TEXTURE) g_ulCapturedTransformedVertices += vertexCount;
 		static_cast<std::vector<InterfaceDrawCommand>*>(context)->push_back(std::move(command));
 		return TRUE;
 	}
@@ -357,6 +358,7 @@ namespace
 		g_ulCapturedFontVertices = 0;
 		g_ulCapturedOverlayVertices = 0;
 		g_ulCapturedJpegVertices = 0;
+		g_ulCapturedTransformedVertices = 0;
 		++g_ulInterfaceCaptureFrame;
 		if (g_ulInterfaceCaptureFrame == 0) ++g_ulInterfaceCaptureFrame;
 		interfaceInstance->SetRendererSubmitCallback(CaptureInterfaceRendererCommand, &g_axInterfaceDrawCommands);
@@ -1411,6 +1413,7 @@ bool RendererIntegrationDraw()
 			if (g_ulCapturedFontVertices > 0) LogIntegration("Interface font sink pass completed");
 			if (g_ulCapturedOverlayVertices > 0) LogIntegration("Interface textured overlay sink pass completed");
 			if (g_ulCapturedJpegVertices > 0) LogIntegration("Interface buffered JPEG sink pass completed");
+			if (g_ulCapturedTransformedVertices > 0) LogIntegration("Interface transform handoff completed");
 			g_bUIFrameLogged = true;
 			g_bInterfaceSinkFrameLogged = true;
 		}
