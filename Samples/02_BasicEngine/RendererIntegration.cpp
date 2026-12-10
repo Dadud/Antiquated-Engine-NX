@@ -35,6 +35,9 @@ namespace
 	EngineRendererBasicMaterialProvider g_xMaterialProvider;
 	EngineRendererSceneAdapter g_xSceneAdapter;
 	EngineRendererLoadedModel g_xLoadedModel;
+	EngineRendererLoadedModel g_xSecondLoadedModel;
+	ENGINEMATRIX g_xSecondWorld;
+	bool g_bSecondModelInstanceActive = false;
 	Renderer2DBatch g_xUIDrawBatch;
 	bool g_bUIDrawBatchInitialized = false;
 	struct InterfaceDrawVertex
@@ -126,6 +129,7 @@ namespace
 	bool g_bFirstFrameLogged = false;
 	bool g_bUIFrameLogged = false;
 	bool g_bTurretFrameLogged = false;
+	bool g_bMultiInstanceFrameLogged = false;
 
 	void DestroyInterfaceFontTextures()
 	{
@@ -1249,6 +1253,22 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		return false;
 	}
 	SetIntegrationStatus("BasicEngine renderer integration - Engine model lifecycle registered");
+	char multiInstanceFixture[2];
+	g_bSecondModelInstanceActive = false;
+	if (GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_MULTI_INSTANCE", multiInstanceFixture, sizeof(multiInstanceFixture)) > 0 &&
+		multiInstanceFixture[0] == '1')
+	{
+		if (!g_xSecondLoadedModel.Load(modelPath, 0, 1.0f, &g_xAssetBridge, &g_xSceneAdapter))
+		{
+			SetIntegrationStatus("BasicEngine renderer integration - second model instance load failed");
+			RendererIntegrationShutdown();
+			return false;
+		}
+		IdentityMatrix(&g_xSecondWorld);
+		g_xSecondWorld._41 = 4.5f;
+		g_bSecondModelInstanceActive = true;
+		LogIntegration("Registered translated second top-level model instance");
+	}
 	if (!RegisterAttachedWheelModels(modelHandle))
 	{
 		SetIntegrationStatus("BasicEngine renderer integration - attached wheel registration failed");
@@ -1302,6 +1322,8 @@ void RendererIntegrationShutdown()
 	if (interfaceInstance != NULL) interfaceInstance->SetRendererSubmitCallback(NULL, NULL);
 	g_axInterfaceDrawCommands.clear();
 	ResetAttachedWheelModels();
+	g_xSecondLoadedModel.Free();
+	g_bSecondModelInstanceActive = false;
 	g_xLoadedModel.Free();
 	g_xSceneAdapter.Shutdown();
 	g_xMaterialProvider.Shutdown();
@@ -1335,6 +1357,7 @@ void RendererIntegrationShutdown()
 	g_bFirstFrameLogged = false;
 	g_bUIFrameLogged = false;
 	g_bTurretFrameLogged = false;
+	g_bMultiInstanceFrameLogged = false;
 	g_bInterfaceSinkFrameLogged = false;
 }
 
@@ -1388,6 +1411,12 @@ bool RendererIntegrationDraw()
 		drew = g_pRenderer->SetRenderTarget(g_hShadowMapTarget, 1.0f, 1.0f, 1.0f, 1.0f) &&
 			g_pRenderer->SetViewport(shadowViewport) && g_pRenderer->SetScissorRect(shadowScissor) &&
 			g_xLoadedModel.Draw(&shadowContext, true, false);
+		if (drew && g_bSecondModelInstanceActive)
+		{
+			EngineRendererBasicMaterialDrawContext secondShadowContext = shadowContext;
+			secondShadowContext.pWorld = &g_xSecondWorld;
+			drew = g_xSecondLoadedModel.Draw(&secondShadowContext, true, false);
+		}
 		if (drew && rootHandle >= 0)
 		{
 			for (int i = 0; i < g_nWheelInstanceCount; ++i)
@@ -1404,6 +1433,17 @@ bool RendererIntegrationDraw()
 	{
 		g_xDrawContext.bShadowPass = false;
 		drew = g_xLoadedModel.Draw(&g_xDrawContext, false, false);
+		if (drew && g_bSecondModelInstanceActive)
+		{
+			EngineRendererBasicMaterialDrawContext secondDrawContext = g_xDrawContext;
+			secondDrawContext.pWorld = &g_xSecondWorld;
+			drew = g_xSecondLoadedModel.Draw(&secondDrawContext, false, false);
+			if (drew && !g_bMultiInstanceFrameLogged)
+			{
+				LogIntegration("Multi-instance scene draw pass completed");
+				g_bMultiInstanceFrameLogged = true;
+			}
+		}
 		if (drew && rootHandle >= 0)
 		{
 			for (int i = 0; i < g_nWheelInstanceCount; ++i)
