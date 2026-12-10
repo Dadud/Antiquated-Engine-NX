@@ -31,9 +31,12 @@
 
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 bool gbRendererParityMode = false;
 bool gbRendererParity3DOnly = false;
+bool gbRendererParityInterface = false;
+bool gbRendererParityInterfaceOnly = false;
 bool gbRendererParityShadowReceiver = false;
 char gszRendererParityModelPath[512] = "Data\\Samples\\caveman1.atm";
 float gfRendererParityCameraDistanceScale = 1.0f;
@@ -42,6 +45,21 @@ int gnRendererParityCaptureDelayFrames = 0;
 #ifdef BASICENGINE_RENDERER_INTEGRATION
 bool gbRendererBackendMode = false;
 RendererBackendType geRendererBackendType = RENDERER_BACKEND_NONE;
+#endif
+
+#ifdef BASICENGINE_RENDERER_INTEGRATION
+static void LogParityCaptureMessage( const char* message )
+{
+	char logPath[MAX_PATH];
+	const DWORD length = GetEnvironmentVariableA( "BASICENGINE_RENDERER_LOG", logPath, MAX_PATH );
+	if ( length == 0 || length >= MAX_PATH ) return;
+	FILE* file = NULL;
+	if ( fopen_s( &file, logPath, "a" ) == 0 && file != NULL )
+	{
+		fprintf( file, "%s\n", message );
+		fclose( file );
+	}
+}
 #endif
 
 //-----------------------------------------------------------------------------------------------------------------------
@@ -164,7 +182,19 @@ int		height = InterfaceGetHeight();
 	InterfaceShadedRect( 0, 0, 0, width, height, 0xFF101010, 0xFF101010, 0xFF303030, 0xFF303030 );  // dark red at the top, a slightly less dark red at the bottom
 
 	// Flush the Interface renderer
+	#ifdef BASICENGINE_RENDERER_INTEGRATION
+	static bool bLoggedParityInterfaceDraw = false;
+	if ( gbRendererParityMode && gbRendererParityInterfaceOnly && !bLoggedParityInterfaceDraw )
+		LogParityCaptureMessage( "DX9 parity InterfaceDraw started" );
+	#endif
 	InterfaceDraw();
+	#ifdef BASICENGINE_RENDERER_INTEGRATION
+	if ( gbRendererParityMode && gbRendererParityInterfaceOnly && !bLoggedParityInterfaceDraw )
+	{
+		LogParityCaptureMessage( "DX9 parity InterfaceDraw completed" );
+		bLoggedParityInterfaceDraw = true;
+	}
+	#endif
 			
 	// Signal end of this pass
 	InterfaceEndRender();
@@ -196,7 +226,19 @@ void	MainUpdate( uint32 ulUpdateTime )
 	// Signal start of rendering pass
 	InterfaceBeginRender();
 
+	#ifdef BASICENGINE_RENDERER_INTEGRATION
+	if ( gbRendererParityInterfaceOnly )
+	{
+		if ( !RendererIntegrationDrawLegacyInterfaceFixture() ) PostQuitMessage( 3 );
+	}
+	else
+	{
+		SceneUpdate();
+		if ( gbRendererParityInterface && !RendererIntegrationDrawLegacyInterfaceFixture() ) PostQuitMessage( 3 );
+	}
+	#else
 	SceneUpdate();
+	#endif
 
 	// Draw stuff here
 	if ( !gbRendererParityMode ) InterfaceText( 0, 10, 10, "Basic Engine Sample", 0xFFFFFFFF, 1 );
@@ -220,11 +262,17 @@ void	MainUpdate( uint32 ulUpdateTime )
 		}
 		else if ( capturePathLength > 0 && capturePathLength < MAX_PATH )
 		{
+			LogParityCaptureMessage( "DX9 parity backbuffer readback requested" );
 			if ( EngineRendererCaptureDX9BackBuffer(capturePath) )
 			{
+				LogParityCaptureMessage( "DX9 parity backbuffer readback written" );
 				SetEnvironmentVariableA("BASICENGINE_RENDERER_GPU_CAPTURE_PATH", "");
 			}
-			else OutputDebugStringA("DX9 parity backbuffer readback failed.\n");
+			else
+			{
+				LogParityCaptureMessage( "DX9 parity backbuffer readback failed" );
+				OutputDebugStringA("DX9 parity backbuffer readback failed.\n");
+			}
 		}
 	}
 	#endif
@@ -301,6 +349,8 @@ INT WINAPI WinMain( HINSTANCE hInst, HINSTANCE, LPSTR lpCmdLine, INT )
 			if ( fScale > 0.01f && fScale < 1000.0f ) gfRendererParityCameraDistanceScale = fScale;
 		}
 		gbRendererParity3DOnly = strstr( lpCmdLine, "-parity-3d" ) != NULL;
+		gbRendererParityInterface = strstr( lpCmdLine, "-parity-ui" ) != NULL;
+		gbRendererParityInterfaceOnly = strstr( lpCmdLine, "-parity-ui-only" ) != NULL;
 		gbRendererParityShadowReceiver = strstr( lpCmdLine, "-parity-shadow-receiver" ) != NULL;
 		const char* pLODLevel = strstr( lpCmdLine, "-parity-lod" );
 		if ( pLODLevel != NULL )

@@ -28,27 +28,61 @@ EngineRendererLegacyModelSubmitResult EngineRendererSubmitLegacyModelDraw(MODEL_
 bool EngineRendererCaptureDX9BackBuffer(const char* szPath)
 {
 	if (mpEngineDevice == NULL || szPath == NULL || szPath[0] == 0) return false;
+	const char* stage = "GetRenderTarget";
 	IDirect3DSurface9* pBackBuffer = NULL;
 	IDirect3DSurface9* pResolvedSurface = NULL;
 	IDirect3DSurface9* pSystemSurface = NULL;
 	HRESULT hr = mpEngineDevice->GetRenderTarget(0, &pBackBuffer);
 	if (SUCCEEDED(hr) && pBackBuffer != NULL)
 	{
+		stage = "GetRenderTargetDesc";
 		D3DSURFACE_DESC description = {};
 		hr = pBackBuffer->GetDesc(&description);
 		IDirect3DSurface9* pCaptureSource = pBackBuffer;
 		if (SUCCEEDED(hr) && description.MultiSampleType != D3DMULTISAMPLE_NONE)
 		{
+			stage = "CreateResolveTarget";
 			hr = mpEngineDevice->CreateRenderTarget(description.Width, description.Height, description.Format,
 				D3DMULTISAMPLE_NONE, 0, FALSE, &pResolvedSurface, NULL);
-			if (SUCCEEDED(hr)) hr = mpEngineDevice->StretchRect(pBackBuffer, NULL, pResolvedSurface, NULL, D3DTEXF_NONE);
+			if (SUCCEEDED(hr))
+			{
+				stage = "ResolveMultisampledTarget";
+				hr = mpEngineDevice->StretchRect(pBackBuffer, NULL, pResolvedSurface, NULL, D3DTEXF_NONE);
+			}
 			pCaptureSource = pResolvedSurface;
 		}
 		if (SUCCEEDED(hr))
+		{
+			stage = "CreateReadbackSurface";
 			hr = mpEngineDevice->CreateOffscreenPlainSurface(description.Width, description.Height,
 				description.Format, D3DPOOL_SYSTEMMEM, &pSystemSurface, NULL);
-		if (SUCCEEDED(hr)) hr = mpEngineDevice->GetRenderTargetData(pCaptureSource, pSystemSurface);
-		if (SUCCEEDED(hr)) hr = D3DXSaveSurfaceToFileA(szPath, D3DXIFF_BMP, pSystemSurface, NULL, NULL);
+		}
+		if (SUCCEEDED(hr))
+		{
+			stage = "GetRenderTargetData";
+			hr = mpEngineDevice->GetRenderTargetData(pCaptureSource, pSystemSurface);
+		}
+		if (SUCCEEDED(hr))
+		{
+			stage = "SaveReadbackBitmap";
+			hr = D3DXSaveSurfaceToFileA(szPath, D3DXIFF_BMP, pSystemSurface, NULL, NULL);
+		}
+	}
+	if (FAILED(hr))
+	{
+		char message[MAX_PATH];
+		sprintf_s(message, "DX9 renderer capture failed at %s (HRESULT 0x%08lX)", stage, static_cast<unsigned long>(hr));
+		char logPath[MAX_PATH];
+		const DWORD length = GetEnvironmentVariableA("BASICENGINE_RENDERER_LOG", logPath, MAX_PATH);
+		if (length > 0 && length < MAX_PATH)
+		{
+			FILE* file = NULL;
+			if (fopen_s(&file, logPath, "a") == 0 && file != NULL)
+			{
+				fprintf(file, "%s\n", message);
+				fclose(file);
+			}
+		}
 	}
 	if (pSystemSurface != NULL) pSystemSurface->Release();
 	if (pResolvedSurface != NULL) pResolvedSurface->Release();

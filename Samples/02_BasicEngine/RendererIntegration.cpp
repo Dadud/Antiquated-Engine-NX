@@ -26,6 +26,7 @@
 
 extern bool gbRendererParityMode;
 extern bool gbRendererParity3DOnly;
+extern bool gbRendererParityInterfaceOnly;
 extern bool gbRendererParityShadowReceiver;
 extern int gnRendererParityLODLevel;
 
@@ -463,28 +464,81 @@ namespace
 		return TRUE;
 	}
 
+	bool QueueInterfaceSmokeCommands(bool bCaptureForRenderer);
+
 	bool CaptureInterfaceFrame()
 	{
 		InterfaceInstance* interfaceInstance = InterfaceInstanceMain();
-		if (interfaceInstance == NULL) return false;
+		if (interfaceInstance == NULL)
+		{
+			LogIntegration("Interface smoke fixture has no Interface instance");
+			return false;
+		}
+		if (InterfaceNewFrame(0x00000000) < 0) return false;
+		const bool queued = QueueInterfaceSmokeCommands(true);
+		InterfaceBeginRender();
+		InterfaceDraw();
+		InterfaceEndRender();
+		if (!queued) LogIntegration("Interface smoke command queue failed");
+		else if (interfaceInstance->DidRendererSubmitFail()) LogIntegration("Interface renderer callback reported failure");
+		else if (g_axInterfaceDrawCommands.empty()) LogIntegration("Interface renderer callback captured no commands");
+		for (std::unordered_map<void*, InterfaceTextureCacheEntry>::iterator it = g_axInterfaceTextures.begin();
+			it != g_axInterfaceTextures.end(); )
+		{
+			if (it->second.ulLastSeenFrame != g_ulInterfaceCaptureFrame)
+			{
+				if (g_pRenderer != NULL) g_pRenderer->DestroyTexture(it->second.hTexture);
+				it = g_axInterfaceTextures.erase(it);
+			}
+			else ++it;
+		}
+		return queued && !interfaceInstance->DidRendererSubmitFail() && !g_axInterfaceDrawCommands.empty();
+	}
+
+	bool QueueInterfaceSmokeCommands(bool bCaptureForRenderer)
+	{
+		InterfaceInstance* interfaceInstance = InterfaceInstanceMain();
+		if (interfaceInstance == NULL)
+		{
+			LogIntegration("Interface smoke queue has no Interface instance");
+			return false;
+		}
 		g_axInterfaceDrawCommands.clear();
 		g_ulCapturedFontVertices = 0;
 		g_ulCapturedOverlayVertices = 0;
 		g_ulCapturedJpegVertices = 0;
 		g_ulCapturedTransformedVertices = 0;
-		++g_ulInterfaceCaptureFrame;
-		if (g_ulInterfaceCaptureFrame == 0) ++g_ulInterfaceCaptureFrame;
-		interfaceInstance->SetRendererSubmitCallback(CaptureInterfaceRendererCommand, &g_axInterfaceDrawCommands);
-		if (InterfaceNewFrame(0x00000000) < 0) return false;
-		if (!InterfaceFontIsLoaded(0)) return false;
+		if (bCaptureForRenderer)
+		{
+			++g_ulInterfaceCaptureFrame;
+			if (g_ulInterfaceCaptureFrame == 0) ++g_ulInterfaceCaptureFrame;
+			interfaceInstance->SetRendererSubmitCallback(CaptureInterfaceRendererCommand, &g_axInterfaceDrawCommands);
+		}
+		else
+		{
+			interfaceInstance->SetRendererSubmitCallback(NULL, NULL);
+		}
+		if (!InterfaceFontIsLoaded(0))
+		{
+			LogIntegration("Interface smoke fixture font 0 is not loaded");
+			return false;
+		}
 		if (g_nInterfaceSmokeTexture == NOTFOUND)
 		{
 			g_nInterfaceSmokeTexture = InterfaceCreateBlankTexture(4, 4, 0);
-			if (g_nInterfaceSmokeTexture == NOTFOUND) return false;
+			if (g_nInterfaceSmokeTexture == NOTFOUND)
+			{
+				LogIntegration("Interface smoke texture creation failed");
+				return false;
+			}
 			int pitch = 0;
 			int format = 0;
 			BYTE* pixels = InterfaceLockTexture(g_nInterfaceSmokeTexture, &pitch, &format, 0);
-			if (pixels == NULL) return false;
+			if (pixels == NULL)
+			{
+				LogIntegration("Interface smoke texture lock failed");
+				return false;
+			}
 			if (pitch < 16 || format != D3DFMT_A8R8G8B8)
 			{
 				InterfaceUnlockTexture(g_nInterfaceSmokeTexture);
@@ -498,15 +552,27 @@ namespace
 			InterfaceUnlockTexture(g_nInterfaceSmokeTexture);
 		}
 		const int textureOverlay = InterfaceCreateNewTexturedOverlay(1, g_nInterfaceSmokeTexture);
-		if (textureOverlay == NOTFOUND) return false;
+		if (textureOverlay == NOTFOUND)
+		{
+			LogIntegration("Interface smoke overlay creation failed");
+			return false;
+		}
 		InterfaceOverlayRenderType(textureOverlay, RENDER_TYPE_NORMAL_NOCLAMP);
 		InterfaceTexturedRect(textureOverlay, 176, 20, 40, 40, 0xFFFFFFFF, 0.0f, 0.0f, 1.0f, 1.0f);
 		if (g_pInterfaceSmokeSurface == NULL)
 		{
 			if (mpLegacyInterfaceD3DDeviceSingleton == NULL || FAILED(mpLegacyInterfaceD3DDeviceSingleton->CreateOffscreenPlainSurface(
-				4, 4, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &g_pInterfaceSmokeSurface, NULL))) return false;
+				4, 4, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &g_pInterfaceSmokeSurface, NULL)))
+			{
+				LogIntegration("Interface smoke JPEG surface creation failed");
+				return false;
+			}
 			D3DLOCKED_RECT locked = {};
-			if (FAILED(g_pInterfaceSmokeSurface->LockRect(&locked, NULL, 0)) || locked.pBits == NULL) return false;
+			if (FAILED(g_pInterfaceSmokeSurface->LockRect(&locked, NULL, 0)) || locked.pBits == NULL)
+			{
+				LogIntegration("Interface smoke JPEG surface lock failed");
+				return false;
+			}
 			for (int y = 0; y < 4; ++y)
 			{
 				uint32_t* row = reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(locked.pBits) + y * locked.Pitch);
@@ -514,26 +580,14 @@ namespace
 			}
 			g_pInterfaceSmokeSurface->UnlockRect();
 		}
-		DrawJpegDirect(1, g_pInterfaceSmokeSurface, 220, 20, 32, 32, RENDER_TYPE_NORMAL);
-		InterfaceBeginRender();
+		// The synthetic SYSTEMMEM JPEG surface stalls DX9Ex in DrawBufferedJpegs; keep it on the captured renderer path.
+		if (bCaptureForRenderer) DrawJpegDirect(1, g_pInterfaceSmokeSurface, 220, 20, 32, 32, RENDER_TYPE_NORMAL);
 		InterfaceShadedRect(0, 16, 16, 248, 32, 0xCC101A2B, 0xCC101A2B, 0xCC18263A, 0xCC18263A);
 		InterfaceRect(0, 24, 24, 168, 4, 0xFF34B7F1);
 		InterfaceRect(0, 200, 22, 12, 12, 0xFF55D889);
 		InterfaceLine(1, 24, 40, 256, 40, 0xFF6E839F, 0xFF6E839F);
-		InterfaceTxt(0, 24, 48, 0xFFFFFFFF, 0, "DX12/Vulkan Interface text");
-		InterfaceDraw();
-		InterfaceEndRender();
-		for (std::unordered_map<void*, InterfaceTextureCacheEntry>::iterator it = g_axInterfaceTextures.begin();
-			it != g_axInterfaceTextures.end(); )
-		{
-			if (it->second.ulLastSeenFrame != g_ulInterfaceCaptureFrame)
-			{
-				if (g_pRenderer != NULL) g_pRenderer->DestroyTexture(it->second.hTexture);
-				it = g_axInterfaceTextures.erase(it);
-			}
-			else ++it;
-		}
-		return !interfaceInstance->DidRendererSubmitFail() && !g_axInterfaceDrawCommands.empty();
+		InterfaceTxt(0, 24, 48, 0xFFFFFFFF, 0, "Engine Interface parity text");
+		return true;
 	}
 
 	uint32_t ConvertInterfaceColor(uint32_t argb)
@@ -1621,6 +1675,12 @@ namespace
 	}
 }
 
+bool RendererIntegrationDrawLegacyInterfaceFixture()
+{
+	if (g_pRenderer != NULL) return false;
+	return QueueInterfaceSmokeCommands(false);
+}
+
 bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backendType, const char* modelPath)
 {
 	RendererIntegrationShutdown();
@@ -2146,13 +2206,15 @@ bool RendererIntegrationDraw()
 		SetWindowTextA(g_hWindow, "BasicEngine renderer integration - frame begin failed");
 		return false;
 	}
-	const int rootHandle = g_xLoadedModel.GetHandle();
-	bool drew = g_xMaterialProvider.BeginRenderFrame();
+	bool drew = gbRendererParityInterfaceOnly ? true : g_xMaterialProvider.BeginRenderFrame();
 	bool shadowPassComplete = false;
+	RendererScissorRect surfaceScissor = { 0, 0, static_cast<uint32_t>(clientRect.right), static_cast<uint32_t>(clientRect.bottom) };
+	if (!gbRendererParityInterfaceOnly)
+	{
+	const int rootHandle = g_xLoadedModel.GetHandle();
 	RendererViewport shadowViewport = { 0, 0, g_ulShadowMapSize, g_ulShadowMapSize };
 	RendererScissorRect shadowScissor = { 0, 0, g_ulShadowMapSize, g_ulShadowMapSize };
 	RendererViewport surfaceViewport = { 0, 0, static_cast<uint32_t>(clientRect.right), static_cast<uint32_t>(clientRect.bottom) };
-	RendererScissorRect surfaceScissor = { 0, 0, static_cast<uint32_t>(clientRect.right), static_cast<uint32_t>(clientRect.bottom) };
 	EngineRendererBasicMaterialDrawContext shadowContext = g_xDrawContext;
 	shadowContext.bShadowPass = true;
 	shadowContext.bEnableShadows = false;
@@ -2330,6 +2392,7 @@ bool RendererIntegrationDraw()
 			}
 		}
 	}
+	}
 	if (drew && g_bUIDrawBatchInitialized && !gbRendererParity3DOnly)
 	{
 		drew = g_xUIDrawBatch.Begin(static_cast<uint32_t>(clientRect.right),
@@ -2373,7 +2436,8 @@ bool RendererIntegrationDraw()
 		_snprintf_s(frameResult, sizeof(frameResult), _TRUNCATE, "First frame: provider/draw=%s present=%s",
 			drew ? "true" : "false", presented ? "true" : "false");
 		LogIntegration(frameResult);
-		LogIntegration(shadowPassComplete ? "Shadow pass: completed" : "Shadow pass: failed");
+		if (gbRendererParityInterfaceOnly) LogIntegration("Interface-only parity frame completed");
+		else LogIntegration(shadowPassComplete ? "Shadow pass: completed" : "Shadow pass: failed");
 		g_bFirstFrameLogged = true;
 	}
 	if (!g_bFrameStatusReported || !drew || !presented)

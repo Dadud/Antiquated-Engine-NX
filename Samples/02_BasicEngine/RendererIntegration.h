@@ -7,5 +7,6 @@ bool RendererIntegrationInitialise(void* window, RendererBackendType backendType
 void RendererIntegrationShutdown();
 void RendererIntegrationResize(uint32_t width, uint32_t height);
 bool RendererIntegrationDraw();
+bool RendererIntegrationDrawLegacyInterfaceFixture();
 
 #endif // BASICENGINE_RENDERER_INTEGRATION_H

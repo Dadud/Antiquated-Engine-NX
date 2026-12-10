@@ -12,6 +12,8 @@ param(
 	,[switch]$LegacyModelRender
 	,[switch]$LegacyNoLightingFixture
 	,[switch]$LegacyLightingOverride
+	,[switch]$IncludeInterfaceParity
+	,[switch]$InterfaceOnly
 	,[string]$EngineExecutable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe')
 	,[ValidateRange(-1.0, 255.0)][double]$MaxBackendMeanDifference = -1.0
 	,[ValidateRange(-1.0, 255.0)][double]$MaxDX9MeanDifference = -1.0
@@ -49,6 +51,13 @@ if ($LegacyNoLightingFixture -and (-not $EngineIntegration -or -not $ModelPath))
 	throw '-LegacyNoLightingFixture and -LegacyLightingOverride require -EngineIntegration and -ModelPath.'
 }
 if ($LegacyNoLightingFixture) { $LegacyModelRender = $true }
+if ($InterfaceOnly) { $IncludeInterfaceParity = $true }
+if ($IncludeInterfaceParity -and (-not $EngineIntegration -or -not $ModelPath)) {
+	throw '-IncludeInterfaceParity and -InterfaceOnly require -EngineIntegration and -ModelPath.'
+}
+if ($IncludeInterfaceParity -and $ShadowReceiver) {
+	throw 'Interface parity cannot be combined with -ShadowReceiver.'
+}
 if ($MaxDX9MeanDifference -ge 0 -and -not $CompareDX9) {
 	throw '-MaxDX9MeanDifference requires -CompareDX9.'
 }
@@ -190,6 +199,20 @@ function Set-CaptureForeground([IntPtr]$WindowHandle, [int]$ProcessId) {
 	return $false
 }
 
+function Read-GPUCaptureLog([string]$Path) {
+	for ($attempt = 0; $attempt -lt 8; ++$attempt) {
+		try {
+			if (Test-Path -LiteralPath $Path) { return [IO.File]::ReadAllText($Path) }
+			return ''
+		}
+		catch [System.IO.IOException] {
+			if ($attempt -eq 7) { throw }
+			Start-Sleep -Milliseconds 40
+		}
+	}
+	return ''
+}
+
 function Save-BackendCapture([string]$Backend) {
 	$modeName = if ($ModelPath) { [IO.Path]::GetFileNameWithoutExtension($ModelPath) } else { $ModelVariant }
 	$gpuCapturePath = Join-Path ([IO.Path]::GetTempPath()) "renderer-gpu-$Backend-$modeName.bmp"
@@ -197,7 +220,9 @@ function Save-BackendCapture([string]$Backend) {
 	if ($EngineIntegration) {
 		$arguments = @("-renderer-$Backend")
 		if ($ModelPath) { $arguments += @('-parity', ('"' + $ModelPath + '"')) }
-		if ($ModelPath) { $arguments += '-parity-3d' }
+		if ($ModelPath -and -not $IncludeInterfaceParity) { $arguments += '-parity-3d' }
+		if ($IncludeInterfaceParity) { $arguments += '-parity-ui' }
+		if ($InterfaceOnly) { $arguments += '-parity-ui-only' }
 		if ($ModelPath -and $ShadowReceiver) { $arguments += '-parity-shadow-receiver' }
 		if ($ModelPath -and $CameraDistanceScale -ne 1.0) { $arguments += @('-parity-zoom', $CameraDistanceScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }
 		if ($ModelPath -and $LODLevel -gt 0) { $arguments += @('-parity-lod', $LODLevel) }
@@ -262,7 +287,10 @@ function Save-BackendCapture([string]$Backend) {
 			while ([DateTime]::UtcNow -lt $deadline) {
 				$process.Refresh()
 				if ($process.HasExited) { throw "$Backend renderer exited before GPU frame readback (code $($process.ExitCode))." }
-				$log = if (Test-Path -LiteralPath $gpuCaptureLogPath) { Get-Content -LiteralPath $gpuCaptureLogPath -Raw } else { '' }
+				$log = Read-GPUCaptureLog $gpuCaptureLogPath
+				if ($log.Contains('Interface renderer command capture failed')) {
+					throw "$Backend Interface command capture failed before GPU readback.`n$log"
+				}
 				if ((Test-Path -LiteralPath $gpuCapturePath) -and $log.Contains('GPU frame readback capture written')) {
 					$coverage = [RendererParityNative]::GetBitmapForegroundPixelCount($gpuCapturePath)
 					if ($coverage[0] -lt ($coverage[1] * 0.001)) { throw "$Backend GPU readback is nearly blank ($($coverage[0]) non-background pixels of $($coverage[1])): $gpuCapturePath" }
@@ -270,7 +298,7 @@ function Save-BackendCapture([string]$Backend) {
 				}
 				Start-Sleep -Milliseconds 50
 			}
-			$log = if (Test-Path -LiteralPath $gpuCaptureLogPath) { Get-Content -LiteralPath $gpuCaptureLogPath -Raw } else { '' }
+			$log = Read-GPUCaptureLog $gpuCaptureLogPath
 			throw "$Backend renderer did not produce a GPU readback within 30 seconds.`n$log"
 		}
 		$deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -315,32 +343,60 @@ function Save-BackendCapture([string]$Backend) {
 function Save-DX9Capture {
 	$legacyExecutable = if ($EngineIntegration) { $captureExecutable } else { (Resolve-Path -LiteralPath $DX9Executable).Path }
 	$dx9Arguments = '-parity'
-	if ($ModelPath) { $dx9Arguments += ' "' + $ModelPath + '" -parity-3d' }
+	if ($ModelPath) {
+		$dx9Arguments += ' "' + $ModelPath + '"'
+		if (-not $IncludeInterfaceParity) { $dx9Arguments += ' -parity-3d' }
+	}
+	if ($IncludeInterfaceParity) { $dx9Arguments += ' -parity-ui' }
+	if ($InterfaceOnly) { $dx9Arguments += ' -parity-ui-only' }
 	if ($ModelPath -and $CameraDistanceScale -ne 1.0) { $dx9Arguments += ' -parity-zoom ' + $CameraDistanceScale.ToString([Globalization.CultureInfo]::InvariantCulture) }
 	if ($ModelPath -and $LODLevel -gt 0) { $dx9Arguments += ' -parity-lod ' + $LODLevel }
 	$legacyWorkingDirectory = if ($EngineIntegration) { $captureWorkingDirectory } else { [IO.Path]::GetDirectoryName($legacyExecutable) }
 	$modeName = if ($ModelPath) { [IO.Path]::GetFileNameWithoutExtension($ModelPath) } else { $ModelVariant }
 	$gpuCapturePath = Join-Path ([IO.Path]::GetTempPath()) "renderer-gpu-dx9-$modeName.bmp"
+	$gpuCaptureLogPath = Join-Path ([IO.Path]::GetTempPath()) "renderer-gpu-dx9-$modeName.log"
 	$capturePathVariable = 'BASICENGINE_RENDERER_GPU_CAPTURE_PATH'
 	$previousCapturePath = [Environment]::GetEnvironmentVariable($capturePathVariable, 'Process')
+	$logVariable = 'BASICENGINE_RENDERER_LOG'
+	$previousLogPath = [Environment]::GetEnvironmentVariable($logVariable, 'Process')
 	try {
 		if ($EngineIntegration) {
-			Remove-Item -LiteralPath $gpuCapturePath -Force -ErrorAction SilentlyContinue
+			Remove-Item -LiteralPath $gpuCapturePath, $gpuCaptureLogPath -Force -ErrorAction SilentlyContinue
 			[Environment]::SetEnvironmentVariable($capturePathVariable, $gpuCapturePath, 'Process')
+			Set-Content -LiteralPath $gpuCaptureLogPath -Value '' -Encoding Ascii
+			[Environment]::SetEnvironmentVariable($logVariable, $gpuCaptureLogPath, 'Process')
 		}
 		$process = Start-Process -FilePath $legacyExecutable -ArgumentList $dx9Arguments -PassThru -WorkingDirectory $legacyWorkingDirectory
 	}
-	finally { [Environment]::SetEnvironmentVariable($capturePathVariable, $previousCapturePath, 'Process') }
+	finally {
+		[Environment]::SetEnvironmentVariable($capturePathVariable, $previousCapturePath, 'Process')
+		[Environment]::SetEnvironmentVariable($logVariable, $previousLogPath, 'Process')
+	}
 	$bitmap = $null
 	try {
 		if ($EngineIntegration) {
 			$deadline = [DateTime]::UtcNow.AddSeconds(30)
+			$interfaceDrawStallDeadline = $null
+			$dx9ReadbackFailureLimit = 180
 			while (-not (Test-Path -LiteralPath $gpuCapturePath -PathType Leaf) -and [DateTime]::UtcNow -lt $deadline) {
 				$process.Refresh()
 				if ($process.HasExited) { throw "DX9 renderer exited before GPU frame readback (code $($process.ExitCode))." }
+				$log = Read-GPUCaptureLog $gpuCaptureLogPath
+				if ($log.Contains('DX9 parity backbuffer readback failed')) {
+					$failedReadbacks = [regex]::Matches($log, 'DX9 parity backbuffer readback failed').Count
+					if ($failedReadbacks -ge $dx9ReadbackFailureLimit) { throw "DX9 backbuffer readback failed $failedReadbacks times.`n$log" }
+				}
+				if ($log.Contains('DX9 parity InterfaceDraw started') -and -not $log.Contains('DX9 parity InterfaceDraw completed')) {
+					if ($interfaceDrawStallDeadline -eq $null) { $interfaceDrawStallDeadline = [DateTime]::UtcNow.AddSeconds(8) }
+					elseif ([DateTime]::UtcNow -ge $interfaceDrawStallDeadline) { throw "DX9 InterfaceDraw stalled for 8 seconds.`n$log" }
+				}
+				else { $interfaceDrawStallDeadline = $null }
 				Start-Sleep -Milliseconds 50
 			}
-			if (-not (Test-Path -LiteralPath $gpuCapturePath -PathType Leaf)) { throw 'DX9 renderer did not produce a GPU readback within 30 seconds.' }
+			if (-not (Test-Path -LiteralPath $gpuCapturePath -PathType Leaf)) {
+				$log = Read-GPUCaptureLog $gpuCaptureLogPath
+				throw "DX9 renderer did not produce a GPU readback within 30 seconds.`n$log"
+			}
 			$coverage = [RendererParityNative]::GetBitmapForegroundPixelCount($gpuCapturePath)
 			if ($coverage[0] -lt ($coverage[1] * 0.001)) { throw "DX9 GPU readback is nearly blank ($($coverage[0]) non-background pixels of $($coverage[1])): $gpuCapturePath" }
 			return $gpuCapturePath
