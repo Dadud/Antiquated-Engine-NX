@@ -525,31 +525,46 @@ namespace
 		}
 		if (g_nInterfaceSmokeTexture == NOTFOUND)
 		{
-			g_nInterfaceSmokeTexture = InterfaceCreateBlankTexture(4, 4, 0);
-			if (g_nInterfaceSmokeTexture == NOTFOUND)
+			std::vector<unsigned char> bitmap(54 + 4 * 4 * 3, 0);
+			bitmap[0] = 'B'; bitmap[1] = 'M';
+			auto write16 = [&bitmap](size_t offset, uint16_t value)
 			{
-				LogIntegration("Interface smoke texture creation failed");
-				return false;
-			}
-			int pitch = 0;
-			int format = 0;
-			BYTE* pixels = InterfaceLockTexture(g_nInterfaceSmokeTexture, &pitch, &format, 0);
-			if (pixels == NULL)
+				bitmap[offset] = static_cast<unsigned char>(value);
+				bitmap[offset + 1] = static_cast<unsigned char>(value >> 8);
+			};
+			auto write32 = [&bitmap](size_t offset, uint32_t value)
 			{
-				LogIntegration("Interface smoke texture lock failed");
-				return false;
-			}
-			if (pitch < 16 || format != D3DFMT_A8R8G8B8)
-			{
-				InterfaceUnlockTexture(g_nInterfaceSmokeTexture);
-				return false;
-			}
+				bitmap[offset] = static_cast<unsigned char>(value);
+				bitmap[offset + 1] = static_cast<unsigned char>(value >> 8);
+				bitmap[offset + 2] = static_cast<unsigned char>(value >> 16);
+				bitmap[offset + 3] = static_cast<unsigned char>(value >> 24);
+			};
+			write32(2, static_cast<uint32_t>(bitmap.size()));
+			write32(10, 54);
+			write32(14, 40);
+			write32(18, 4);
+			write32(22, 4);
+			write16(26, 1);
+			write16(28, 24);
+			write32(34, 4 * 4 * 3);
 			for (int y = 0; y < 4; ++y)
 			{
-				uint32_t* row = reinterpret_cast<uint32_t*>(pixels + y * pitch);
-				for (int x = 0; x < 4; ++x) row[x] = ((x + y) & 1) ? 0xFF35A8F4 : 0xFFFFB52E;
+				unsigned char* row = bitmap.data() + 54 + y * 12;
+				for (int x = 0; x < 4; ++x)
+				{
+					const bool blueCell = ((x + y) & 1) != 0;
+					row[x * 3] = blueCell ? 0xF4 : 0x2E;
+					row[x * 3 + 1] = 0xA8;
+					row[x * 3 + 2] = blueCell ? 0x35 : 0xFF;
+				}
 			}
-			InterfaceUnlockTexture(g_nInterfaceSmokeTexture);
+			g_nInterfaceSmokeTexture = InterfaceGetTextureFromFileInMem("RendererParityChecker.bmp", bitmap.data(),
+				static_cast<int>(bitmap.size()), 0x1);
+			if (g_nInterfaceSmokeTexture == NOTFOUND)
+			{
+				LogIntegration("Interface smoke texture load failed");
+				return false;
+			}
 		}
 		const int textureOverlay = InterfaceCreateNewTexturedOverlay(1, g_nInterfaceSmokeTexture);
 		if (textureOverlay == NOTFOUND)
@@ -562,7 +577,7 @@ namespace
 		if (g_pInterfaceSmokeSurface == NULL)
 		{
 			if (mpLegacyInterfaceD3DDeviceSingleton == NULL || FAILED(mpLegacyInterfaceD3DDeviceSingleton->CreateOffscreenPlainSurface(
-				4, 4, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &g_pInterfaceSmokeSurface, NULL)))
+				4, 4, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &g_pInterfaceSmokeSurface, NULL)))
 			{
 				LogIntegration("Interface smoke JPEG surface creation failed");
 				return false;
@@ -580,8 +595,7 @@ namespace
 			}
 			g_pInterfaceSmokeSurface->UnlockRect();
 		}
-		// The synthetic SYSTEMMEM JPEG surface stalls DX9Ex in DrawBufferedJpegs; keep it on the captured renderer path.
-		if (bCaptureForRenderer) DrawJpegDirect(1, g_pInterfaceSmokeSurface, 220, 20, 32, 32, RENDER_TYPE_NORMAL);
+		DrawJpegDirect(1, g_pInterfaceSmokeSurface, 220, 20, 32, 32, RENDER_TYPE_NORMAL);
 		InterfaceShadedRect(0, 16, 16, 248, 32, 0xCC101A2B, 0xCC101A2B, 0xCC18263A, 0xCC18263A);
 		InterfaceRect(0, 24, 24, 168, 4, 0xFF34B7F1);
 		InterfaceRect(0, 200, 22, 12, 12, 0xFF55D889);
