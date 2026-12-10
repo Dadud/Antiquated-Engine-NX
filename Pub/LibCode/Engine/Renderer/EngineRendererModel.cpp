@@ -810,9 +810,7 @@ void EngineRendererModel::Shutdown()
 bool EngineRendererModel::Draw(MODEL_RENDER_DATA* pModelData,
 	EngineRendererMaterialProvider* pMaterialProvider, void* pDrawContext, bool bShadowPass, bool bRefreshVertices)
 {
-	if (m_pRenderer == NULL || pModelData == NULL || pMaterialProvider == NULL ||
-		pModelData->pxBaseMesh != m_pSourceMesh || pModelData->pSkinnedModel != NULL ||
-		(bRefreshVertices && !m_xMesh.UpdateVertices(pModelData->pxBaseMesh))) return false;
+	if (pMaterialProvider == NULL || !Prepare(pModelData, bRefreshVertices)) return false;
 	struct SubsetDrawOrder
 	{
 		uint32_t ulSubset;
@@ -820,17 +818,13 @@ bool EngineRendererModel::Draw(MODEL_RENDER_DATA* pModelData,
 		float fViewDepth;
 	};
 	std::vector<SubsetDrawOrder> drawOrder;
-	drawOrder.reserve(m_xMesh.GetSubsetCount());
+	drawOrder.reserve(GetSubsetCount());
 	bool canSortMaterials = true;
-	for (uint32_t subset = 0; subset < m_xMesh.GetSubsetCount(); ++subset)
+	for (uint32_t subset = 0; subset < GetSubsetCount(); ++subset)
 	{
 		SubsetDrawOrder item = { subset, false, 0.0f };
-		const uint32_t materialId = m_xMesh.GetSubsetMaterialId(subset);
-		ModelMaterialData* pMaterial = FindRendererModelMaterial(pModelData, static_cast<int>(materialId));
-		float center[3];
-		if (!m_xMesh.GetSubsetCenter(subset, center) ||
-			!pMaterialProvider->GetMaterialSortInfo(pModelData, pMaterial, center, pDrawContext,
-				bShadowPass, &item.bTransparent, &item.fViewDepth)) canSortMaterials = false;
+		if (!GetSubsetSortInfo(pModelData, pMaterialProvider, subset, pDrawContext, bShadowPass,
+			&item.bTransparent, &item.fViewDepth)) canSortMaterials = false;
 		drawOrder.push_back(item);
 	}
 	if (canSortMaterials && !bShadowPass)
@@ -844,19 +838,50 @@ bool EngineRendererModel::Draw(MODEL_RENDER_DATA* pModelData,
 	}
 	for (std::vector<SubsetDrawOrder>::const_iterator it = drawOrder.begin(); it != drawOrder.end(); ++it)
 	{
-		const uint32_t subset = it->ulSubset;
-		const uint32_t materialId = m_xMesh.GetSubsetMaterialId(subset);
-		ModelMaterialData* pMaterial = FindRendererModelMaterial(pModelData, static_cast<int>(materialId));
-		RendererPipelineHandle pipeline = {};
-		bool skip = false;
-		if (!pMaterialProvider->ResolvePipeline(pModelData, pMaterial, materialId, bShadowPass, &pipeline, &skip))
-			return false;
-		if (skip) continue;
-		if (!m_xMesh.BindSubset(pipeline, subset) ||
-			!pMaterialProvider->BindMaterial(m_pRenderer, pModelData, pMaterial, materialId, pDrawContext) ||
-			!m_xMesh.DrawSubset(subset)) return false;
+		if (!DrawSubset(pModelData, pMaterialProvider, it->ulSubset, pDrawContext, bShadowPass)) return false;
 	}
 	return true;
+}
+
+bool EngineRendererModel::Prepare(MODEL_RENDER_DATA* pModelData, bool bRefreshVertices)
+{
+	return m_pRenderer != NULL && pModelData != NULL && pModelData->pxBaseMesh == m_pSourceMesh &&
+		pModelData->pSkinnedModel == NULL && (!bRefreshVertices || m_xMesh.UpdateVertices(pModelData->pxBaseMesh));
+}
+
+uint32_t EngineRendererModel::GetSubsetCount() const
+{
+	return m_pRenderer != NULL ? m_xMesh.GetSubsetCount() : 0;
+}
+
+bool EngineRendererModel::GetSubsetSortInfo(MODEL_RENDER_DATA* pModelData,
+	EngineRendererMaterialProvider* pMaterialProvider, uint32_t ulSubset, void* pDrawContext,
+	bool bShadowPass, bool* pbTransparent, float* pfViewDepth) const
+{
+	if (m_pRenderer == NULL || pModelData == NULL || pMaterialProvider == NULL ||
+		ulSubset >= m_xMesh.GetSubsetCount() || pbTransparent == NULL || pfViewDepth == NULL) return false;
+	const uint32_t materialId = m_xMesh.GetSubsetMaterialId(ulSubset);
+	ModelMaterialData* material = FindRendererModelMaterial(pModelData, static_cast<int>(materialId));
+	float center[3];
+	return m_xMesh.GetSubsetCenter(ulSubset, center) &&
+		pMaterialProvider->GetMaterialSortInfo(pModelData, material, center, pDrawContext,
+			bShadowPass, pbTransparent, pfViewDepth);
+}
+
+bool EngineRendererModel::DrawSubset(MODEL_RENDER_DATA* pModelData,
+	EngineRendererMaterialProvider* pMaterialProvider, uint32_t ulSubset, void* pDrawContext, bool bShadowPass)
+{
+	if (m_pRenderer == NULL || pModelData == NULL || pMaterialProvider == NULL ||
+		ulSubset >= m_xMesh.GetSubsetCount() || pDrawContext == NULL) return false;
+	const uint32_t materialId = m_xMesh.GetSubsetMaterialId(ulSubset);
+	ModelMaterialData* material = FindRendererModelMaterial(pModelData, static_cast<int>(materialId));
+	RendererPipelineHandle pipeline = {};
+	bool skip = false;
+	if (!pMaterialProvider->ResolvePipeline(pModelData, material, materialId, bShadowPass, &pipeline, &skip)) return false;
+	if (skip) return true;
+	return m_xMesh.BindSubset(pipeline, ulSubset) &&
+		pMaterialProvider->BindMaterial(m_pRenderer, pModelData, material, materialId, pDrawContext) &&
+		m_xMesh.DrawSubset(ulSubset);
 }
 
 EngineRendererSceneAdapter::EngineRendererSceneAdapter()
@@ -918,4 +943,86 @@ bool EngineRendererSceneAdapter::DrawModel(MODEL_RENDER_DATA* pModelData, void* 
 	std::map<MODEL_RENDER_DATA*, EngineRendererModel*>::iterator it = m_xModels.find(pModelData);
 	return m_pMaterialProvider != NULL && pDrawContext != NULL && it != m_xModels.end() &&
 		it->second->Draw(pModelData, m_pMaterialProvider, pDrawContext, bShadowPass, bRefreshVertices);
+}
+
+bool EngineRendererSceneAdapter::DrawModels(const EngineRendererSceneModelDraw* pDraws,
+	uint32_t ulDrawCount, bool bShadowPass, EngineRendererSceneDrawStats* pStats)
+{
+	if (m_pRenderer == NULL || m_pMaterialProvider == NULL || (ulDrawCount > 0 && pDraws == NULL)) return false;
+	EngineRendererSceneDrawStats stats = {};
+	stats.nLastOpaqueModelHandle = NOTFOUND;
+	stats.nFirstTransparentModelHandle = NOTFOUND;
+	stats.nLastTransparentModelHandle = NOTFOUND;
+	struct SceneSubsetDraw
+	{
+		EngineRendererModel* pModel;
+		MODEL_RENDER_DATA* pModelData;
+		void* pDrawContext;
+		uint32_t ulSubset;
+		uint32_t ulModelOrder;
+		bool bTransparent;
+		float fViewDepth;
+	};
+	std::vector<SceneSubsetDraw> drawOrder;
+	bool canSortScene = true;
+	for (uint32_t modelOrder = 0; modelOrder < ulDrawCount; ++modelOrder)
+	{
+		const EngineRendererSceneModelDraw& draw = pDraws[modelOrder];
+		if (draw.nModelHandle < 0 || draw.nModelHandle >= MAX_MODELS_LOADED || draw.pDrawContext == NULL) return false;
+		MODEL_RENDER_DATA* modelData = &maxModelRenderData[draw.nModelHandle];
+		std::map<MODEL_RENDER_DATA*, EngineRendererModel*>::iterator found = m_xModels.find(modelData);
+		if (found == m_xModels.end() || !found->second->Prepare(modelData, draw.bRefreshVertices)) return false;
+		for (uint32_t subset = 0; subset < found->second->GetSubsetCount(); ++subset)
+		{
+			SceneSubsetDraw item = {};
+			item.pModel = found->second;
+			item.pModelData = modelData;
+			item.pDrawContext = draw.pDrawContext;
+			item.ulSubset = subset;
+			item.ulModelOrder = modelOrder;
+			if (!found->second->GetSubsetSortInfo(modelData, m_pMaterialProvider, subset, draw.pDrawContext,
+				bShadowPass, &item.bTransparent, &item.fViewDepth)) canSortScene = false;
+			drawOrder.push_back(item);
+		}
+	}
+	for (std::vector<SceneSubsetDraw>::const_iterator it = drawOrder.begin(); it != drawOrder.end(); ++it)
+	{
+		if (it->bTransparent) ++stats.ulTransparentSubsetCount;
+		else ++stats.ulOpaqueSubsetCount;
+	}
+	if (canSortScene && !bShadowPass)
+	{
+		std::stable_sort(drawOrder.begin(), drawOrder.end(), [](const SceneSubsetDraw& left, const SceneSubsetDraw& right)
+		{
+			if (left.bTransparent != right.bTransparent) return !left.bTransparent;
+			if (left.bTransparent && left.fViewDepth != right.fViewDepth) return left.fViewDepth > right.fViewDepth;
+			if (left.ulModelOrder != right.ulModelOrder) return left.ulModelOrder < right.ulModelOrder;
+			return left.ulSubset < right.ulSubset;
+		});
+		stats.bGlobalBlendOrderApplied = true;
+	}
+	else
+	{
+		std::stable_sort(drawOrder.begin(), drawOrder.end(), [](const SceneSubsetDraw& left, const SceneSubsetDraw& right)
+		{
+			if (left.ulModelOrder != right.ulModelOrder) return left.ulModelOrder < right.ulModelOrder;
+			return left.ulSubset < right.ulSubset;
+		});
+	}
+	for (std::vector<SceneSubsetDraw>::const_iterator it = drawOrder.begin(); it != drawOrder.end(); ++it)
+	{
+		if (it->bTransparent)
+		{
+			if (stats.nFirstTransparentModelHandle == NOTFOUND) stats.nFirstTransparentModelHandle = pDraws[it->ulModelOrder].nModelHandle;
+			stats.nLastTransparentModelHandle = pDraws[it->ulModelOrder].nModelHandle;
+		}
+		else
+		{
+			stats.nLastOpaqueModelHandle = pDraws[it->ulModelOrder].nModelHandle;
+		}
+		if (!it->pModel->DrawSubset(it->pModelData, m_pMaterialProvider, it->ulSubset,
+			it->pDrawContext, bShadowPass)) return false;
+	}
+	if (pStats != NULL) *pStats = stats;
+	return true;
 }

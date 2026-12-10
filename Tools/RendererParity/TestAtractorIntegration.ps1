@@ -7,7 +7,8 @@ param(
 	[switch]$ExerciseTurretAttachments,
 	[switch]$ExerciseWheelMotion,
 	[switch]$ExerciseMultipleModels,
-	[switch]$ExerciseArchiveTexture
+	[switch]$ExerciseArchiveTexture,
+	[switch]$ExerciseCrossModelTransparency
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,6 +37,9 @@ $environmentValues = @{
 if ($ExerciseTurretAttachments) { $environmentValues.BASICENGINE_RENDERER_TEST_TURRETS = '1' }
 if ($ExerciseWheelMotion) { $environmentValues.BASICENGINE_RENDERER_TEST_WHEEL_MOTION = '1' }
 if ($ExerciseMultipleModels) { $environmentValues.BASICENGINE_RENDERER_TEST_MULTI_INSTANCE = '1' }
+if ($ExerciseCrossModelTransparency) {
+	$environmentValues.BASICENGINE_RENDERER_TEST_MULTI_INSTANCE = '2'
+}
 if ($ExerciseArchiveTexture) { $environmentValues.BASICENGINE_RENDERER_TEST_ARCHIVE_TEXTURE = '1' }
 
 function Read-IntegrationLog
@@ -89,7 +93,7 @@ try {
 				)
 			}
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
-				$wheelEvidence = if ($ExerciseMultipleModels) { 'Registered 8 attached wheel instances (mode 6)' } else { 'Registered 4 attached wheel instances (mode 6)' }
+				$wheelEvidence = if ($ExerciseMultipleModels -or $ExerciseCrossModelTransparency) { 'Registered 8 attached wheel instances (mode 6)' } else { 'Registered 4 attached wheel instances (mode 6)' }
 				$requiredEvidence += @(
 					$wheelEvidence,
 					'Shadow pass: completed'
@@ -100,6 +104,10 @@ try {
 			}
 			if ($ExerciseMultipleModels) {
 				$requiredEvidence += @('Registered translated second top-level model instance', 'Multi-instance scene draw pass completed')
+			}
+			if ($ExerciseCrossModelTransparency) {
+				$requiredEvidence += @('Configured separated transparent subsets on two model roots',
+					'Cross-model opaque and back-to-front blend ordering verified')
 			}
 			if ($ExerciseArchiveTexture) {
 				$requiredEvidence += @('Read texture from archive:', 'Archive texture decoded and uploaded:',
@@ -121,10 +129,11 @@ try {
 			$process.Refresh()
 			if ($process.HasExited) { throw "$backend exited after its first successful frame (code $($process.ExitCode))." }
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
-				$wheelMode = if ($ExerciseMultipleModels) { 'eight attached wheels across two roots' } else { 'four attached wheels' }
+				$wheelMode = if ($ExerciseMultipleModels -or $ExerciseCrossModelTransparency) { 'eight attached wheels across two roots' } else { 'four attached wheels' }
 				$attachmentMode = if ($ExerciseTurretAttachments) { "$wheelMode, synthetic horizontal/vertical turrets" } else { $wheelMode }
 				if ($ExerciseWheelMotion) { $attachmentMode += ', nonzero steering/spin fixture' }
 				if ($ExerciseMultipleModels) { $attachmentMode += ', translated second model instance' }
+				if ($ExerciseCrossModelTransparency) { $attachmentMode += ', cross-model transparency ordering' }
 				if ($ExerciseArchiveTexture) { $attachmentMode += ', archive texture decode/upload' }
 				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load, $attachmentMode, shadow pass, archive mount, draw and present."
 			}

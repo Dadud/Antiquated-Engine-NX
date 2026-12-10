@@ -235,6 +235,12 @@ public:
 	void Shutdown();
 	bool Draw(MODEL_RENDER_DATA* pModelData, EngineRendererMaterialProvider* pMaterialProvider,
 		void* pDrawContext, bool bShadowPass, bool bRefreshVertices);
+	bool Prepare(MODEL_RENDER_DATA* pModelData, bool bRefreshVertices);
+	uint32_t GetSubsetCount() const;
+	bool GetSubsetSortInfo(MODEL_RENDER_DATA* pModelData, EngineRendererMaterialProvider* pMaterialProvider,
+		uint32_t ulSubset, void* pDrawContext, bool bShadowPass, bool* pbTransparent, float* pfViewDepth) const;
+	bool DrawSubset(MODEL_RENDER_DATA* pModelData, EngineRendererMaterialProvider* pMaterialProvider,
+		uint32_t ulSubset, void* pDrawContext, bool bShadowPass);
 
 private:
 	IRendererBackend* m_pRenderer;
@@ -242,7 +248,26 @@ private:
 	EngineRendererMesh m_xMesh;
 };
 
-// Opt-in registry for Engine-loaded static/keyframe models. DrawModel preserves caller model order; a material provider may sort blended subsets within each model. Register/Unregister/Shutdown require a closed frame.
+struct EngineRendererSceneModelDraw
+{
+	int nModelHandle;
+	void* pDrawContext;
+	bool bRefreshVertices;
+};
+
+struct EngineRendererSceneDrawStats
+{
+	uint32_t ulOpaqueSubsetCount;
+	uint32_t ulTransparentSubsetCount;
+	int nLastOpaqueModelHandle;
+	int nFirstTransparentModelHandle;
+	int nLastTransparentModelHandle;
+	bool bGlobalBlendOrderApplied;
+};
+
+// Opt-in registry for Engine-loaded static/keyframe models. DrawModel preserves caller model order;
+// DrawModels sorts opaque subsets before blended subsets, then sorts blended subsets across models back-to-front.
+// Register/Unregister/Shutdown require a closed frame.
 class EngineRendererSceneAdapter
 {
 public:
@@ -257,6 +282,8 @@ public:
 	void UnregisterModel(int nModelHandle);
 	bool DrawModel(MODEL_RENDER_DATA* pModelData, void* pDrawContext, bool bShadowPass, bool bRefreshVertices);
 	bool DrawModel(int nModelHandle, void* pDrawContext, bool bShadowPass, bool bRefreshVertices);
+	bool DrawModels(const EngineRendererSceneModelDraw* pDraws, uint32_t ulDrawCount, bool bShadowPass,
+		EngineRendererSceneDrawStats* pStats = NULL);
 
 private:
 	EngineRendererSceneAdapter(const EngineRendererSceneAdapter&);

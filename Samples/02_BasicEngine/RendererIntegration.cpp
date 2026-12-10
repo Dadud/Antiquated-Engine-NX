@@ -136,6 +136,8 @@ namespace
 	bool g_bUIFrameLogged = false;
 	bool g_bTurretFrameLogged = false;
 	bool g_bMultiInstanceFrameLogged = false;
+	bool g_bCrossModelTransparencyFixtureActive = false;
+	bool g_bCrossModelTransparencyFrameLogged = false;
 
 	void DestroyInterfaceFontTextures()
 	{
@@ -1222,6 +1224,7 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_bFirstFrameLogged = false;
 	g_bArchiveMaterialFixtureActive = false;
 	g_bArchiveMaterialFrameLogged = false;
+	g_bCrossModelTransparencyFrameLogged = false;
 	g_szArchiveTextureFixture[0] = 0;
 	SetModelDirectory(modelPath);
 	MountRendererTextureArchiveFromEnvironment();
@@ -1378,8 +1381,14 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	SetIntegrationStatus("BasicEngine renderer integration - Engine model lifecycle registered");
 	char multiInstanceFixture[2];
 	g_bSecondModelInstanceActive = false;
-	if (GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_MULTI_INSTANCE", multiInstanceFixture, sizeof(multiInstanceFixture)) > 0 &&
-		multiInstanceFixture[0] == '1')
+	char crossModelTransparencyFixture[2] = {};
+	const bool exerciseMultipleModels =
+		(GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_MULTI_INSTANCE", multiInstanceFixture, sizeof(multiInstanceFixture)) > 0 &&
+			(multiInstanceFixture[0] == '1' || multiInstanceFixture[0] == '2')) ||
+		(GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_CROSS_MODEL_TRANSPARENCY", crossModelTransparencyFixture,
+			sizeof(crossModelTransparencyFixture)) > 0 && crossModelTransparencyFixture[0] == '1');
+	g_bCrossModelTransparencyFixtureActive = crossModelTransparencyFixture[0] == '1' || multiInstanceFixture[0] == '2';
+	if (exerciseMultipleModels)
 	{
 		if (!g_xSecondLoadedModel.Load(modelPath, 0, 1.0f, &g_xAssetBridge, &g_xSceneAdapter))
 		{
@@ -1402,6 +1411,20 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		g_xRootVertices.swap(primaryRootVertices);
 		g_xHorizontalTurret = primaryHorizontalTurret;
 		g_xVerticalTurret = primaryVerticalTurret;
+		if (g_bCrossModelTransparencyFixtureActive)
+		{
+			ModelMaterialData* primaryMaterial = maxModelRenderData[modelHandle].pMaterialData;
+			ModelMaterialData* secondaryMaterial = maxModelRenderData[g_xSecondLoadedModel.GetHandle()].pMaterialData;
+			if (primaryMaterial == NULL || secondaryMaterial == NULL)
+			{
+				SetIntegrationStatus("BasicEngine renderer integration - cross-model transparency fixture has no material");
+				RendererIntegrationShutdown();
+				return false;
+			}
+			primaryMaterial->SetBlendType(ModelMaterialData::ALPHABLEND);
+			secondaryMaterial->SetBlendType(ModelMaterialData::ALPHABLEND);
+			LogIntegration("Configured separated transparent subsets on two model roots");
+		}
 		LogIntegration("Registered translated second top-level model instance");
 	}
 	if (!RegisterAttachedWheelModels(modelHandle, true))
@@ -1541,18 +1564,19 @@ bool RendererIntegrationDraw()
 	EngineRendererBasicMaterialDrawContext shadowContext = g_xDrawContext;
 	shadowContext.bShadowPass = true;
 	shadowContext.bEnableShadows = false;
+	EngineRendererBasicMaterialDrawContext secondShadowContext = shadowContext;
+	secondShadowContext.pWorld = &g_xSecondWorld;
+	EngineRendererSceneModelDraw shadowDraws[2] = {
+		{ rootHandle, &shadowContext, false },
+		{ g_xSecondLoadedModel.GetHandle(), &secondShadowContext, false }
+	};
+	const uint32_t rootDrawCount = g_bSecondModelInstanceActive ? 2 : 1;
 	if (drew)
 	{
 		drew = g_pRenderer->SetRenderTarget(g_hShadowMapTarget, 1.0f, 1.0f, 1.0f, 1.0f) &&
 			g_pRenderer->SetViewport(shadowViewport) && g_pRenderer->SetScissorRect(shadowScissor) &&
-			g_xLoadedModel.Draw(&shadowContext, true, false);
+			g_xSceneAdapter.DrawModels(shadowDraws, rootDrawCount, true);
 		if (!drew && !g_bFirstFrameLogged) LogIntegration("Primary model shadow draw failed");
-		if (drew && g_bSecondModelInstanceActive)
-		{
-			EngineRendererBasicMaterialDrawContext secondShadowContext = shadowContext;
-			secondShadowContext.pWorld = &g_xSecondWorld;
-			drew = g_xSecondLoadedModel.Draw(&secondShadowContext, true, false);
-		}
 		if (drew && rootHandle >= 0)
 		{
 			for (int i = 0; i < g_nWheelInstanceCount; ++i)
@@ -1573,7 +1597,27 @@ bool RendererIntegrationDraw()
 	if (drew)
 	{
 		g_xDrawContext.bShadowPass = false;
-		drew = g_xLoadedModel.Draw(&g_xDrawContext, false, false);
+		EngineRendererBasicMaterialDrawContext secondDrawContext = g_xDrawContext;
+		secondDrawContext.pWorld = &g_xSecondWorld;
+		EngineRendererSceneModelDraw sceneDraws[2] = {
+			{ rootHandle, &g_xDrawContext, false },
+			{ g_xSecondLoadedModel.GetHandle(), &secondDrawContext, false }
+		};
+		EngineRendererSceneDrawStats sceneStats = {};
+		drew = g_xSceneAdapter.DrawModels(sceneDraws, rootDrawCount, false, &sceneStats);
+		if (drew && g_bCrossModelTransparencyFixtureActive)
+		{
+			const bool verifiedOrder = sceneStats.bGlobalBlendOrderApplied && sceneStats.ulOpaqueSubsetCount > 0 &&
+				sceneStats.ulTransparentSubsetCount >= 2 && sceneStats.nLastOpaqueModelHandle == g_xSecondLoadedModel.GetHandle() &&
+				sceneStats.nFirstTransparentModelHandle == rootHandle &&
+				sceneStats.nLastTransparentModelHandle == g_xSecondLoadedModel.GetHandle();
+			if (!verifiedOrder) drew = false;
+			else if (!g_bCrossModelTransparencyFrameLogged)
+			{
+				LogIntegration("Cross-model opaque and back-to-front blend ordering verified");
+				g_bCrossModelTransparencyFrameLogged = true;
+			}
+		}
 		if (!drew && !g_bFirstFrameLogged) LogIntegration("Primary model main draw failed");
 		if (drew && g_bArchiveMaterialFixtureActive && !g_bArchiveMaterialFrameLogged)
 		{
@@ -1582,10 +1626,7 @@ bool RendererIntegrationDraw()
 		}
 		if (drew && g_bSecondModelInstanceActive)
 		{
-			EngineRendererBasicMaterialDrawContext secondDrawContext = g_xDrawContext;
-			secondDrawContext.pWorld = &g_xSecondWorld;
-			drew = g_xSecondLoadedModel.Draw(&secondDrawContext, false, false);
-			if (drew && !g_bMultiInstanceFrameLogged)
+			if (!g_bMultiInstanceFrameLogged)
 			{
 				LogIntegration("Multi-instance scene draw pass completed");
 				g_bMultiInstanceFrameLogged = true;
