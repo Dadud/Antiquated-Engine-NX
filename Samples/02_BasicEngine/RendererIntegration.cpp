@@ -145,7 +145,8 @@ namespace
 	bool g_bAutomaticLODShadowLogged = false;
 	bool g_bAutomaticLODMainLogged = false;
 	bool g_bKeyframeAnimationFixtureActive = false;
-	bool g_bKeyframeAnimationFrameLogged = false;
+	bool g_bSkinnedAnimationFixtureActive = false;
+	bool g_bAnimatedPoseFrameLogged = false;
 	std::vector<VECT> g_axInitialKeyframePositions;
 	bool g_bLODOverrideFixtureSynthetic = false;
 	int g_nLODOverrideRootHandle = NOTFOUND;
@@ -737,7 +738,8 @@ namespace
 	bool RendererKeyframePoseChanged()
 	{
 		const int modelHandle = g_xLoadedModel.GetHandle();
-		if (!g_bKeyframeAnimationFixtureActive || g_bKeyframeAnimationFrameLogged || modelHandle < 0 ||
+		if ((!g_bKeyframeAnimationFixtureActive && !g_bSkinnedAnimationFixtureActive) ||
+			g_bAnimatedPoseFrameLogged || modelHandle < 0 ||
 			g_axInitialKeyframePositions.empty()) return false;
 		CUSTOMVERTEX* vertices = ModelLockVertexBuffer(modelHandle);
 		if (vertices == NULL) return false;
@@ -1556,21 +1558,41 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	}
 	char geometryMessage[512];
 	_snprintf_s(geometryMessage, sizeof(geometryMessage), _TRUNCATE,
-		"[EngineModel] loaded file=%s vertices=%d indices=%d materials=%d submodels=%d keyframes=%d",
+		"[EngineModel] loaded file=%s vertices=%d indices=%d materials=%d submodels=%d keyframes=%d bones=%d skeletonAnimations=%d",
 		modelPath, modelStats->nNumVertices, modelStats->nNumIndices, modelStats->nNumMaterials,
-		modelStats->nNumSubmodels, modelStats->nNumVertKeyframes);
+		modelStats->nNumSubmodels, modelStats->nNumVertKeyframes,
+		ModelSkeletonGetNumBones(modelHandle), ModelSkeletonGetNumAnimations(modelHandle));
 	LogIntegration(geometryMessage);
 	char keyframeFixture[2];
 	g_bKeyframeAnimationFixtureActive = GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_KEYFRAME",
 		keyframeFixture, sizeof(keyframeFixture)) > 0 && keyframeFixture[0] == '1';
-	g_bKeyframeAnimationFrameLogged = false;
+	char skinnedFixture[2];
+	g_bSkinnedAnimationFixtureActive = GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_SKINNED",
+		skinnedFixture, sizeof(skinnedFixture)) > 0 && skinnedFixture[0] == '1';
+	g_bAnimatedPoseFrameLogged = false;
 	g_axInitialKeyframePositions.clear();
-	if (g_bKeyframeAnimationFixtureActive)
+	if (g_bKeyframeAnimationFixtureActive || g_bSkinnedAnimationFixtureActive)
 	{
-		if (!ModelIsAnimated(modelHandle) || !ModelAnimationIsPresent(modelHandle, ANIM_RUN) || modelStats->nNumVertices <= 0)
+		bool animationAvailable = false;
+		if (g_bKeyframeAnimationFixtureActive)
+			animationAvailable = ModelIsAnimated(modelHandle) && ModelAnimationIsPresent(modelHandle, ANIM_RUN);
+		if (g_bSkinnedAnimationFixtureActive && ModelHasSkeleton(modelHandle) &&
+			ModelSkeletonGetNumBones(modelHandle) > 0 && ModelSkeletonGetNumAnimations(modelHandle) > 0)
 		{
-			LogIntegration("Keyframe animation fixture requires an Engine model with ANIM_RUN keyframes");
-			SetIntegrationStatus("BasicEngine renderer integration - keyframe fixture asset unsupported");
+			for (int i = 0; i < ModelSkeletonGetNumAnimations(modelHandle); ++i)
+			{
+				MODEL_SKELETON_ANIM_INFO animationInfo = {};
+				if (ModelSkeletonGetAnimationInfo(modelHandle, i, &animationInfo) &&
+					animationInfo.nAnimUse == ANIM_RUN && animationInfo.bLoaded && animationInfo.nNumFrames > 1)
+					animationAvailable = true;
+			}
+		}
+		if (!animationAvailable || modelStats->nNumVertices <= 0)
+		{
+			LogIntegration(g_bSkinnedAnimationFixtureActive ?
+				"Skinned animation fixture requires an Engine skeleton with a loaded ANIM_RUN clip" :
+				"Keyframe animation fixture requires an Engine model with ANIM_RUN keyframes");
+			SetIntegrationStatus("BasicEngine renderer integration - animation fixture asset unsupported");
 			RendererIntegrationShutdown();
 			return false;
 		}
@@ -1586,7 +1608,8 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		for (int i = 0; i < modelStats->nNumVertices; ++i)
 			g_axInitialKeyframePositions[i] = vertices[i].position;
 		ModelUnlockVertexBuffer(modelHandle);
-		LogIntegration("Keyframe animation fixture selected ANIM_RUN");
+		LogIntegration(g_bSkinnedAnimationFixtureActive ? "Skinned model fixture selected ANIM_RUN" :
+			"Keyframe animation fixture selected ANIM_RUN");
 	}
 	if (!ConfigureSyntheticTurretAttachments(modelHandle))
 	{
@@ -1854,8 +1877,9 @@ bool RendererIntegrationDraw()
 		if (drew) drew = g_xSceneAdapter.DrawModels(sceneDraws, rootDrawCount, false, &sceneStats);
 		if (drew && RendererKeyframePoseChanged())
 		{
-			LogIntegration("Renderer submitted changed keyframe pose");
-			g_bKeyframeAnimationFrameLogged = true;
+			LogIntegration(g_bSkinnedAnimationFixtureActive ? "Renderer submitted changed skeletal skin pose" :
+				"Renderer submitted changed keyframe pose");
+			g_bAnimatedPoseFrameLogged = true;
 		}
 		if (!g_bFirstFrameLogged)
 		{

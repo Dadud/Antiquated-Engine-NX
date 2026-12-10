@@ -2,6 +2,7 @@
 
 #include <EngineMaths.h>
 #include "../ModelRendering.h"
+#include "../Skeleton/ModelSkeleton.h"
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -636,10 +637,10 @@ bool EngineRendererBasicMaterialProvider::GetMaterialSortInfo(MODEL_RENDER_DATA*
 	ModelMaterialData* pMaterial, const float afLocalCenter[3], void* pDrawContext, bool bShadowPass,
 	bool* pbTransparent, float* pfViewDepth)
 {
-	(void)pModelData;
 	if (pMaterial == NULL || afLocalCenter == NULL || pDrawContext == NULL || pbTransparent == NULL || pfViewDepth == NULL)
 		return false;
-	if (pModelData == NULL || pModelData->bModelType == ASSETTYPE_KEYFRAME_ANIMATION) return false;
+	if (pModelData == NULL || pModelData->pSkeleton != NULL ||
+		pModelData->bModelType == ASSETTYPE_KEYFRAME_ANIMATION) return false;
 	*pbTransparent = false;
 	*pfViewDepth = 0.0f;
 	if (bShadowPass) return true;
@@ -726,7 +727,8 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 	if (constantsOffset > m_ullConstantsCapacity || sizeof(constants) > m_ullConstantsCapacity - constantsOffset)
 		return false;
 	float fAlphaCutoff = pContext->fAlphaCutoff;
-	if (pMaterial->GetBlendType() == ModelMaterialData::ALPHABLEND_NOCUTOFF) fAlphaCutoff = 1.0f / 255.0f;
+	if (pMaterial->GetBlendType() == ModelMaterialData::NONE) fAlphaCutoff = -1.0f;
+	else if (pMaterial->GetBlendType() == ModelMaterialData::ALPHABLEND_NOCUTOFF) fAlphaCutoff = 1.0f / 255.0f;
 	if (pContext->bShadowPass)
 	{
 		fAlphaCutoff = pMaterial->GetBlendType() == ModelMaterialData::NONE ? -1.0f :
@@ -849,6 +851,7 @@ bool EngineRendererModel::Prepare(MODEL_RENDER_DATA* pModelData, bool bRefreshVe
 {
 	if (m_pRenderer == NULL || pModelData == NULL || pModelData->pxBaseMesh != m_pSourceMesh ||
 		pModelData->pSkinnedModel != NULL) return false;
+	if (pModelData->pSkeleton != NULL) pModelData->pSkeleton->UpdateAndSkin(pModelData, mulLastRenderingTick);
 	if (pModelData->bModelType == ASSETTYPE_KEYFRAME_ANIMATION)
 	{
 		if (pModelData->xAnimationState.ulLastFrameTick == 0)
@@ -860,6 +863,7 @@ bool EngineRendererModel::Prepare(MODEL_RENDER_DATA* pModelData, bool bRefreshVe
 		ModelRenderKeyframeAnimationGenerateBaseMesh(pModelData, mulLastRenderingTick);
 		return m_xMesh.UpdateVertices(pModelData->pxBaseMesh);
 	}
+	if (pModelData->pSkeleton != NULL) return m_xMesh.UpdateVertices(pModelData->pxBaseMesh);
 	return !bRefreshVertices || m_xMesh.UpdateVertices(pModelData->pxBaseMesh);
 }
 

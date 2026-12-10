@@ -11,6 +11,7 @@ param(
 	[switch]$ExerciseCrossModelTransparency,
 	[switch]$ExerciseLOD,
 	[switch]$ExerciseKeyframeAnimation,
+	[switch]$ExerciseSkinnedAnimation,
 	[switch]$ExerciseAllFixtures
 )
 
@@ -21,6 +22,9 @@ if ($ExerciseAllFixtures) {
 	$ExerciseMultipleModels = $true
 	$ExerciseArchiveTexture = $true
 	$ExerciseCrossModelTransparency = $true
+}
+if ($ExerciseKeyframeAnimation -and $ExerciseSkinnedAnimation) {
+	throw 'Choose one animation fixture per run: -ExerciseKeyframeAnimation or -ExerciseSkinnedAnimation.'
 }
 $TestDirectory = (Resolve-Path -LiteralPath $TestDirectory).Path
 $BuiltExecutable = (Resolve-Path -LiteralPath $BuiltExecutable).Path
@@ -62,6 +66,7 @@ if ($ExerciseCrossModelTransparency) {
 if ($ExerciseArchiveTexture) { $environmentValues.BASICENGINE_RENDERER_TEST_ARCHIVE_TEXTURE = '1' }
 if ($ExerciseLOD) { $environmentValues.BASICENGINE_RENDERER_TEST_LOD = '1' }
 if ($ExerciseKeyframeAnimation) { $environmentValues.BASICENGINE_RENDERER_TEST_KEYFRAME = '1' }
+if ($ExerciseSkinnedAnimation) { $environmentValues.BASICENGINE_RENDERER_TEST_SKINNED = '1' }
 
 function Read-IntegrationLog
 {
@@ -128,6 +133,9 @@ try {
 			if ($ExerciseKeyframeAnimation) {
 				$requiredEvidence += @('Keyframe animation fixture selected ANIM_RUN', 'Renderer submitted changed keyframe pose')
 			}
+			if ($ExerciseSkinnedAnimation) {
+				$requiredEvidence += @('Skinned model fixture selected ANIM_RUN', 'Renderer submitted changed skeletal skin pose')
+			}
 			if ($ModelPath -eq 'Data\Models\Vhcls\atTractor.atm') {
 				$wheelEvidence = if ($ExerciseMultipleModels -or $ExerciseCrossModelTransparency) { 'Registered 8 attached wheel instances (mode 6)' } else { 'Registered 4 attached wheel instances (mode 6)' }
 				$requiredEvidence += @(
@@ -184,10 +192,11 @@ try {
 				if ($ExerciseArchiveTexture) { $attachmentMode += ', archive texture decode/upload' }
 				if ($ExerciseLOD) { $attachmentMode += ', near/medium/far and forced LOD selection' }
 				if ($ExerciseKeyframeAnimation) { $attachmentMode += ', Engine keyframe animation' }
+				if ($ExerciseSkinnedAnimation) { $attachmentMode += ', Engine skeletal skin animation' }
 				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load, $attachmentMode, shadow pass, archive mount, draw and present. Log: $logPath"
 			}
 			else {
-				$assetMode = if ($ExerciseKeyframeAnimation) { ', Engine keyframe animation' } else { '' }
+				$assetMode = if ($ExerciseKeyframeAnimation) { ', Engine keyframe animation' } elseif ($ExerciseSkinnedAnimation) { ', Engine skeletal skin animation' } else { '' }
 				Write-Host "$backend passed: Interface geometry, font, texture/JPEG sinks and transforms, Engine model load for '$ModelPath'$assetMode, archive mount, draw and present. Log: $logPath"
 			}
 		}

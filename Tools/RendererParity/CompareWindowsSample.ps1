@@ -5,14 +5,34 @@ param(
 	,[switch]$CompareDX9
 	,[string]$DX9Executable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe')
 	,[string]$ModelPath = ''
+	,[switch]$EngineIntegration
+	,[string]$EngineExecutable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe')
 )
 
 $ErrorActionPreference = 'Stop'
-$Executable = (Resolve-Path -LiteralPath $Executable).Path
+$captureExecutable = if ($EngineIntegration) {
+	(Resolve-Path -LiteralPath $EngineExecutable).Path
+}
+else {
+	(Resolve-Path -LiteralPath $Executable).Path
+}
+$captureWorkingDirectory = if ($EngineIntegration) {
+	[IO.Path]::GetDirectoryName($captureExecutable)
+}
+else {
+	[IO.Path]::GetDirectoryName($captureExecutable)
+}
+if ($EngineIntegration -and $ModelVariant -ne 'default') {
+	throw '-ModelVariant applies only to the standalone renderer sample. Use -ModelPath with -EngineIntegration.'
+}
+$drawingAssembly = [System.Drawing.Bitmap].Assembly.Location
+$drawingPrimitivesAssembly = Join-Path (Split-Path $drawingAssembly) 'System.Drawing.Primitives.dll'
+$drawingNativeAssemblies = @(Get-ChildItem (Split-Path $drawingAssembly) -Filter 'System.Private.Windows.*.dll' |
+	ForEach-Object { $_.FullName })
 Add-Type -AssemblyName System.Drawing
 
 if (-not ('RendererParityNative' -as [type])) {
-	Add-Type -TypeDefinition @'
+	$rendererParityHelperSource = @'
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -25,6 +45,7 @@ public static class RendererParityNative
     [DllImport("user32.dll", SetLastError=true)] public static extern bool ClientToScreen(IntPtr hwnd, ref POINT point);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int processId);
     [DllImport("user32.dll", SetLastError=true)] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll", SetLastError=true)] public static extern bool SetCursorPos(int x, int y);
     public static long[] CompareBitmaps(string firstPath, string secondPath)
@@ -73,13 +94,30 @@ public static class RendererParityNative
     }
 }
 '@
+	Add-Type -TypeDefinition $rendererParityHelperSource -ReferencedAssemblies (@($drawingAssembly, $drawingPrimitivesAssembly) + $drawingNativeAssemblies)
+}
+
+function Set-CaptureForeground([IntPtr]$WindowHandle, [int]$ProcessId) {
+	for ($attempt = 0; $attempt -lt 20; ++$attempt) {
+		[void][RendererParityNative]::AllowSetForegroundWindow($ProcessId)
+		[void][RendererParityNative]::SetForegroundWindow($WindowHandle)
+		if ([RendererParityNative]::GetForegroundWindow() -eq $WindowHandle) { return $true }
+		Start-Sleep -Milliseconds 100
+	}
+	return $false
 }
 
 function Save-BackendCapture([string]$Backend) {
-	$arguments = @($Backend)
-	if ($ModelPath) { $arguments += @('atm-file', ('"' + $ModelPath + '"')) }
-	elseif ($ModelVariant -ne 'default') { $arguments += $ModelVariant }
-	$process = Start-Process -FilePath $Executable -ArgumentList ($arguments -join ' ') -PassThru -WorkingDirectory ([IO.Path]::GetDirectoryName($Executable))
+	if ($EngineIntegration) {
+		$arguments = @("-renderer-$Backend")
+		if ($ModelPath) { $arguments += @('-parity', ('"' + $ModelPath + '"')) }
+	}
+	else {
+		$arguments = @($Backend)
+		if ($ModelPath) { $arguments += @('atm-file', ('"' + $ModelPath + '"')) }
+		elseif ($ModelVariant -ne 'default') { $arguments += $ModelVariant }
+	}
+	$process = Start-Process -FilePath $captureExecutable -ArgumentList ($arguments -join ' ') -PassThru -WorkingDirectory $captureWorkingDirectory
 	$bitmap = $null
 	try {
 		$deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -91,7 +129,7 @@ function Save-BackendCapture([string]$Backend) {
 		$handle = $process.MainWindowHandle
 		if ($handle -eq [IntPtr]::Zero) { throw "$Backend sample window did not appear within 30 seconds." }
 		[void][RendererParityNative]::SetWindowPos($handle, [IntPtr]::new(-1), 40, 40, 0, 0, 0x0001 -bor 0x0040)
-		[void][RendererParityNative]::SetForegroundWindow($handle)
+		if (-not (Set-CaptureForeground $handle $process.Id)) { throw "$Backend sample could not be brought to the foreground for a trusted capture." }
 		[void][RendererParityNative]::SetCursorPos(0, 0)
 		Start-Sleep -Milliseconds $SettleMilliseconds
 		if ([RendererParityNative]::GetForegroundWindow() -ne $handle) { throw "$Backend sample is obscured by another foreground window; capture was not trusted." }
@@ -121,7 +159,7 @@ function Save-BackendCapture([string]$Backend) {
 }
 
 function Save-DX9Capture {
-	$legacyExecutable = (Resolve-Path -LiteralPath $DX9Executable).Path
+	$legacyExecutable = if ($EngineIntegration) { $captureExecutable } else { (Resolve-Path -LiteralPath $DX9Executable).Path }
 	$dx9Arguments = '-parity'
 	if ($ModelPath) { $dx9Arguments += ' "' + $ModelPath + '"' }
 	$process = Start-Process -FilePath $legacyExecutable -ArgumentList $dx9Arguments -PassThru -WorkingDirectory ([IO.Path]::GetDirectoryName($legacyExecutable))
@@ -136,7 +174,7 @@ function Save-DX9Capture {
 		$handle = $process.MainWindowHandle
 		if ($handle -eq [IntPtr]::Zero) { throw 'DX9 sample window did not appear within 30 seconds.' }
 		[void][RendererParityNative]::SetWindowPos($handle, [IntPtr]::new(-1), 40, 40, 0, 0, 0x0001 -bor 0x0040)
-		[void][RendererParityNative]::SetForegroundWindow($handle)
+		if (-not (Set-CaptureForeground $handle $process.Id)) { throw 'DX9 sample could not be brought to the foreground for a trusted capture.' }
 		[void][RendererParityNative]::SetCursorPos(0, 0)
 		Start-Sleep -Milliseconds $SettleMilliseconds
 		if ([RendererParityNative]::GetForegroundWindow() -ne $handle) { throw 'DX9 sample is obscured by another foreground window; capture was not trusted.' }
