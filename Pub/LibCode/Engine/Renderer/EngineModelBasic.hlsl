@@ -147,7 +147,7 @@ float4 PSMain(EngineModelVertexOutput input) : SV_Target0
 	normal = normalize(tangent * mappedNormal.x + bitangent * mappedNormal.y + normal * mappedNormal.z);
 	float3 lightDirection = normalize(input.lightDirection);
 	float diffuseAmount = saturate(dot(normal, lightDirection));
-	float3 lighting = modelConstants.ambient.rgb + modelConstants.lightColor.rgb * diffuseAmount;
+	float3 directLighting = modelConstants.lightColor.rgb * diffuseAmount;
 	float3 halfDirection = normalize(viewDirection + lightDirection);
 	float specularAmount = pow(saturate(dot(normal, halfDirection)), max(modelConstants.specularPower, 1.0));
 	float3 specularMap = specularTexture.Sample(specularSampler, uv).rgb;
@@ -184,5 +184,7 @@ float4 PSMain(EngineModelVertexOutput input) : SV_Target0
 		}
 	}
 	float3 emissiveLight = texel.rgb * modelConstants.emissive.rgb;
-	return float4((texel.rgb * input.color.rgb * lighting + specularLight) * shadowVisibility + emissiveLight, alpha);
+	float3 ambientLight = texel.rgb * input.color.rgb * modelConstants.ambient.rgb;
+	float3 directLight = (texel.rgb * input.color.rgb * directLighting + specularLight) * shadowVisibility;
+	return float4(ambientLight + directLight + emissiveLight, alpha);
 }
