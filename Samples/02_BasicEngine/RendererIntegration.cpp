@@ -59,6 +59,8 @@ namespace
 	bool g_bLegacyMaterialOnlyFixtureLogged = false;
 	bool g_bLegacyWheelsOnlyFixtureActive = false;
 	bool g_bLegacyWheelsOnlyFixtureLogged = false;
+	bool g_bLegacyForceShadowcastFixtureActive = false;
+	bool g_bLegacyForceShadowcastFixtureLogged = false;
 	char g_szGPUCapturePath[MAX_PATH] = { 0 };
 	bool g_bLegacyShadowQueueLogged = false;
 	bool g_bLegacyMainQueueLogged = false;
@@ -814,7 +816,9 @@ namespace
 				(g_bLegacyModelAttachmentQueueFixtureActive ? RENDER_FLAGS_NO_EFFECTS : RENDER_FLAGS_NO_SUBMODELS);
 			const uint32_t selectedRenderFlags = g_bLegacyMaterialOnlyFixtureActive ?
 				(renderFlags | RENDER_FLAGS_MATERIAL1_ONLY) : renderFlags;
-			ModelRender(draws[i].nModelHandle, NULL, NULL, selectedRenderFlags);
+			const uint32_t finalRenderFlags = g_bLegacyForceShadowcastFixtureActive ?
+				(selectedRenderFlags | RENDER_FLAGS_FORCE_SHADOWCAST) : selectedRenderFlags;
+			ModelRender(draws[i].nModelHandle, NULL, NULL, finalRenderFlags);
 			if (g_xLegacyModelQueue.HasFailed()) break;
 		}
 		ModelRenderingSetShadowPass(FALSE);
@@ -847,6 +851,11 @@ namespace
 				"Legacy WHEELS_ONLY attached submissions verified: %u", submittedDrawCount);
 			LogIntegration(message);
 			g_bLegacyWheelsOnlyFixtureLogged = true;
+		}
+		if (g_bLegacyForceShadowcastFixtureActive && !shadowPass && !g_bLegacyForceShadowcastFixtureLogged)
+		{
+			LogIntegration("Legacy FORCE_SHADOWCAST flag preserved in renderer submission");
+			g_bLegacyForceShadowcastFixtureLogged = true;
 		}
 		if (shadowPass && !g_bLegacyShadowQueueLogged)
 		{
@@ -1606,6 +1615,8 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_bLegacyMaterialOnlyFixtureLogged = false;
 	g_bLegacyWheelsOnlyFixtureActive = false;
 	g_bLegacyWheelsOnlyFixtureLogged = false;
+	g_bLegacyForceShadowcastFixtureActive = false;
+	g_bLegacyForceShadowcastFixtureLogged = false;
 	g_bLegacyShadowQueueLogged = false;
 	g_bLegacyMainQueueLogged = false;
 	g_xLegacyModelQueue.CancelPass();
@@ -1635,6 +1646,12 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		sizeof(legacyWheelsOnlyFixture)) > 0 && legacyWheelsOnlyFixture[0] == '1';
 	g_bLegacyWheelsOnlyFixtureLogged = false;
 	if (g_bLegacyWheelsOnlyFixtureActive) g_bLegacyModelRenderFixtureActive = true;
+	char legacyForceShadowcastFixture[2];
+	g_bLegacyForceShadowcastFixtureActive = GetEnvironmentVariableA(
+		"BASICENGINE_RENDERER_TEST_LEGACY_FORCE_SHADOWCAST", legacyForceShadowcastFixture,
+		sizeof(legacyForceShadowcastFixture)) > 0 && legacyForceShadowcastFixture[0] == '1';
+	g_bLegacyForceShadowcastFixtureLogged = false;
+	if (g_bLegacyForceShadowcastFixtureActive) g_bLegacyModelRenderFixtureActive = true;
 	const DWORD capturePathLength = GetEnvironmentVariableA("BASICENGINE_RENDERER_GPU_CAPTURE_PATH",
 		g_szGPUCapturePath, MAX_PATH);
 	if (capturePathLength >= MAX_PATH) g_szGPUCapturePath[0] = 0;
