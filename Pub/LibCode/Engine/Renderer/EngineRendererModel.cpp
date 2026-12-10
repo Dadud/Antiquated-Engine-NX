@@ -1,6 +1,7 @@
 #include "EngineRendererModel.h"
 
 #include <EngineMaths.h>
+#include "../ModelRendering.h"
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -846,8 +847,20 @@ bool EngineRendererModel::Draw(MODEL_RENDER_DATA* pModelData,
 
 bool EngineRendererModel::Prepare(MODEL_RENDER_DATA* pModelData, bool bRefreshVertices)
 {
-	return m_pRenderer != NULL && pModelData != NULL && pModelData->pxBaseMesh == m_pSourceMesh &&
-		pModelData->pSkinnedModel == NULL && (!bRefreshVertices || m_xMesh.UpdateVertices(pModelData->pxBaseMesh));
+	if (m_pRenderer == NULL || pModelData == NULL || pModelData->pxBaseMesh != m_pSourceMesh ||
+		pModelData->pSkinnedModel != NULL) return false;
+	if (pModelData->bModelType == ASSETTYPE_KEYFRAME_ANIMATION)
+	{
+		if (pModelData->xAnimationState.ulLastFrameTick == 0)
+		{
+			pModelData->xAnimationState.ulLastFrameTick = mulLastRenderingTick;
+			pModelData->xAnimationState.ulNextFrameTick = mulLastRenderingTick + 300;
+			pModelData->xAnimationState.uwAnimNextFrame = 1;
+		}
+		ModelRenderKeyframeAnimationGenerateBaseMesh(pModelData, mulLastRenderingTick);
+		return m_xMesh.UpdateVertices(pModelData->pxBaseMesh);
+	}
+	return !bRefreshVertices || m_xMesh.UpdateVertices(pModelData->pxBaseMesh);
 }
 
 uint32_t EngineRendererModel::GetSubsetCount() const

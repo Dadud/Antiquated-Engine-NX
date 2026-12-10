@@ -144,6 +144,9 @@ namespace
 	bool g_bLODOverrideFixtureActive = false;
 	bool g_bAutomaticLODShadowLogged = false;
 	bool g_bAutomaticLODMainLogged = false;
+	bool g_bKeyframeAnimationFixtureActive = false;
+	bool g_bKeyframeAnimationFrameLogged = false;
+	std::vector<VECT> g_axInitialKeyframePositions;
 	bool g_bLODOverrideFixtureSynthetic = false;
 	int g_nLODOverrideRootHandle = NOTFOUND;
 	int g_nExpectedLODModelHandle = NOTFOUND;
@@ -729,6 +732,29 @@ namespace
 	{
 		std::memset(matrix, 0, sizeof(*matrix));
 		matrix->_11 = matrix->_22 = matrix->_33 = matrix->_44 = 1.0f;
+	}
+
+	bool RendererKeyframePoseChanged()
+	{
+		const int modelHandle = g_xLoadedModel.GetHandle();
+		if (!g_bKeyframeAnimationFixtureActive || g_bKeyframeAnimationFrameLogged || modelHandle < 0 ||
+			g_axInitialKeyframePositions.empty()) return false;
+		CUSTOMVERTEX* vertices = ModelLockVertexBuffer(modelHandle);
+		if (vertices == NULL) return false;
+		bool changed = false;
+		for (size_t i = 0; i < g_axInitialKeyframePositions.size(); ++i)
+		{
+			const float dx = vertices[i].position.x - g_axInitialKeyframePositions[i].x;
+			const float dy = vertices[i].position.y - g_axInitialKeyframePositions[i].y;
+			const float dz = vertices[i].position.z - g_axInitialKeyframePositions[i].z;
+			if (dx * dx + dy * dy + dz * dz > 0.00000001f)
+			{
+				changed = true;
+				break;
+			}
+		}
+		ModelUnlockVertexBuffer(modelHandle);
+		return changed;
 	}
 
 	void BuildLightViewProjection(ENGINEMATRIX* lightViewProjection)
@@ -1530,9 +1556,38 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	}
 	char geometryMessage[512];
 	_snprintf_s(geometryMessage, sizeof(geometryMessage), _TRUNCATE,
-		"[EngineModel] loaded file=%s vertices=%d indices=%d materials=%d submodels=%d",
-		modelPath, modelStats->nNumVertices, modelStats->nNumIndices, modelStats->nNumMaterials, modelStats->nNumSubmodels);
+		"[EngineModel] loaded file=%s vertices=%d indices=%d materials=%d submodels=%d keyframes=%d",
+		modelPath, modelStats->nNumVertices, modelStats->nNumIndices, modelStats->nNumMaterials,
+		modelStats->nNumSubmodels, modelStats->nNumVertKeyframes);
 	LogIntegration(geometryMessage);
+	char keyframeFixture[2];
+	g_bKeyframeAnimationFixtureActive = GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_KEYFRAME",
+		keyframeFixture, sizeof(keyframeFixture)) > 0 && keyframeFixture[0] == '1';
+	g_bKeyframeAnimationFrameLogged = false;
+	g_axInitialKeyframePositions.clear();
+	if (g_bKeyframeAnimationFixtureActive)
+	{
+		if (!ModelIsAnimated(modelHandle) || !ModelAnimationIsPresent(modelHandle, ANIM_RUN) || modelStats->nNumVertices <= 0)
+		{
+			LogIntegration("Keyframe animation fixture requires an Engine model with ANIM_RUN keyframes");
+			SetIntegrationStatus("BasicEngine renderer integration - keyframe fixture asset unsupported");
+			RendererIntegrationShutdown();
+			return false;
+		}
+		ModelSetAnimationImmediate(modelHandle, ANIM_RUN, 1, NULL, 0);
+		CUSTOMVERTEX* vertices = ModelLockVertexBuffer(modelHandle);
+		if (vertices == NULL)
+		{
+			SetIntegrationStatus("BasicEngine renderer integration - keyframe vertex read failed");
+			RendererIntegrationShutdown();
+			return false;
+		}
+		g_axInitialKeyframePositions.resize(modelStats->nNumVertices);
+		for (int i = 0; i < modelStats->nNumVertices; ++i)
+			g_axInitialKeyframePositions[i] = vertices[i].position;
+		ModelUnlockVertexBuffer(modelHandle);
+		LogIntegration("Keyframe animation fixture selected ANIM_RUN");
+	}
 	if (!ConfigureSyntheticTurretAttachments(modelHandle))
 	{
 		SetIntegrationStatus("BasicEngine renderer integration - synthetic turret setup failed");
@@ -1797,6 +1852,11 @@ bool RendererIntegrationDraw()
 			if (drew) g_bAutomaticLODMainLogged = true;
 		}
 		if (drew) drew = g_xSceneAdapter.DrawModels(sceneDraws, rootDrawCount, false, &sceneStats);
+		if (drew && RendererKeyframePoseChanged())
+		{
+			LogIntegration("Renderer submitted changed keyframe pose");
+			g_bKeyframeAnimationFrameLogged = true;
+		}
 		if (!g_bFirstFrameLogged)
 		{
 			char sceneMessage[256];

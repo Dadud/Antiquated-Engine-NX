@@ -224,7 +224,7 @@ private:
 	RendererPipelineHandle m_axPipelines[16];
 };
 
-// Opt-in static/keyframe mesh submission. The provider owns shader, texture, blend, and uniform mapping; providers that supply sort info draw blended material subsets back-to-front.
+// Opt-in static/keyframe mesh submission. Keyframe poses are generated from the Engine render clock and refreshed each draw pass. The provider owns shader, texture, blend, and uniform mapping; providers that supply sort info draw blended material subsets back-to-front.
 class EngineRendererModel
 {
 public:
