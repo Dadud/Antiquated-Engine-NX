@@ -1,5 +1,5 @@
 
-
+#include <StdWinInclude.h>
 #include <StandardDef.h>		// This specifies a minimal set of 'standard' defines like BOOL
 #include <Engine.h>				// The 3d graphics engine
 #include <Rendering.h>
@@ -10,8 +10,58 @@
 #include "Model.h"
 #include "Scene.h"
 
+#include <vector>
+#include <math.h>
+
 static bool mbParitySkeletonAnimationSelected = false;
 static bool mbParityWheelPoseSelected = false;
+
+bool Model::SetFixedKeyframeParityPose( int nModelHandle )
+{
+	if ( nModelHandle < 0 || nModelHandle >= MAX_MODELS_LOADED || ModelHasSkeleton( nModelHandle ) ||
+		!ModelIsAnimated( nModelHandle ) || !ModelAnimationIsPresent( nModelHandle, ANIM_RUN ) ) return( false );
+	ModelSetAnimationImmediate( nModelHandle, ANIM_RUN, 1, NULL, 0 );
+	MODEL_RENDER_DATA* pModelData = &maxModelRenderData[nModelHandle];
+	const uint32 ulLastFrame = pModelData->xAnimationState.uwAnimLastFrame;
+	if ( ulLastFrame >= static_cast<uint32>( pModelData->xStats.nNumVertKeyframes ) ||
+		pModelData->xAnimationState.uwAnimNextFrame >= static_cast<uint32>( pModelData->xStats.nNumVertKeyframes )) return( false );
+	uint32 ulFrameDuration = pModelData->axKeyframeData[ulLastFrame].uwKeyframeTime;
+	if ( ulFrameDuration == 0 ) ulFrameDuration = 100;
+	pModelData->xAnimationState.ulLastFrameTick = mulLastRenderingTick;
+	pModelData->xAnimationState.ulNextFrameTick = mulLastRenderingTick + ulFrameDuration;
+	std::vector<VECT> originalPositions( static_cast<size_t>( pModelData->xStats.nNumVertices ) );
+	if ( originalPositions.empty() || ModelGetVertexPositions( nModelHandle, originalPositions.data(),
+		static_cast<int>( originalPositions.size() ) ) != static_cast<int>( originalPositions.size() )) return( false );
+	ModelRenderKeyframeAnimationGenerateBaseMesh( pModelData, mulLastRenderingTick + ulFrameDuration / 2 );
+	ModelAnimationPause( nModelHandle, TRUE );
+	std::vector<VECT> fixedPositions( originalPositions.size() );
+	if ( ModelGetVertexPositions( nModelHandle, fixedPositions.data(), static_cast<int>( fixedPositions.size() )) !=
+		static_cast<int>( fixedPositions.size() )) return( false );
+	bool poseChanged = false;
+	for ( size_t i = 0; i < fixedPositions.size(); ++i )
+	{
+		if ( fabsf( fixedPositions[i].x - originalPositions[i].x ) > 0.0001f ||
+			fabsf( fixedPositions[i].y - originalPositions[i].y ) > 0.0001f ||
+			fabsf( fixedPositions[i].z - originalPositions[i].z ) > 0.0001f )
+		{
+			poseChanged = true;
+			break;
+		}
+	}
+	if ( !poseChanged ) return( false );
+	char logPath[MAX_PATH];
+	const DWORD logPathLength = GetEnvironmentVariableA( "BASICENGINE_RENDERER_LOG", logPath, MAX_PATH );
+	if ( logPathLength > 0 && logPathLength < MAX_PATH )
+	{
+		FILE* pLog = NULL;
+		if ( fopen_s( &pLog, logPath, "a" ) == 0 && pLog != NULL )
+		{
+			fprintf( pLog, "Keyframe parity pose fixed at 50%% of the first ANIM_RUN interval\n" );
+			fclose( pLog );
+		}
+	}
+	return( true );
+}
 
 
 Model::Model()
@@ -42,6 +92,13 @@ int		Model::Load( const char* szFilename )
 		for ( ; pMaterial != NULL; pMaterial = pMaterial->GetNext() )
 		{
 			pMaterial->SetActiveMaterialProperties( true );
+		}
+		char keyframeParity[2];
+		if ( GetEnvironmentVariableA( "BASICENGINE_RENDERER_TEST_KEYFRAME_PARITY", keyframeParity,
+			sizeof(keyframeParity) ) > 0 && keyframeParity[0] == '1' &&
+			!SetFixedKeyframeParityPose( m_ModelHandle ))
+		{
+			OutputDebugStringA( "Keyframe parity pose setup failed.\n" );
 		}
 	}
 

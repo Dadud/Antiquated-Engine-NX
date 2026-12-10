@@ -4,6 +4,7 @@
 #include <Rendering.h>
 
 #include "RendererIntegration.h"
+#include "Model.h"
 
 #include "../../Pub/LibCode/Renderer/Renderer2DBatch.h"
 #include "../../Pub/LibCode/Interface/Common/InterfaceInstance.h"
@@ -1956,6 +1957,16 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		modelStats->nNumSubmodels, modelStats->nNumVertKeyframes,
 		ModelSkeletonGetNumBones(modelHandle), ModelSkeletonGetNumAnimations(modelHandle));
 	LogIntegration(geometryMessage);
+	char keyframeParity[2];
+	if (GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_KEYFRAME_PARITY", keyframeParity,
+		sizeof(keyframeParity)) > 0 && keyframeParity[0] == '1' &&
+		!Model::SetFixedKeyframeParityPose(modelHandle))
+	{
+		LogIntegration("Keyframe parity pose setup failed for Engine renderer model");
+		SetIntegrationStatus("BasicEngine renderer integration - keyframe parity setup failed");
+		RendererIntegrationShutdown();
+		return false;
+	}
 	char keyframeFixture[2];
 	g_bKeyframeAnimationFixtureActive = GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_KEYFRAME",
 		keyframeFixture, sizeof(keyframeFixture)) > 0 && keyframeFixture[0] == '1';

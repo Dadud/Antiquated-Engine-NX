@@ -15,6 +15,7 @@ param(
 	,[switch]$LegacyLightingOverride
 	,[switch]$IncludeInterfaceParity
 	,[switch]$InterfaceOnly
+	,[switch]$KeyframeParity
 	,[string]$EngineExecutable = (Join-Path $PSScriptRoot '..\..\Exe\02_BasicEngine-debug.exe')
 	,[ValidateRange(-1.0, 255.0)][double]$MaxBackendMeanDifference = -1.0
 	,[ValidateRange(-1.0, 255.0)][double]$MaxDX9MeanDifference = -1.0
@@ -56,6 +57,9 @@ if ($LegacyNoLightingFixture -and (-not $EngineIntegration -or -not $ModelPath))
 }
 if ($LegacyNoLightingFixture) { $LegacyModelRender = $true }
 if ($InterfaceOnly) { $IncludeInterfaceParity = $true }
+if ($KeyframeParity -and (-not $EngineIntegration -or -not $ModelPath -or -not $CompareDX9)) {
+	throw '-KeyframeParity requires -EngineIntegration, -ModelPath, and -CompareDX9.'
+}
 if ($IncludeInterfaceParity -and (-not $EngineIntegration -or -not $ModelPath)) {
 	throw '-IncludeInterfaceParity and -InterfaceOnly require -EngineIntegration and -ModelPath.'
 }
@@ -251,6 +255,8 @@ function Save-BackendCapture([string]$Backend) {
 	$previousNoLightingFixture = [Environment]::GetEnvironmentVariable($noLightingFixtureVariable, 'Process')
 	$lightingOverrideVariable = 'BASICENGINE_RENDERER_TEST_LEGACY_LIGHTING_OVERRIDE'
 	$previousLightingOverride = [Environment]::GetEnvironmentVariable($lightingOverrideVariable, 'Process')
+	$keyframeParityVariable = 'BASICENGINE_RENDERER_TEST_KEYFRAME_PARITY'
+	$previousKeyframeParity = [Environment]::GetEnvironmentVariable($keyframeParityVariable, 'Process')
 	try {
 		if ($LegacyModelRender) { [Environment]::SetEnvironmentVariable($legacyModelRenderVariable, '1', 'Process') }
 		if ($LegacyNoLightingFixture) {
@@ -258,6 +264,7 @@ function Save-BackendCapture([string]$Backend) {
 			$overrideValue = if ($LegacyLightingOverride) { '1' } else { '0' }
 			[Environment]::SetEnvironmentVariable($lightingOverrideVariable, $overrideValue, 'Process')
 		}
+		if ($KeyframeParity) { [Environment]::SetEnvironmentVariable($keyframeParityVariable, '1', 'Process') }
 		Remove-Item -LiteralPath $gpuCapturePath, $gpuCaptureLogPath -Force -ErrorAction SilentlyContinue
 		Set-Content -LiteralPath $gpuCaptureLogPath -Value '' -Encoding Ascii
 		[Environment]::SetEnvironmentVariable($capturePathVariable, $gpuCapturePath, 'Process')
@@ -284,6 +291,7 @@ function Save-BackendCapture([string]$Backend) {
 		[Environment]::SetEnvironmentVariable($archiveVariable, $previousArchivePath, 'Process')
 		[Environment]::SetEnvironmentVariable($noLightingFixtureVariable, $previousNoLightingFixture, 'Process')
 		[Environment]::SetEnvironmentVariable($lightingOverrideVariable, $previousLightingOverride, 'Process')
+		[Environment]::SetEnvironmentVariable($keyframeParityVariable, $previousKeyframeParity, 'Process')
 	}
 	try {
 		$deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -295,6 +303,9 @@ function Save-BackendCapture([string]$Backend) {
 				throw "$Backend Interface command capture failed before GPU readback.`n$log"
 			}
 			if ((Test-Path -LiteralPath $gpuCapturePath) -and $log.Contains('GPU frame readback capture written')) {
+				if ($KeyframeParity -and -not $log.Contains('Keyframe parity pose fixed at 50% of the first ANIM_RUN interval')) {
+					throw "$Backend did not establish the fixed keyframe parity pose.`n$log"
+				}
 				$coverage = [RendererParityNative]::GetBitmapForegroundPixelCount($gpuCapturePath)
 				if ($coverage[0] -lt ($coverage[1] * 0.001)) { throw "$Backend GPU readback is nearly blank ($($coverage[0]) non-background pixels of $($coverage[1])): $gpuCapturePath" }
 				if ($ExpectedRendererLOD) {
@@ -342,6 +353,8 @@ function Save-DX9Capture {
 	$previousCapturePath = [Environment]::GetEnvironmentVariable($capturePathVariable, 'Process')
 	$logVariable = 'BASICENGINE_RENDERER_LOG'
 	$previousLogPath = [Environment]::GetEnvironmentVariable($logVariable, 'Process')
+	$keyframeParityVariable = 'BASICENGINE_RENDERER_TEST_KEYFRAME_PARITY'
+	$previousKeyframeParity = [Environment]::GetEnvironmentVariable($keyframeParityVariable, 'Process')
 	try {
 		if ($EngineIntegration) {
 			Remove-Item -LiteralPath $gpuCapturePath, $gpuCaptureLogPath -Force -ErrorAction SilentlyContinue
@@ -349,11 +362,13 @@ function Save-DX9Capture {
 			Set-Content -LiteralPath $gpuCaptureLogPath -Value '' -Encoding Ascii
 			[Environment]::SetEnvironmentVariable($logVariable, $gpuCaptureLogPath, 'Process')
 		}
+		if ($KeyframeParity) { [Environment]::SetEnvironmentVariable($keyframeParityVariable, '1', 'Process') }
 		$process = Start-Process -FilePath $legacyExecutable -ArgumentList $dx9Arguments -PassThru -WorkingDirectory $legacyWorkingDirectory
 	}
 	finally {
 		[Environment]::SetEnvironmentVariable($capturePathVariable, $previousCapturePath, 'Process')
 		[Environment]::SetEnvironmentVariable($logVariable, $previousLogPath, 'Process')
+		[Environment]::SetEnvironmentVariable($keyframeParityVariable, $previousKeyframeParity, 'Process')
 	}
 	$bitmap = $null
 	try {
@@ -382,6 +397,12 @@ function Save-DX9Capture {
 			}
 			$coverage = [RendererParityNative]::GetBitmapForegroundPixelCount($gpuCapturePath)
 			if ($coverage[0] -lt ($coverage[1] * 0.001)) { throw "DX9 GPU readback is nearly blank ($($coverage[0]) non-background pixels of $($coverage[1])): $gpuCapturePath" }
+			if ($KeyframeParity) {
+				$log = Read-GPUCaptureLog $gpuCaptureLogPath
+				if (-not $log.Contains('Keyframe parity pose fixed at 50% of the first ANIM_RUN interval')) {
+					throw "DX9 did not establish the fixed keyframe parity pose.`n$log"
+				}
+			}
 			return $gpuCapturePath
 		}
 		$deadline = [DateTime]::UtcNow.AddSeconds(30)

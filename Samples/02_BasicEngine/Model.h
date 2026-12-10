@@ -10,6 +10,7 @@ public:
 	~Model();
 
 	int			Load( const char* szFilename );
+	static bool	SetFixedKeyframeParityPose( int nModelHandle );
 
 	void		Render( void );
 	

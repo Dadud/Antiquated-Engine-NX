@@ -28,15 +28,17 @@ if (-not $PlatformToolset) {
 	$PlatformToolset = 'v14' + [string][math]::Floor([int]$Matches[1] / 10)
 }
 
-$buildDirectories = @(Get-ChildItem -Path (Join-Path $repositoryRoot 'build-*') -Directory -ErrorAction SilentlyContinue)
-$dxc = $buildDirectories |
+$buildDirectories = @(Get-ChildItem -Path (Join-Path $repositoryRoot 'build-*') -Directory -ErrorAction SilentlyContinue |
+	Sort-Object FullName)
+$x86DxcCandidates = @((Join-Path $buildPath 'vcpkg_installed\x86-windows\tools\directx-dxc\dxc.exe')) + @($buildDirectories |
 	ForEach-Object { Join-Path $_.FullName 'vcpkg_installed\x86-windows\tools\directx-dxc\dxc.exe' } |
-	Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
-	Select-Object -First 1
+	Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+$dxc = $x86DxcCandidates | Select-Object -Unique | Select-Object -First 1
 if (-not $dxc) {
 	$dxc = $buildDirectories |
 		ForEach-Object { Join-Path $_.FullName 'vcpkg_installed\x64-windows\tools\directx-dxc\dxc.exe' } |
 		Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+		Sort-Object |
 		Select-Object -First 1
 }
 if (-not $dxc) {
