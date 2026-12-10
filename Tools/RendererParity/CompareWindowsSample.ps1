@@ -97,74 +97,75 @@ public static class RendererParityNative
     }
     [DllImport("user32.dll", SetLastError=true)] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll", SetLastError=true)] public static extern bool SetCursorPos(int x, int y);
+    private static byte[] CopyRgbBytes(Bitmap bitmap, out int bytesPerPixel)
+    {
+        // Compare the decoded BGR channels in place: drawing a 32bpp RGB BMP into a 24bpp surface
+        // can treat its unused high byte as alpha and composite RGB values before measurement.
+        PixelFormat format = bitmap.PixelFormat;
+        if (format != PixelFormat.Format24bppRgb && format != PixelFormat.Format32bppRgb &&
+            format != PixelFormat.Format32bppArgb)
+            throw new ArgumentException("Unsupported capture pixel format: " + format);
+        bytesPerPixel = Image.GetPixelFormatSize(format) / 8;
+        int rowBytes = bitmap.Width * bytesPerPixel;
+        byte[] pixels = new byte[rowBytes * bitmap.Height];
+        Rectangle bounds = new Rectangle(0, 0, bitmap.Width, bitmap.Height);
+        BitmapData data = bitmap.LockBits(bounds, ImageLockMode.ReadOnly, format);
+        try
+        {
+            for (int y = 0; y < bitmap.Height; ++y)
+                Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), pixels, y * rowBytes, rowBytes);
+        }
+        finally { bitmap.UnlockBits(data); }
+        return pixels;
+    }
     public static long[] CompareBitmaps(string firstPath, string secondPath)
     {
         using (Bitmap firstSource = new Bitmap(firstPath))
         using (Bitmap secondSource = new Bitmap(secondPath))
-        using (Bitmap first = new Bitmap(firstSource.Width, firstSource.Height, PixelFormat.Format24bppRgb))
-        using (Bitmap second = new Bitmap(secondSource.Width, secondSource.Height, PixelFormat.Format24bppRgb))
         {
-            if (first.Width != second.Width || first.Height != second.Height)
+            if (firstSource.Width != secondSource.Width || firstSource.Height != secondSource.Height)
                 throw new ArgumentException("Capture dimensions differ.");
-            using (Graphics graphics = Graphics.FromImage(first)) graphics.DrawImageUnscaled(firstSource, 0, 0);
-            using (Graphics graphics = Graphics.FromImage(second)) graphics.DrawImageUnscaled(secondSource, 0, 0);
-            Rectangle bounds = new Rectangle(0, 0, first.Width, first.Height);
-            BitmapData firstData = first.LockBits(bounds, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
-            BitmapData secondData = second.LockBits(bounds, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
-            try
+            int firstBytesPerPixel, secondBytesPerPixel;
+            byte[] firstPixels = CopyRgbBytes(firstSource, out firstBytesPerPixel);
+            byte[] secondPixels = CopyRgbBytes(secondSource, out secondBytesPerPixel);
+            long sum = 0, overOne = 0, overTen = 0;
+            for (int y = 0; y < firstSource.Height; ++y)
             {
-                int rowBytes = first.Width * 3;
-                byte[] firstRow = new byte[rowBytes];
-                byte[] secondRow = new byte[rowBytes];
-                long sum = 0, overOne = 0, overTen = 0;
-                for (int y = 0; y < first.Height; ++y)
+                int firstRow = y * firstSource.Width * firstBytesPerPixel;
+                int secondRow = y * secondSource.Width * secondBytesPerPixel;
+                for (int x = 0; x < firstSource.Width; ++x)
                 {
-                    Marshal.Copy(IntPtr.Add(firstData.Scan0, y * firstData.Stride), firstRow, 0, rowBytes);
-                    Marshal.Copy(IntPtr.Add(secondData.Scan0, y * secondData.Stride), secondRow, 0, rowBytes);
-                    for (int x = 0; x < rowBytes; x += 3)
-                    {
-                        int d0 = Math.Abs((int)firstRow[x] - secondRow[x]);
-                        int d1 = Math.Abs((int)firstRow[x + 1] - secondRow[x + 1]);
-                        int d2 = Math.Abs((int)firstRow[x + 2] - secondRow[x + 2]);
-                        sum += d0 + d1 + d2;
-                        int maximum = Math.Max(d0, Math.Max(d1, d2));
-                        if (maximum > 1) ++overOne;
-                        if (maximum > 10) ++overTen;
-                    }
+                    int firstPixel = firstRow + x * firstBytesPerPixel;
+                    int secondPixel = secondRow + x * secondBytesPerPixel;
+                    int d0 = Math.Abs((int)firstPixels[firstPixel] - secondPixels[secondPixel]);
+                    int d1 = Math.Abs((int)firstPixels[firstPixel + 1] - secondPixels[secondPixel + 1]);
+                    int d2 = Math.Abs((int)firstPixels[firstPixel + 2] - secondPixels[secondPixel + 2]);
+                    sum += d0 + d1 + d2;
+                    int maximum = Math.Max(d0, Math.Max(d1, d2));
+                    if (maximum > 1) ++overOne;
+                    if (maximum > 10) ++overTen;
                 }
-                return new long[] { sum, overOne, overTen, (long)first.Width * first.Height };
             }
-            finally
-            {
-                first.UnlockBits(firstData);
-                second.UnlockBits(secondData);
-            }
+            return new long[] { sum, overOne, overTen, (long)firstSource.Width * firstSource.Height };
         }
     }
     public static long[] GetBitmapForegroundPixelCount(string path)
     {
-        using (Bitmap source = new Bitmap(path))
-        using (Bitmap bitmap = new Bitmap(source.Width, source.Height, PixelFormat.Format24bppRgb))
+        using (Bitmap bitmap = new Bitmap(path))
         {
-            using (Graphics graphics = Graphics.FromImage(bitmap)) graphics.DrawImageUnscaled(source, 0, 0);
-            Rectangle bounds = new Rectangle(0, 0, bitmap.Width, bitmap.Height);
-            BitmapData data = bitmap.LockBits(bounds, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
-            try
+            int bytesPerPixel;
+            byte[] pixels = CopyRgbBytes(bitmap, out bytesPerPixel);
+            long foreground = 0;
+            for (int y = 0; y < bitmap.Height; ++y)
             {
-                int rowBytes = bitmap.Width * 3;
-                byte[] row = new byte[rowBytes];
-                long foreground = 0;
-                for (int y = 0; y < bitmap.Height; ++y)
+                int row = y * bitmap.Width * bytesPerPixel;
+                for (int x = 0; x < bitmap.Width; ++x)
                 {
-                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), row, 0, rowBytes);
-                    for (int x = 0; x < rowBytes; x += 3)
-                    {
-                        if (row[x] < 245 || row[x + 1] < 245 || row[x + 2] < 245) ++foreground;
-                    }
+                    int pixel = row + x * bytesPerPixel;
+                    if (pixels[pixel] < 245 || pixels[pixel + 1] < 245 || pixels[pixel + 2] < 245) ++foreground;
                 }
-                return new long[] { foreground, (long)bitmap.Width * bitmap.Height };
             }
-            finally { bitmap.UnlockBits(data); }
+            return new long[] { foreground, (long)bitmap.Width * bitmap.Height };
         }
     }
 }
