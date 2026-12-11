@@ -2058,6 +2058,32 @@ int		nLoop;
 	mnNumActiveSpotLights = 0;
 }
 
+void		EngineDXGetShaderLights( int* pnPointCount, VECT* pxPointPositions, VECT* pxPointColours,
+	float* pfPointRangeSquared, int* pnSpotCount, VECT* pxSpotPositions, VECT* pxSpotDirections,
+	VECT* pxSpotColours, float* pfSpotRanges )
+{
+	if ( pnPointCount == NULL || pnSpotCount == NULL || pxPointPositions == NULL || pxPointColours == NULL ||
+		pfPointRangeSquared == NULL || pxSpotPositions == NULL || pxSpotDirections == NULL ||
+		pxSpotColours == NULL || pfSpotRanges == NULL ) return;
+	*pnPointCount = mnNumActivePointLights;
+	if ( *pnPointCount > ENGINE_DX_SHADER_MAX_POINT_LIGHTS ) *pnPointCount = ENGINE_DX_SHADER_MAX_POINT_LIGHTS;
+	*pnSpotCount = mnNumActiveSpotLights;
+	if ( *pnSpotCount > ENGINE_DX_SHADER_MAX_SPOT_LIGHTS ) *pnSpotCount = ENGINE_DX_SHADER_MAX_SPOT_LIGHTS;
+	if ( *pnPointCount > 0 )
+	{
+		memcpy( pxPointPositions, maxPointLightPositions, sizeof( VECT ) * *pnPointCount );
+		memcpy( pxPointColours, maxPointLightColours, sizeof( VECT ) * *pnPointCount );
+		memcpy( pfPointRangeSquared, mafPointLightRangeSquared, sizeof( float ) * *pnPointCount );
+	}
+	if ( *pnSpotCount > 0 )
+	{
+		memcpy( pxSpotPositions, maxSpotLightPositions, sizeof( VECT ) * *pnSpotCount );
+		memcpy( pxSpotDirections, maxSpotLightDirections, sizeof( VECT ) * *pnSpotCount );
+		memcpy( pxSpotColours, maxSpotLightColours, sizeof( VECT ) * *pnSpotCount );
+		memcpy( pfSpotRanges, mafSpotLightRange, sizeof( float ) * *pnSpotCount );
+	}
+}
+
 
 void	EngineGetPrimaryLight( ENGINE_LIGHT* pxOut )
 {

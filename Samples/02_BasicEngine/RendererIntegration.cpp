@@ -71,6 +71,7 @@ namespace
 	char g_szGPUCapturePath[MAX_PATH] = { 0 };
 	bool g_bLegacyShadowQueueLogged = false;
 	bool g_bLegacyMainQueueLogged = false;
+	bool g_bLightingFixtureStateLogged = false;
 	Renderer2DBatch g_xUIDrawBatch;
 	bool g_bUIDrawBatchInitialized = false;
 	struct InterfaceDrawVertex
@@ -1713,6 +1714,7 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_pBackendName = backendType == RENDERER_BACKEND_VULKAN ? "Vulkan" : "DX12";
 	g_bFrameStatusReported = false;
 	g_bFirstFrameLogged = false;
+	g_bLightingFixtureStateLogged = false;
 	g_bParityShadowReceiverFrameLogged = false;
 	g_bArchiveMaterialFixtureActive = false;
 	g_bArchiveMaterialFrameLogged = false;
@@ -1917,6 +1919,24 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 		SetIntegrationStatus("BasicEngine renderer integration - ModelLoad failed");
 		RendererIntegrationShutdown();
 		return false;
+	}
+	char localLightingFixture[32];
+	if (GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_LIGHTING", localLightingFixture, sizeof(localLightingFixture)) > 0)
+	{
+		if (!Model::SetLightingFixtureNormalMap(modelHandle))
+		{
+			LogIntegration("Could not load the flat normal map for the local-light fixture");
+			RendererIntegrationShutdown();
+			return false;
+		}
+		g_xAssetBridge.UnregisterModel(&maxModelRenderData[modelHandle]);
+		if (!g_xAssetBridge.RegisterModel(&maxModelRenderData[modelHandle]))
+		{
+			LogIntegration("Could not prewarm the flat normal map for the local-light fixture");
+			RendererIntegrationShutdown();
+			return false;
+		}
+		LogIntegration("Flat normal map loaded for the local-light fixture");
 	}
 	if (g_szArchiveTextureFixture[0] != 0)
 	{
@@ -2133,6 +2153,12 @@ bool RendererIntegrationInitialise(void* nativeWindow, RendererBackendType backe
 	g_xDrawContext.fShadowFloor = 0.35f;
 	g_xDrawContext.bEnableShadows = true;
 	g_xDrawContext.bEnableLighting = false;
+	char lightingFixture[32];
+	if (GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_LIGHTING", lightingFixture, sizeof(lightingFixture)) > 0)
+	{
+		g_xDrawContext.bEnableLighting = true;
+		LogIntegration("Local-light parity fixture enabled material lighting");
+	}
 	if (g_bLegacyNoLightingFixtureActive) g_xDrawContext.bEnableLighting = true;
 	if (gbRendererParityShadowReceiver)
 	{
@@ -2225,6 +2251,16 @@ bool RendererIntegrationDraw()
 		if (!g_bFirstFrameLogged) LogIntegration("Engine camera or primary directional light capture failed");
 		g_bFirstFrameLogged = true;
 		return false;
+	}
+	char lightingFixture[32];
+	if (!g_bLightingFixtureStateLogged && GetEnvironmentVariableA("BASICENGINE_RENDERER_TEST_LIGHTING",
+		lightingFixture, sizeof(lightingFixture)) > 0)
+	{
+		char message[128];
+		_snprintf_s(message, sizeof(message), _TRUNCATE, "Lighting fixture state: point=%u spot=%u",
+			g_xDrawContext.ulPointLightCount, g_xDrawContext.ulSpotLightCount);
+		LogIntegration(message);
+		g_bLightingFixtureStateLogged = true;
 	}
 	if (!gbRendererParity3DOnly && !CaptureInterfaceFrame())
 	{

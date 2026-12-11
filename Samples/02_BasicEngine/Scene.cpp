@@ -3,6 +3,7 @@
 #include <StandardDef.h>		// This specifies a minimal set of 'standard' defines like BOOL
 #include <Interface.h>			// The 2d graphics engine
 #include <Engine.h>				// The 3d graphics engine
+#include <string.h>
 
 #include "Model.h"
 #ifdef BASICENGINE_RENDERER_INTEGRATION
@@ -16,6 +17,25 @@ extern HWND ghwndMain;
 
 Model*		m_pTestModel;
 
+static void	SceneActivateLightingFixture( void )
+{
+	char	lightingFixture[32];
+	if ( GetEnvironmentVariableA( "BASICENGINE_RENDERER_TEST_LIGHTING", lightingFixture, sizeof( lightingFixture ) ) == 0 ) return;
+	if ( strcmp( lightingFixture, "off" ) == 0 ) return;
+	ENGINE_LIGHT light = {};
+	light.Type = ( strcmp( lightingFixture, "point" ) == 0 ) ? POINT_LIGHT : SPOT_LIGHT;
+	light.Diffuse.r = 1.0f;
+	light.Diffuse.g = 0.8f;
+	light.Diffuse.b = 0.6f;
+	light.Diffuse.a = 1.0f;
+	light.Position.x = 0.0f;
+	light.Position.y = 0.0f;
+	light.Position.z = 5.0f;
+	light.Direction.z = ( strcmp( lightingFixture, "spot-away" ) == 0 ) ? 1.0f : -1.0f;
+	light.Range = 50.0f;
+	EngineActivateLight( 1, &light );
+}
+
 //-------------------------------------------------------------------------
 // Function    : SceneUpdateCamera
 // Description : 
@@ -23,8 +43,19 @@ Model*		m_pTestModel;
 void		SceneUpdateCamera( void )
 {
 	const float fCameraScale = gbRendererParityMode ? gfRendererParityCameraDistanceScale : 1.0f;
-	EngineCameraSetPos( 5.0f * fCameraScale, -2.0f * fCameraScale, 1.0f + ( 0.5f * fCameraScale ) );
-	EngineCameraSetDirection( -5.0f, 2.0f, -0.5f );
+	char cameraFixture[16];
+	const bool rotatedCamera = GetEnvironmentVariableA( "BASICENGINE_RENDERER_TEST_LIGHTING_CAMERA",
+		cameraFixture, sizeof(cameraFixture) ) > 0 && strcmp( cameraFixture, "rotated" ) == 0;
+	if ( rotatedCamera )
+	{
+		EngineCameraSetPos( -2.0f * fCameraScale, 5.0f * fCameraScale, 1.0f + ( 0.5f * fCameraScale ) );
+		EngineCameraSetDirection( 2.0f, -5.0f, -0.5f );
+	}
+	else
+	{
+		EngineCameraSetPos( 5.0f * fCameraScale, -2.0f * fCameraScale, 1.0f + ( 0.5f * fCameraScale ) );
+		EngineCameraSetDirection( -5.0f, 2.0f, -0.5f );
+	}
 	//-------------------------------------------- TEMP for testing
 	// for tiny.x
 //	EngineCameraSetPos( 0.0f, -500.0f, 300.0f );
@@ -43,6 +74,7 @@ void		SceneUpdateCamera( void )
 	EngineCameraUpdate();
 
 	EngineDefaultState();
+	SceneActivateLightingFixture();
 }
 
 

@@ -90,6 +90,14 @@ extern void		EngineLightingDXNewFrame( void );
 extern void		PixelShaderSetPointLights( LPD3DXCONSTANTTABLE pShaderPSConstantTable );
 extern void		PixelShaderSetFog( LPD3DXCONSTANTTABLE pShaderPSConstantTable );
 
+// Internal DX9 shader-light snapshot for the opt-in Engine renderer. Ranges use the same units
+// as PixelShaderSetPointLights: squared distance for point lights, world distance for spots.
+#define ENGINE_DX_SHADER_MAX_POINT_LIGHTS 16
+#define ENGINE_DX_SHADER_MAX_SPOT_LIGHTS 8
+extern void		EngineDXGetShaderLights( int* pnPointCount, VECT* pxPointPositions, VECT* pxPointColours,
+	float* pfPointRangeSquared, int* pnSpotCount, VECT* pxSpotPositions, VECT* pxSpotDirections,
+	VECT* pxSpotColours, float* pfSpotRanges );
+
 extern int		EngineGetNumVertexBuffersAllocated( void );
 extern void		EngineVertexBufferTrackingListAllocated( char* );
 extern int		EngineTextureManagerGetNumRenderTargets( void );

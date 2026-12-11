@@ -314,7 +314,17 @@ function Save-BackendCapture([string]$Backend) {
 			if ($log.Contains('Interface renderer command capture failed')) {
 				throw "$Backend Interface command capture failed before GPU readback.`n$log"
 			}
-			if ((Test-Path -LiteralPath $gpuCapturePath) -and $log.Contains('GPU frame readback capture written')) {
+			if ($EngineIntegration -and $log.Contains('First frame: provider/draw=false')) {
+				throw "$Backend Engine integration frame reported a failed model draw.`n$log"
+			}
+			if ($EngineIntegration -and -not $InterfaceOnly -and $log.Contains('Shadow pass: failed')) {
+				throw "$Backend Engine integration shadow pass failed.`n$log"
+			}
+			$integrationFrameComplete = -not $EngineIntegration -or
+				($log.Contains('First frame: provider/draw=true present=true') -and
+				($InterfaceOnly -or $log.Contains('Shadow pass: completed')))
+			if ((Test-Path -LiteralPath $gpuCapturePath) -and $log.Contains('GPU frame readback capture written') -and
+				$integrationFrameComplete) {
 				if ($KeyframeParity -and -not $log.Contains($keyframePoseMarker)) {
 					throw "$Backend did not establish the fixed keyframe parity pose.`n$log"
 				}

@@ -282,6 +282,8 @@ bool EngineRendererDX9TextureSource::ReadRGBA8(TEXTURE_HANDLE hEngineTexture, ui
 
 EngineRendererEngineSceneState::EngineRendererEngineSceneState()
 	: m_bCaptured(false)
+	, m_ulPointLightCount(0)
+	, m_ulSpotLightCount(0)
 {
 	std::memset(&m_xView, 0, sizeof(m_xView));
 	std::memset(&m_xProjection, 0, sizeof(m_xProjection));
@@ -316,6 +318,42 @@ bool EngineRendererEngineSceneState::Capture()
 	m_afLightColor[1] = light.Diffuse.g;
 	m_afLightColor[2] = light.Diffuse.b;
 	m_afLightColor[3] = light.Diffuse.a;
+	VECT pointPositions[ENGINE_RENDERER_MAX_POINT_LIGHTS] = {};
+	VECT pointColours[ENGINE_RENDERER_MAX_POINT_LIGHTS] = {};
+	float pointRanges[ENGINE_RENDERER_MAX_POINT_LIGHTS] = {};
+	VECT spotPositions[ENGINE_RENDERER_MAX_SPOT_LIGHTS] = {};
+	VECT spotDirections[ENGINE_RENDERER_MAX_SPOT_LIGHTS] = {};
+	VECT spotColours[ENGINE_RENDERER_MAX_SPOT_LIGHTS] = {};
+	float spotRanges[ENGINE_RENDERER_MAX_SPOT_LIGHTS] = {};
+	int pointCount = 0;
+	int spotCount = 0;
+	EngineDXGetShaderLights(&pointCount, pointPositions, pointColours, pointRanges, &spotCount,
+		spotPositions, spotDirections, spotColours, spotRanges);
+	m_ulPointLightCount = static_cast<uint32_t>(pointCount);
+	m_ulSpotLightCount = static_cast<uint32_t>(spotCount);
+	for (uint32_t i = 0; i < m_ulPointLightCount; ++i)
+	{
+		m_axPointLights[i].position[0] = pointPositions[i].x;
+		m_axPointLights[i].position[1] = pointPositions[i].y;
+		m_axPointLights[i].position[2] = pointPositions[i].z;
+		m_axPointLights[i].color[0] = pointColours[i].x;
+		m_axPointLights[i].color[1] = pointColours[i].y;
+		m_axPointLights[i].color[2] = pointColours[i].z;
+		m_axPointLights[i].rangeSquared = pointRanges[i];
+	}
+	for (uint32_t i = 0; i < m_ulSpotLightCount; ++i)
+	{
+		m_axSpotLights[i].position[0] = spotPositions[i].x;
+		m_axSpotLights[i].position[1] = spotPositions[i].y;
+		m_axSpotLights[i].position[2] = spotPositions[i].z;
+		m_axSpotLights[i].direction[0] = spotDirections[i].x;
+		m_axSpotLights[i].direction[1] = spotDirections[i].y;
+		m_axSpotLights[i].direction[2] = spotDirections[i].z;
+		m_axSpotLights[i].color[0] = spotColours[i].x;
+		m_axSpotLights[i].color[1] = spotColours[i].y;
+		m_axSpotLights[i].color[2] = spotColours[i].z;
+		m_axSpotLights[i].range = spotRanges[i];
+	}
 	return m_bCaptured = true;
 }
 
@@ -333,6 +371,10 @@ bool EngineRendererEngineSceneState::Apply(EngineRendererBasicMaterialDrawContex
 	pDrawContext->pfAmbient = m_afAmbient;
 	pDrawContext->pfLightDirection = m_afLightDirection;
 	pDrawContext->pfLightColor = m_afLightColor;
+	pDrawContext->pPointLights = m_axPointLights;
+	pDrawContext->ulPointLightCount = m_ulPointLightCount;
+	pDrawContext->pSpotLights = m_axSpotLights;
+	pDrawContext->ulSpotLightCount = m_ulSpotLightCount;
 	return true;
 }
 

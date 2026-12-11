@@ -11,7 +11,7 @@
 #include <limits>
 #include <new>
 
-static_assert(sizeof(EngineRendererBasicMaterialConstants) == 480, "EngineModelBasic.hlsl constant layout changed");
+static_assert(sizeof(EngineRendererBasicMaterialConstants) == 1472, "EngineModelBasic.hlsl constant layout changed");
 
 bool EngineRendererTextureResolver::ResolveMaterialTexture(ModelMaterialData* pMaterial, int nTextureChannel,
 	bool bRelief, RendererTextureHandle* pRendererTexture)
@@ -745,6 +745,29 @@ bool EngineRendererBasicMaterialProvider::BindMaterial(IRendererBackend* pRender
 		pContext->pView, pContext->pProjection, pContext->pLightViewProjection, pContext->pfAmbient, pContext->pfLightDirection,
 		pContext->pfLightColor, fAlphaCutoff, &constants)) return false;
 	constants.lightingEnabled = pContext->bEnableLighting ? 1.0f : 0.0f;
+	constants.pointLightCount = static_cast<float>(pContext->ulPointLightCount < ENGINE_RENDERER_MAX_POINT_LIGHTS ?
+		pContext->ulPointLightCount : ENGINE_RENDERER_MAX_POINT_LIGHTS);
+	constants.spotLightCount = static_cast<float>(pContext->ulSpotLightCount < ENGINE_RENDERER_MAX_SPOT_LIGHTS ?
+		pContext->ulSpotLightCount : ENGINE_RENDERER_MAX_SPOT_LIGHTS);
+	for (uint32_t i = 0; pContext->pPointLights != NULL && i < static_cast<uint32_t>(constants.pointLightCount); ++i)
+	{
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			constants.pointLightPositions[i][axis] = pContext->pPointLights[i].position[axis];
+			constants.pointLightColors[i][axis] = pContext->pPointLights[i].color[axis];
+		}
+		constants.pointLightRanges[i / 4][i % 4] = pContext->pPointLights[i].rangeSquared;
+	}
+	for (uint32_t i = 0; pContext->pSpotLights != NULL && i < static_cast<uint32_t>(constants.spotLightCount); ++i)
+	{
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			constants.spotLightPositions[i][axis] = pContext->pSpotLights[i].position[axis];
+			constants.spotLightDirections[i][axis] = pContext->pSpotLights[i].direction[axis];
+			constants.spotLightColors[i][axis] = pContext->pSpotLights[i].color[axis];
+		}
+		constants.spotLightRanges[i / 4][i % 4] = pContext->pSpotLights[i].range;
+	}
 	if (!pContext->bShadowPass)
 	{
 		for (int channel = 0; channel < 3; ++channel) constants.emissive[channel] += pContext->afEmissiveBoost[channel];

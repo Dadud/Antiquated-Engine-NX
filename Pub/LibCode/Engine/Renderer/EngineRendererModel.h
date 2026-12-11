@@ -8,6 +8,27 @@
 #include <map>
 #include <vector>
 
+enum
+{
+	ENGINE_RENDERER_MAX_POINT_LIGHTS = 16,
+	ENGINE_RENDERER_MAX_SPOT_LIGHTS = 8,
+};
+
+struct EngineRendererPointLight
+{
+	float position[3];
+	float color[3];
+	float rangeSquared;
+};
+
+struct EngineRendererSpotLight
+{
+	float position[3];
+	float direction[3];
+	float color[3];
+	float range;
+};
+
 struct EngineRendererBasicMaterialConstants
 {
 	float world[16];
@@ -28,7 +49,16 @@ struct EngineRendererBasicMaterialConstants
 	float shadowAtlas[4];
 	float shadowParams[4];
 	float lightingEnabled;
-	float padding[3];
+	float pointLightCount;
+	float spotLightCount;
+	float padding[1];
+	float pointLightPositions[ENGINE_RENDERER_MAX_POINT_LIGHTS][4];
+	float pointLightColors[ENGINE_RENDERER_MAX_POINT_LIGHTS][4];
+	float pointLightRanges[ENGINE_RENDERER_MAX_POINT_LIGHTS / 4][4];
+	float spotLightPositions[ENGINE_RENDERER_MAX_SPOT_LIGHTS][4];
+	float spotLightDirections[ENGINE_RENDERER_MAX_SPOT_LIGHTS][4];
+	float spotLightColors[ENGINE_RENDERER_MAX_SPOT_LIGHTS][4];
+	float spotLightRanges[ENGINE_RENDERER_MAX_SPOT_LIGHTS / 4][4];
 };
 
 // Packs caller-owned transforms/lighting and material data into the EngineModelBasic.hlsl uniform block.
@@ -173,6 +203,10 @@ struct EngineRendererBasicMaterialDrawContext
 	float fShadowFloor; // Minimum visibility for a fully occluded tap.
 	bool bEnableShadows;
 	bool bEnableLighting; // False matches the Engine's default unlit ModelRender path.
+	const EngineRendererPointLight* pPointLights;
+	uint32_t ulPointLightCount;
+	const EngineRendererSpotLight* pSpotLights;
+	uint32_t ulSpotLightCount;
 };
 
 // Captures the active Engine camera and primary directional light for renderer-owned scene passes.
@@ -195,6 +229,10 @@ private:
 	float m_afAmbient[4];
 	float m_afLightDirection[4];
 	float m_afLightColor[4];
+	EngineRendererPointLight m_axPointLights[ENGINE_RENDERER_MAX_POINT_LIGHTS];
+	EngineRendererSpotLight m_axSpotLights[ENGINE_RENDERER_MAX_SPOT_LIGHTS];
+	uint32_t m_ulPointLightCount;
+	uint32_t m_ulSpotLightCount;
 	bool m_bCaptured;
 };
 

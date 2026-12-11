@@ -19,6 +19,9 @@ struct EngineModelVertexOutput
 	float3 viewPosition : TEXCOORD3;
 	float3 lightDirection : TEXCOORD4;
 	float4 shadowPosition : TEXCOORD5;
+	float3 worldPosition : TEXCOORD6;
+	float3 worldNormal : TEXCOORD7;
+	float3 worldTangent : TEXCOORD8;
 };
 
 struct EngineModelBasicConstants
@@ -41,7 +44,16 @@ struct EngineModelBasicConstants
 	float4 shadowAtlas;
 	float4 shadowParams;
 	float lightingEnabled;
-	float3 padding;
+	float pointLightCount;
+	float spotLightCount;
+	float padding;
+	float4 pointLightPositions[16];
+	float4 pointLightColors[16];
+	float4 pointLightRanges[4];
+	float4 spotLightPositions[8];
+	float4 spotLightDirections[8];
+	float4 spotLightColors[8];
+	float4 spotLightRanges[2];
 };
 
 #if defined(RENDERER_VULKAN)
@@ -83,11 +95,14 @@ EngineModelVertexOutput VSMain(EngineModelVertexInput input)
 	output.position = mul(viewPosition, modelConstants.projection);
 	output.viewPosition = viewPosition.xyz;
 	output.normal = normalize(mul(worldNormal, (float3x3)modelConstants.view));
+	output.worldNormal = normalize(worldNormal);
+	output.worldTangent = mul(input.tangent, (float3x3)modelConstants.world);
 	output.lightDirection = normalize(mul(-modelConstants.lightDirection.xyz, (float3x3)modelConstants.view));
 #if defined(RENDERER_VULKAN)
 	output.position.y = -output.position.y;
 #endif
 	output.shadowPosition = mul(worldPosition, modelConstants.lightViewProjection);
+	output.worldPosition = worldPosition.xyz;
 	float3 materialColor = lerp(1.0.xxx, modelConstants.diffuse.rgb, modelConstants.lightingEnabled);
 	output.color = input.color * float4(materialColor, modelConstants.diffuse.a);
 	output.uv = input.uv;
@@ -125,6 +140,9 @@ float4 PSMain(EngineModelVertexOutput input) : SV_Target0
 	float3 normal = normalize(input.normal);
 	float3 tangent = normalize(input.tangent - normal * dot(normal, input.tangent));
 	float3 bitangent = normalize(cross(normal, tangent));
+	float3 localNormal = normalize(input.worldNormal);
+	float3 localTangent = normalize(input.worldTangent - localNormal * dot(localNormal, input.worldTangent));
+	float3 localBitangent = normalize(cross(localNormal, localTangent));
 	float3 viewDirection = normalize(-input.viewPosition);
 	float2 uv = input.uv;
 	if (modelConstants.reliefEnabled > 0.5 && modelConstants.reliefDepth > 0.0)
@@ -148,9 +166,50 @@ float4 PSMain(EngineModelVertexOutput input) : SV_Target0
 	clip(alpha - modelConstants.alphaCutoff);
 	float3 mappedNormal = normalTexture.Sample(normalSampler, uv).xyz * 2.0 - 1.0;
 	normal = normalize(tangent * mappedNormal.x + bitangent * mappedNormal.y + normal * mappedNormal.z);
+	localNormal = normalize(localTangent * mappedNormal.x + localBitangent * mappedNormal.y + localNormal * mappedNormal.z);
 	float3 lightDirection = normalize(input.lightDirection);
 	float diffuseAmount = saturate(dot(normal, lightDirection));
 	float3 directLighting = modelConstants.lightColor.rgb * diffuseAmount * modelConstants.lightingEnabled;
+	float3 localDiffuse = 0.0.xxx;
+	if (modelConstants.lightingEnabled > 0.5)
+	{
+		[loop]
+		for (int lightIndex = 0; lightIndex < (int)modelConstants.pointLightCount; ++lightIndex)
+		{
+			float3 lightToPoint = modelConstants.pointLightPositions[lightIndex].xyz - input.worldPosition;
+			float distanceSquared = dot(lightToPoint, lightToPoint);
+			float3 lightColor = modelConstants.pointLightColors[lightIndex].xyz;
+			float brightness = (lightColor.x + lightColor.y + lightColor.z) / 3.0;
+			float rangeSquared = modelConstants.pointLightRanges[lightIndex / 4][lightIndex % 4];
+			float rangeMod = brightness > 1.0 ? 12.0 * brightness : 12.0;
+			if (brightness > 0.0 && distanceSquared < rangeSquared * rangeMod)
+			{
+				float lambert = saturate(dot(localNormal, normalize(lightToPoint)));
+				localDiffuse += lightColor * lambert * saturate(rangeSquared / max(distanceSquared, 1.0e-8));
+			}
+		}
+		[loop]
+		for (int lightIndex = 0; lightIndex < (int)modelConstants.spotLightCount; ++lightIndex)
+		{
+			float3 lightToPixel = modelConstants.spotLightPositions[lightIndex].xyz - input.worldPosition;
+			float distanceSquared = dot(lightToPixel, lightToPixel);
+			float range = modelConstants.spotLightRanges[lightIndex / 4][lightIndex % 4];
+			float distance = sqrt(distanceSquared);
+			if (distanceSquared < range * range && distance > 1.0e-8)
+			{
+				float3 lightToPixelDirection = lightToPixel / distance;
+				float facing = dot(lightToPixelDirection, localNormal);
+				if (facing > -0.2)
+				{
+					float spotAmount = (0.2 + saturate(facing)) / (0.2 * distance);
+					float cone = pow(max(dot(-lightToPixelDirection,
+						modelConstants.spotLightDirections[lightIndex].xyz), 0.0), 10.0);
+					float edgeFade = saturate((range - distance) / (range * 0.25));
+					localDiffuse += modelConstants.spotLightColors[lightIndex].xyz * spotAmount * cone * edgeFade;
+				}
+			}
+		}
+	}
 	float3 halfDirection = normalize(viewDirection + lightDirection);
 	float specularAmount = pow(saturate(dot(normal, halfDirection)), max(modelConstants.specularPower, 1.0));
 	float3 specularMap = specularTexture.Sample(specularSampler, uv).rgb;
@@ -190,6 +249,8 @@ float4 PSMain(EngineModelVertexOutput input) : SV_Target0
 	float3 emissiveLight = texel.rgb * modelConstants.emissive.rgb;
 	float3 ambientLight = texel.rgb * input.color.rgb * lerp(1.0.xxx, modelConstants.ambient.rgb,
 		modelConstants.lightingEnabled);
-	float3 directLight = (texel.rgb * input.color.rgb * directLighting + specularLight) * shadowVisibility;
+	float3 localMaterialDiffuse = saturate(localDiffuse * modelConstants.diffuse.rgb);
+	float3 directLight = (texel.rgb * input.color.rgb * directLighting + specularLight) * shadowVisibility +
+		texel.rgb * input.color.rgb * localMaterialDiffuse;
 	return float4(ambientLight + directLight + emissiveLight, alpha);
 }

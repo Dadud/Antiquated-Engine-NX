@@ -11,6 +11,7 @@ public:
 
 	int			Load( const char* szFilename );
 	static bool	SetFixedKeyframeParityPose( int nModelHandle );
+	static bool	SetLightingFixtureNormalMap( int nModelHandle );
 
 	void		Render( void );
 	

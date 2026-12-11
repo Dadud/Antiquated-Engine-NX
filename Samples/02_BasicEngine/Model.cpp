@@ -88,6 +88,27 @@ Model::~Model()
 
 }
 
+bool Model::SetLightingFixtureNormalMap( int nModelHandle )
+{
+	char fixture[2];
+	if ( nModelHandle < 0 || nModelHandle >= MAX_MODELS_LOADED ||
+		GetEnvironmentVariableA( "BASICENGINE_RENDERER_TEST_LIGHTING", fixture, sizeof(fixture) ) == 0 ) return( false );
+	char normalMapPath[MAX_PATH];
+	const DWORD pathLength = GetEnvironmentVariableA( "BASICENGINE_RENDERER_TEST_FLAT_NORMAL", normalMapPath,
+		sizeof(normalMapPath) );
+	if ( pathLength == 0 || pathLength >= sizeof(normalMapPath) ) return( false );
+	for ( ModelMaterialData* material = maxModelRenderData[nModelHandle].pMaterialData;
+		material != NULL; material = material->GetNext() )
+	{
+		if ( material->GetTexture(NORMALMAP) == NOTFOUND &&
+			(material->GetFilename(NORMALMAP) == NULL || material->GetFilename(NORMALMAP)[0] == 0) )
+		{
+			material->LoadTextureFilename( NORMALMAP, normalMapPath );
+		}
+	}
+	return( true );
+}
+
 //-------------------------------------------------------------------------
 // Function    : Model::Load
 // Description : 
@@ -99,6 +120,7 @@ int		Model::Load( const char* szFilename )
 	mbParityWheelPoseSelected = false;
 	if ( m_ModelHandle != NOTFOUND )
 	{
+		SetLightingFixtureNormalMap( m_ModelHandle );
 	ModelMaterialData*	pMaterial = maxModelRenderData[m_ModelHandle].pMaterialData;
 		// Keep the one-material ATM sample on the material Apply path so DX9 binds its diffuse texture.
 		for ( ; pMaterial != NULL; pMaterial = pMaterial->GetNext() )
@@ -146,7 +168,12 @@ VECT	xRot = { 0.0f, 0.0f, 0.0f };
 	}
 	else if ( !gbRendererParityMode ) ModelSetAnimationNext( m_ModelHandle, ANIM_WALK, 0, NULL, 0 );
 
-	ModelRender( m_ModelHandle, &xPos, &xRot, 0 );
+	char lightingFixture[2];
+	const bool lightingFixtureActive = GetEnvironmentVariableA( "BASICENGINE_RENDERER_TEST_LIGHTING",
+		lightingFixture, sizeof(lightingFixture) ) > 0;
+	if ( lightingFixtureActive ) EngineEnableLighting( TRUE );
+	ModelRender( m_ModelHandle, &xPos, &xRot,
+		lightingFixtureActive ? RENDER_FLAGS_LIGHTING_OVERRIDE : 0 );
 	if ( bFixedSkeletonParityPose ) ModelSkeletonSetAnimationTime( m_ModelHandle, 0.5f );
 
 }
